@@ -1,0 +1,422 @@
+"""Employment management (M4).
+
+Flow
+1. The employer shares their household connection code with the worker.
+2. The worker previews the household (name, society/city only) and sends a
+   connection request. One pending request per worker+household; no request if
+   they already work there.
+3. The employer approves (filling in and confirming the terms) or rejects.
+   The employment row is created ONLY on approval. The worker is notified.
+4. A worker may hold many active employments, one per household.
+
+Access rules: every function receives the caller's own Profile from the auth
+layer, and every lookup checks that the caller is a party. Records belonging to
+someone else are reported as "not found", so ids cannot be probed.
+"""
+
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.constants import ConnectionRequestStatus, EmploymentStatus, Role
+from app.core.dates import business_today, month_start
+from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
+from app.models import ConnectionRequest, EmployerProfile, Employment, Profile, SalaryArrangement
+from app.models.profile import generate_connection_code
+from app.repositories.employment import EmployerParty, EmploymentRepository, WorkerParty
+from app.schemas.employment import (
+    ConnectionApproval,
+    ConnectionRequestOut,
+    EmploymentDetail,
+    EmploymentEnd,
+    EmploymentLetter,
+    EmploymentSummary,
+    EmploymentUpdate,
+    HouseholdPreview,
+    PartyEmployer,
+    PartyWorker,
+    SalaryArrangementOut,
+)
+from app.services import salary_calc
+from app.services.notifications import notify
+
+NOT_FOUND_CODE = "No household was found with this code. Check the code with your employer."
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def normalize_code(code: str) -> str:
+    return "".join(ch for ch in code.upper() if ch.isalnum())
+
+
+# --------------------------------------------------------------------------- output builders
+def household_preview(party: EmployerParty) -> HouseholdPreview:
+    profile, employer, society = party
+    return HouseholdPreview(
+        employer_name=profile.full_name,
+        household_name=employer.household_name,
+        society_name=society.society_name if society else None,
+        city=society.city if society else None,
+    )
+
+
+def party_worker(party: WorkerParty) -> PartyWorker:
+    profile, worker = party
+    return PartyWorker(
+        id=profile.id,
+        full_name=profile.full_name,
+        phone=profile.phone,
+        general_location=worker.general_location,
+        verification_status=worker.verification_status,
+    )
+
+
+def party_employer(party: EmployerParty) -> PartyEmployer:
+    profile, employer, society = party
+    return PartyEmployer(
+        id=profile.id,
+        full_name=profile.full_name,
+        phone=profile.phone,
+        household_name=employer.household_name,
+        household_address=employer.household_address,
+        society_name=society.society_name if society else None,
+        city=society.city if society else None,
+    )
+
+
+def reference_for(prefix: str, record_id: uuid.UUID) -> str:
+    return f"BS-{prefix}-{record_id.hex[:8].upper()}"
+
+
+def current_arrangement(employment: Employment, arrangements: list[SalaryArrangement]) -> SalaryArrangement | None:
+    """Salary arrangement for the current month (or the last month of an ended
+    employment, or the first month of one that starts in the future)."""
+    reference = month_start(business_today())
+    if employment.end_date is not None:
+        reference = min(reference, month_start(employment.end_date))
+    reference = max(reference, month_start(employment.start_date))
+    return salary_calc.arrangement_for_month(arrangements, reference)
+
+
+def current_salary(employment: Employment, arrangements: list[SalaryArrangement]) -> Decimal | None:
+    arrangement = current_arrangement(employment, arrangements)
+    return salary_calc.money(arrangement.monthly_amount) if arrangement else None
+
+
+def _summary_fields(db: Session, employment: Employment, viewer: Role) -> dict:
+    repo = EmploymentRepository(db)
+    arrangements = repo.arrangements(employment.id)
+    fields = {
+        "id": employment.id,
+        "status": employment.status,
+        "work_description": employment.work_description,
+        "start_date": employment.start_date,
+        "end_date": employment.end_date,
+        "work_schedule": employment.work_schedule,
+        "payment_day": employment.payment_day,
+        "current_salary": current_salary(employment, arrangements),
+    }
+    if viewer is Role.EMPLOYER:
+        fields["worker"] = party_worker(repo.worker_party(employment.worker_id))
+    else:
+        fields["employer"] = party_employer(repo.employer_party(employment.employer_id))
+    return fields
+
+
+def employment_summary(db: Session, employment: Employment, viewer: Role) -> EmploymentSummary:
+    return EmploymentSummary(**_summary_fields(db, employment, viewer))
+
+
+def employment_detail(db: Session, employment: Employment, viewer: Role) -> EmploymentDetail:
+    arrangements = EmploymentRepository(db).arrangements(employment.id)
+    return EmploymentDetail(
+        **_summary_fields(db, employment, viewer),
+        viewer_role=viewer.value,
+        employer_confirmed_at=employment.employer_confirmed_at,
+        worker_acknowledged_at=employment.worker_acknowledged_at,
+        ended_reason=employment.ended_reason,
+        created_at=employment.created_at,
+        salary_history=[SalaryArrangementOut.model_validate(a) for a in arrangements],
+        letter_available=True,  # every employment row exists only because it was approved
+    )
+
+
+def request_out_for_worker(db: Session, request: ConnectionRequest) -> ConnectionRequestOut:
+    repo = EmploymentRepository(db)
+    return ConnectionRequestOut(
+        id=request.id,
+        status=request.status,
+        message=request.message,
+        response_note=request.response_note,
+        created_at=request.created_at,
+        decided_at=request.decided_at,
+        household=household_preview(repo.employer_party(request.employer_id)),
+        employment_id=repo.employment_id_for_request(request.id),
+    )
+
+
+def request_out_for_employer(db: Session, request: ConnectionRequest) -> ConnectionRequestOut:
+    repo = EmploymentRepository(db)
+    return ConnectionRequestOut(
+        id=request.id,
+        status=request.status,
+        message=request.message,
+        response_note=request.response_note,
+        created_at=request.created_at,
+        decided_at=request.decided_at,
+        worker=party_worker(repo.worker_party(request.worker_id)),
+        employment_id=repo.employment_id_for_request(request.id),
+    )
+
+
+# --------------------------------------------------------------------------- access
+def get_party_employment(db: Session, profile: Profile, employment_id: uuid.UUID, *, lock: bool = False) -> Employment:
+    """The employment, if the caller is its worker or its employer. Otherwise 404."""
+    employment = EmploymentRepository(db).get_employment(employment_id, lock=lock)
+    if employment is None or profile.id not in (employment.worker_id, employment.employer_id):
+        raise NotFoundError("Employment not found.", code="employment_not_found")
+    return employment
+
+
+def get_employer_employment(
+    db: Session, profile: Profile, employment_id: uuid.UUID, *, lock: bool = False
+) -> Employment:
+    employment = EmploymentRepository(db).get_employment(employment_id, lock=lock)
+    if employment is None or employment.employer_id != profile.id:
+        raise NotFoundError("Employment not found.", code="employment_not_found")
+    return employment
+
+
+def viewer_role(profile: Profile, employment: Employment) -> Role:
+    return Role.EMPLOYER if profile.id == employment.employer_id else Role.WORKER
+
+
+# --------------------------------------------------------------------------- household
+def regenerate_connection_code(db: Session, employer: EmployerProfile) -> EmployerProfile:
+    """Issue a new code (e.g. if the old one was shared too widely). Old code stops working."""
+    repo = EmploymentRepository(db)
+    for _ in range(10):
+        code = generate_connection_code()
+        if not repo.code_in_use(code):
+            employer.connection_code = code
+            db.commit()
+            db.refresh(employer)
+            return employer
+    raise ConflictError("Could not create a new code. Please try again.")
+
+
+# --------------------------------------------------------------------------- worker actions
+def lookup_household(db: Session, code: str) -> EmployerParty:
+    party = EmploymentRepository(db).employer_by_code(normalize_code(code))
+    if party is None:
+        raise NotFoundError(NOT_FOUND_CODE, code="household_not_found")
+    return party
+
+
+def create_request(db: Session, worker: Profile, code: str, message: str | None) -> ConnectionRequest:
+    repo = EmploymentRepository(db)
+    employer_profile, _, _ = lookup_household(db, code)
+    if repo.active_employment_exists(worker.id, employer_profile.id):
+        raise ConflictError("You already work for this household.", code="already_employed")
+    if repo.pending_request_exists(worker.id, employer_profile.id):
+        raise ConflictError(
+            "You have already sent a request to this household. Please wait for a reply.", code="request_pending"
+        )
+
+    request = ConnectionRequest(worker_id=worker.id, employer_id=employer_profile.id, message=message)
+    db.add(request)
+    notify(
+        db, employer_profile.id, "connection_request_received", {"worker_name": worker.full_name}, "/employer/requests"
+    )
+    try:
+        db.commit()
+    except IntegrityError as exc:  # two simultaneous requests: the partial unique index lets one win
+        db.rollback()
+        raise ConflictError("You have already sent a request to this household.", code="request_pending") from exc
+    db.refresh(request)
+    return request
+
+
+def cancel_request(db: Session, worker: Profile, request_id: uuid.UUID) -> ConnectionRequest:
+    request = EmploymentRepository(db).get_request(request_id, lock=True)
+    if request is None or request.worker_id != worker.id:
+        raise NotFoundError("Request not found.", code="request_not_found")
+    if request.status != ConnectionRequestStatus.PENDING.value:
+        raise ConflictError("This request has already been answered.", code="request_closed")
+    request.status = ConnectionRequestStatus.CANCELLED.value
+    request.decided_at = utc_now()
+    db.commit()
+    db.refresh(request)
+    return request
+
+
+def acknowledge_employment(db: Session, worker: Profile, employment_id: uuid.UUID) -> Employment:
+    employment = get_party_employment(db, worker, employment_id)
+    if employment.worker_id != worker.id:
+        raise NotFoundError("Employment not found.", code="employment_not_found")
+    employment.worker_acknowledged_at = utc_now()
+    notify(
+        db,
+        employment.employer_id,
+        "employment_acknowledged",
+        {"worker_name": worker.full_name},
+        f"/employer/workers/{employment.id}",
+    )
+    db.commit()
+    db.refresh(employment)
+    return employment
+
+
+# --------------------------------------------------------------------------- employer actions
+def _pending_request_for_employer(db: Session, employer: Profile, request_id: uuid.UUID) -> ConnectionRequest:
+    request = EmploymentRepository(db).get_request(request_id, lock=True)
+    if request is None or request.employer_id != employer.id:
+        raise NotFoundError("Request not found.", code="request_not_found")
+    if request.status != ConnectionRequestStatus.PENDING.value:
+        raise ConflictError("This request has already been answered.", code="request_closed")
+    return request
+
+
+def approve_request(db: Session, employer: Profile, request_id: uuid.UUID, approval: ConnectionApproval) -> Employment:
+    request = _pending_request_for_employer(db, employer, request_id)
+    repo = EmploymentRepository(db)
+    if repo.active_employment_exists(request.worker_id, employer.id):
+        raise ConflictError("This worker already works for you.", code="already_employed")
+
+    now = utc_now()
+    employment = Employment(
+        worker_id=request.worker_id,
+        employer_id=employer.id,
+        connection_request_id=request.id,
+        status=EmploymentStatus.ACTIVE.value,
+        work_description=approval.work_description,
+        start_date=approval.start_date,
+        work_schedule=approval.work_schedule,
+        payment_day=approval.payment_day,
+        employer_confirmed_at=now,
+    )
+    request.status = ConnectionRequestStatus.APPROVED.value
+    request.decided_at = now
+    db.add(employment)
+    db.flush()
+    if approval.monthly_salary is not None:
+        db.add(
+            SalaryArrangement(
+                employment_id=employment.id,
+                monthly_amount=approval.monthly_salary,
+                effective_from=month_start(approval.start_date),
+                notes=None,
+                created_by=employer.id,
+            )
+        )
+    _, employer_details, _ = repo.employer_party(employer.id)
+    notify(
+        db,
+        request.worker_id,
+        "connection_approved",
+        {"employer_name": employer.full_name, "household_name": employer_details.household_name},
+        f"/worker/work/{employment.id}",
+    )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError("This worker already works for you.", code="already_employed") from exc
+    db.refresh(employment)
+    return employment
+
+
+def reject_request(db: Session, employer: Profile, request_id: uuid.UUID, note: str | None) -> ConnectionRequest:
+    request = _pending_request_for_employer(db, employer, request_id)
+    request.status = ConnectionRequestStatus.REJECTED.value
+    request.decided_at = utc_now()
+    request.response_note = note
+    notify(db, request.worker_id, "connection_rejected", {"employer_name": employer.full_name}, "/worker/work")
+    db.commit()
+    db.refresh(request)
+    return request
+
+
+def update_employment(db: Session, employer: Profile, employment_id: uuid.UUID, update: EmploymentUpdate) -> Employment:
+    from app.repositories.salary import SalaryRepository  # local import: avoids a cycle
+
+    employment = get_employer_employment(db, employer, employment_id, lock=True)
+    if employment.status != EmploymentStatus.ACTIVE.value:
+        raise ConflictError("This employment has ended and can no longer be changed.", code="employment_ended")
+    changes = update.model_dump(exclude_unset=True, exclude={"confirm_details"})
+    if changes.get("work_description") is None:
+        changes.pop("work_description", None)  # required column: null means "unchanged"
+    new_start = changes.get("start_date")
+    if new_start is None:
+        changes.pop("start_date", None)
+    elif new_start != employment.start_date and SalaryRepository(db).has_money_records(employment.id):
+        raise ValidationFailedError(
+            "The start date cannot be changed after salary records were added.", code="start_date_locked"
+        )
+    for field, value in changes.items():
+        setattr(employment, field, value)
+    # The employer confirmed the (new) terms; the worker must look at them again.
+    employment.employer_confirmed_at = utc_now()
+    employment.worker_acknowledged_at = None
+    notify(
+        db,
+        employment.worker_id,
+        "employment_updated",
+        {"employer_name": employer.full_name},
+        f"/worker/work/{employment.id}",
+    )
+    db.commit()
+    db.refresh(employment)
+    return employment
+
+
+def end_employment(db: Session, profile: Profile, employment_id: uuid.UUID, end: EmploymentEnd) -> Employment:
+    """Either party may end the employment. Records are kept."""
+    employment = get_party_employment(db, profile, employment_id, lock=True)
+    if employment.status != EmploymentStatus.ACTIVE.value:
+        raise ConflictError("This employment has already ended.", code="employment_ended")
+    if end.end_date < employment.start_date:
+        raise ValidationFailedError("The end date cannot be before the start date.", code="invalid_end_date")
+    employment.status = EmploymentStatus.ENDED.value
+    employment.end_date = end.end_date
+    employment.ended_reason = end.reason
+    other = employment.worker_id if profile.id == employment.employer_id else employment.employer_id
+    link = f"/worker/work/{employment.id}" if other == employment.worker_id else f"/employer/workers/{employment.id}"
+    notify(db, other, "employment_ended", {"name": profile.full_name}, link)
+    db.commit()
+    db.refresh(employment)
+    return employment
+
+
+# --------------------------------------------------------------------------- letter
+def employment_letter(db: Session, profile: Profile, employment_id: uuid.UUID) -> EmploymentLetter:
+    employment = get_party_employment(db, profile, employment_id)
+    repo = EmploymentRepository(db)
+    worker_profile, _ = repo.worker_party(employment.worker_id)
+    employer_profile, employer, society = repo.employer_party(employment.employer_id)
+    arrangement = current_arrangement(employment, repo.arrangements(employment.id))
+    return EmploymentLetter(
+        reference=reference_for("EMP", employment.id),
+        generated_at=utc_now(),
+        status=employment.status,
+        worker_name=worker_profile.full_name,
+        employer_name=employer_profile.full_name,
+        household_name=employer.household_name,
+        household_address=employer.household_address,
+        society_name=society.society_name if society else None,
+        city=society.city if society else None,
+        work_description=employment.work_description,
+        work_schedule=employment.work_schedule,
+        payment_day=employment.payment_day,
+        start_date=employment.start_date,
+        end_date=employment.end_date,
+        monthly_salary=salary_calc.money(arrangement.monthly_amount) if arrangement else None,
+        salary_effective_from=arrangement.effective_from if arrangement else None,
+        employer_confirmed_at=employment.employer_confirmed_at,
+        worker_acknowledged_at=employment.worker_acknowledged_at,
+    )

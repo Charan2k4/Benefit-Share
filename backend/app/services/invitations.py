@@ -1,0 +1,102 @@
+"""Society-administrator invitations.
+
+Rules:
+* Only an authorised administrator creates invitations: the platform operator
+  through the CLI (app/cli.py), or an existing society admin for their own
+  society through the API. There is no public endpoint that creates one.
+* The token is 32 random bytes (secrets.token_urlsafe). Only its SHA-256 hash is
+  stored, so a database leak does not reveal usable invitation links.
+* An invitation is single-use, expires, can be revoked, and is bound to the
+  invited email address.
+"""
+
+import hashlib
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from app.core.errors import AppError, NotFoundError
+from app.models import Society, SocietyInvitation
+from app.repositories.societies import InvitationRepository, SocietyRepository
+
+INVALID_INVITATION_MESSAGE = "This invitation link is invalid or has expired. Ask your administrator for a new one."
+
+
+class InvalidInvitationError(AppError):
+    status_code = 400
+    code = "invalid_invitation"
+    message = INVALID_INVITATION_MESSAGE
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def as_aware(value: datetime) -> datetime:
+    """SQLite returns naive datetimes; Postgres returns aware ones. Normalise to UTC."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def generate_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+@dataclass(frozen=True)
+class CreatedInvitation:
+    invitation: SocietyInvitation
+    token: str
+    url: str
+
+
+def create_invitation(
+    db: Session,
+    *,
+    society_id: uuid.UUID,
+    email: str,
+    created_by: uuid.UUID | None,
+    ttl_hours: int,
+    frontend_url: str,
+) -> CreatedInvitation:
+    society = SocietyRepository(db).get(society_id)
+    if society is None:
+        raise NotFoundError("Society not found.")
+    email = email.strip().lower()
+    now = utc_now()
+    repo = InvitationRepository(db)
+    # Re-inviting someone invalidates any older link they were sent.
+    repo.revoke_pending_for(society_id, email, now)
+    token = generate_token()
+    invitation = SocietyInvitation(
+        society_id=society_id,
+        invitation_token_hash=hash_token(token),
+        invited_email=email,
+        expires_at=now + timedelta(hours=ttl_hours),
+        created_by=created_by,
+    )
+    db.add(invitation)
+    db.commit()
+    return CreatedInvitation(invitation=invitation, token=token, url=f"{frontend_url}/register/society?token={token}")
+
+
+def get_valid_invitation(db: Session, token: str) -> tuple[SocietyInvitation, Society]:
+    """Look up an invitation by token. Every failure gives the same generic error,
+    so the endpoint cannot be used to learn which tokens once existed."""
+    invitation = InvitationRepository(db).get_by_token_hash(hash_token(token))
+    if (
+        invitation is None
+        or invitation.used_at is not None
+        or invitation.revoked_at is not None
+        or as_aware(invitation.expires_at) <= utc_now()
+    ):
+        raise InvalidInvitationError()
+    society = SocietyRepository(db).get(invitation.society_id)
+    if society is None:
+        raise InvalidInvitationError()
+    return invitation, society

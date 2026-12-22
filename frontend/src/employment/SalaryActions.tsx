@@ -1,0 +1,296 @@
+/**
+ * Employer forms for salary records (M5). The server re-checks every rule
+ * (no overpayment, no future months, employment active); the checks here only
+ * give quicker, friendlier feedback.
+ */
+import { PlusCircle } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { Alert } from '@/components/ui/Alert'
+import { Button } from '@/components/ui/Button'
+import { Card, SectionHeader } from '@/components/ui/Card'
+import { SelectField, TextField } from '@/components/ui/Field'
+import { useI18n } from '@/contexts/I18nContext'
+import { MonthSelect } from '@/employment/ui'
+import { useSubmit } from '@/hooks/useSubmit'
+import { api } from '@/services/api'
+import type { EmploymentDetail, EmploymentSalaryOverview, PaymentMethod } from '@/types/api'
+import { newClientReference } from '@/utils/clientRef'
+import { cn } from '@/utils/cn'
+import { currentMonth, employmentMonths, formatMoney, formatMonth, parseAmount, recentMonths, todayIso, toMonthParam } from '@/utils/money'
+import { blankToNull } from '@/utils/validation'
+
+type Tab = 'salary' | 'payment' | 'advance' | 'bonus' | 'adjustment'
+
+const METHODS: PaymentMethod[] = ['cash', 'upi', 'bank_transfer', 'cheque', 'other']
+
+interface FormProps {
+  employment: EmploymentDetail
+  overview: EmploymentSalaryOverview
+  onSaved: () => void
+}
+
+/** Shared submit plumbing: one idempotency key per form, renewed after each success. */
+function useRecordForm(onSaved: () => void) {
+  const { t } = useI18n()
+  const submit = useSubmit(t('errors.generic'))
+  const [reference, setReference] = useState(newClientReference)
+  const [saved, setSaved] = useState(false)
+  const save = async (action: (clientReference: string) => Promise<unknown>) => {
+    setSaved(false)
+    const result = await submit.run(() => action(reference))
+    if (result === undefined) return false
+    setReference(newClientReference())
+    setSaved(true)
+    onSaved()
+    return true
+  }
+  return { ...submit, saved, save }
+}
+
+function FormFooter({ busy, error, saved, label }: { busy: boolean; error: string | null; saved: boolean; label: string }) {
+  const { t } = useI18n()
+  return (
+    <>
+      {error && <Alert tone="error">{error}</Alert>}
+      {saved && <Alert tone="success">{t('salary.recorded')}</Alert>}
+      <Button type="submit" loading={busy} className="w-full sm:w-auto">
+        {label}
+      </Button>
+    </>
+  )
+}
+
+function Hint({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-muted">{children}</p>
+}
+
+function SalaryForm({ employment, onSaved }: FormProps) {
+  const { t } = useI18n()
+  const form = useRecordForm(onSaved)
+  const start = toMonthParam(employment.start_date)
+  // Up to three months ahead, back to the start of the employment.
+  const ahead = recentMonths(4, nextMonths(currentMonth(), 3))
+  const months = [...new Set([...ahead, ...employmentMonths(employment.start_date, null)])].filter((m) => m >= start)
+  const [month, setMonth] = useState(months.includes(currentMonth()) ? currentMonth() : months[months.length - 1])
+  const [amount, setAmount] = useState(employment.current_salary ? String(Number(employment.current_salary)) : '')
+  const [notes, setNotes] = useState('')
+  const [amountError, setAmountError] = useState<string | null>(null)
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    const value = parseAmount(amount)
+    setAmountError(value ? null : t('salary.invalidAmount'))
+    if (!value) return
+    await form.save(() => api.setSalary(employment.id, { monthly_amount: value, effective_month: month, notes: blankToNull(notes) }))
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <Hint>{t('salary.setSalaryHint')}</Hint>
+      <TextField label={t('salary.monthlyAmount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={amountError ?? undefined} />
+      <MonthSelect label={t('salary.effectiveMonth')} value={month} months={months} onChange={setMonth} />
+      <TextField label={t('common.notes')} optional maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <FormFooter busy={form.busy} error={form.error} saved={form.saved} label={t('salary.save')} />
+    </form>
+  )
+}
+
+function PaymentForm({ employment, overview, onSaved }: FormProps) {
+  const { t, language } = useI18n()
+  const form = useRecordForm(onSaved)
+  const months = employmentMonths(employment.start_date, employment.end_date)
+  // Default to the oldest month that still has money due, else the newest month.
+  const oldestDue = [...overview.months].reverse().find((m) => m.salary_set && Number(m.outstanding) > 0)
+  const [month, setMonth] = useState(oldestDue?.month.slice(0, 7) ?? months[0])
+  const summary = overview.months.find((m) => toMonthParam(m.month) === month)
+  const [amount, setAmount] = useState('')
+  const [date, setDate] = useState(todayIso())
+  const [method, setMethod] = useState<PaymentMethod>('cash')
+  const [notes, setNotes] = useState('')
+  const [fieldError, setFieldError] = useState<string | null>(null)
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    const value = parseAmount(amount)
+    setFieldError(value ? null : t('salary.invalidAmount'))
+    if (!value || !date) return
+    const ok = await form.save((ref) =>
+      api.recordPayment(employment.id, { amount: value, payment_date: date, period_month: month, payment_method: method, notes: blankToNull(notes), client_reference: ref }),
+    )
+    if (ok) setAmount('')
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <MonthSelect label={t('salary.forMonth')} value={month} months={months} onChange={setMonth} />
+      {summary && !summary.salary_set ? (
+        <Alert tone="warning">{t('salary.needSalaryFirst')}</Alert>
+      ) : (
+        summary && <Hint>{t('salary.paymentHint', { month: formatMonth(month, language), amount: formatMoney(summary.outstanding, language) })}</Hint>
+      )}
+      <TextField label={t('salary.amount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={fieldError ?? undefined} />
+      <TextField label={t('salary.paymentDate')} type="date" max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} />
+      <SelectField
+        label={t('salary.method')}
+        value={method}
+        onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+        options={METHODS.map((m) => ({ value: m, label: t(`method.${m}`) }))}
+      />
+      <TextField label={t('common.notes')} optional maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <FormFooter busy={form.busy} error={form.error} saved={form.saved} label={t('salary.save')} />
+    </form>
+  )
+}
+
+function AdvanceForm({ employment, onSaved }: FormProps) {
+  const { t } = useI18n()
+  const form = useRecordForm(onSaved)
+  const [amount, setAmount] = useState('')
+  const [date, setDate] = useState(todayIso())
+  const [reason, setReason] = useState('')
+  const [fieldError, setFieldError] = useState<string | null>(null)
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    const value = parseAmount(amount)
+    setFieldError(value ? null : t('salary.invalidAmount'))
+    if (!value || !date) return
+    const ok = await form.save((ref) => api.recordAdvance(employment.id, { amount: value, given_on: date, reason: blankToNull(reason), client_reference: ref }))
+    if (ok) {
+      setAmount('')
+      setReason('')
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <Hint>{t('salary.advanceHint')}</Hint>
+      <TextField label={t('salary.amount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={fieldError ?? undefined} />
+      <TextField label={t('salary.givenOn')} type="date" min={employment.start_date} max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} />
+      <TextField label={t('common.reason')} optional maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+      <FormFooter busy={form.busy} error={form.error} saved={form.saved} label={t('salary.save')} />
+    </form>
+  )
+}
+
+function BonusForm({ employment, onSaved }: FormProps) {
+  const { t } = useI18n()
+  const form = useRecordForm(onSaved)
+  const [amount, setAmount] = useState('')
+  const [date, setDate] = useState(todayIso())
+  const [reason, setReason] = useState('')
+  const [method, setMethod] = useState<PaymentMethod | ''>('cash')
+  const [errors, setErrors] = useState<{ amount?: string; reason?: string }>({})
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    const value = parseAmount(amount)
+    const next = { amount: value ? undefined : t('salary.invalidAmount'), reason: reason.trim().length >= 2 ? undefined : t('salary.reasonRequired') }
+    setErrors(next)
+    if (!value || next.reason || !date) return
+    const ok = await form.save((ref) =>
+      api.recordBonus(employment.id, { amount: value, bonus_date: date, reason: reason.trim(), payment_method: method || null, notes: null, client_reference: ref }),
+    )
+    if (ok) {
+      setAmount('')
+      setReason('')
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <Hint>{t('salary.bonusHint')}</Hint>
+      <TextField label={t('salary.amount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={errors.amount} />
+      <TextField label={t('salary.givenOn')} type="date" min={employment.start_date} max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} />
+      <TextField label={t('common.reason')} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
+      <SelectField
+        label={t('salary.method')}
+        optional
+        value={method}
+        onChange={(e) => setMethod(e.target.value as PaymentMethod | '')}
+        options={[...METHODS.map((m) => ({ value: m, label: t(`method.${m}`) })), { value: '', label: t('method.none') }]}
+      />
+      <FormFooter busy={form.busy} error={form.error} saved={form.saved} label={t('salary.save')} />
+    </form>
+  )
+}
+
+function AdjustmentForm({ employment, onSaved }: FormProps) {
+  const { t } = useI18n()
+  const form = useRecordForm(onSaved)
+  const months = employmentMonths(employment.start_date, employment.end_date)
+  const [month, setMonth] = useState(months[0])
+  const [amount, setAmount] = useState('')
+  const [reason, setReason] = useState('')
+  const [errors, setErrors] = useState<{ amount?: string; reason?: string }>({})
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    const value = parseAmount(amount, { allowNegative: true })
+    const next = { amount: value ? undefined : t('salary.invalidSignedAmount'), reason: reason.trim().length >= 2 ? undefined : t('salary.reasonRequired') }
+    setErrors(next)
+    if (!value || next.reason) return
+    const ok = await form.save((ref) =>
+      api.recordAdjustment(employment.id, { amount: value, period_month: month, reason: reason.trim(), notes: null, client_reference: ref }),
+    )
+    if (ok) {
+      setAmount('')
+      setReason('')
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <Hint>{t('salary.adjustmentHint')}</Hint>
+      <MonthSelect label={t('salary.forMonth')} value={month} months={months} onChange={setMonth} />
+      <TextField label={t('salary.adjustmentAmount')} inputMode="text" value={amount} onChange={(e) => setAmount(e.target.value)} error={errors.amount} />
+      <TextField label={t('common.reason')} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
+      <FormFooter busy={form.busy} error={form.error} saved={form.saved} label={t('salary.save')} />
+    </form>
+  )
+}
+
+/** "2026-12" plus n months. */
+function nextMonths(month: string, n: number): string {
+  const [year, m] = month.split('-').map(Number)
+  const index = year * 12 + (m - 1) + n
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`
+}
+
+export function SalaryActions(props: FormProps) {
+  const { t } = useI18n()
+  const hasSalary = props.overview.current_salary !== null || props.employment.salary_history.length > 0
+  const [tab, setTab] = useState<Tab>(hasSalary ? 'payment' : 'salary')
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'payment', label: t('salary.payment') },
+    { id: 'advance', label: t('salary.advance') },
+    { id: 'bonus', label: t('salary.bonus') },
+    { id: 'adjustment', label: t('salary.adjustment') },
+    { id: 'salary', label: t('salary.setSalary') },
+  ]
+  const Form = { salary: SalaryForm, payment: PaymentForm, advance: AdvanceForm, bonus: BonusForm, adjustment: AdjustmentForm }[tab]
+
+  return (
+    <Card>
+      <SectionHeader title={t('salary.addRecord')} icon={<PlusCircle className="size-5" aria-hidden />} />
+      <div role="group" aria-label={t('salary.addRecord')} className="mb-5 flex flex-wrap gap-2">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={cn(
+              'min-h-11 rounded-full border px-4 text-sm font-semibold',
+              tab === item.id ? 'border-brand-700 bg-brand-700 text-white' : 'border-sand-300 bg-white text-ink hover:bg-sand-100',
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {/* key: a fresh form (and a fresh idempotency key) for each tab */}
+      <Form key={tab} {...props} />
+    </Card>
+  )
+}

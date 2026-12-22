@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. A calm, warm palette: deep teal for trust and action,
+ * soft sand backgrounds instead of stark white, marigold for attention.
+ */
+@theme {
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", Roboto, sans-serif;
+
+  --color-brand-50: #eef8f6;
+  --color-brand-100: #d5eeea;
+  --color-brand-200: #abddd4;
+  --color-brand-300: #78c4b8;
+  --color-brand-400: #47a597;
+  --color-brand-500: #2a887b;
+  --color-brand-600: #1d6e63;
+  --color-brand-700: #0f5b52;
+  --color-brand-800: #0c4a43;
+  --color-brand-900: #0a3b36;
+
+  --color-sand-50: #fdfaf5;
+  --color-sand-100: #f8f1e6;
+  --color-sand-200: #efe2cc;
+  --color-sand-300: #e2cfae;
+
+  --color-ink: #1f2a2e;
+  --color-muted: #56666b;
+
+  --color-marigold-50: #fef8e8;
+  --color-marigold-100: #fdefc9;
+  --color-marigold-500: #d99a06;
+  --color-marigold-800: #7a5109;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-sand-50 font-sans text-ink antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-600;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
