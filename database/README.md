@@ -1,130 +1,127 @@
-# Database (Supabase PostgreSQL)
+# Database
 
-The schema for M1–M5 lives in five SQL files. They are applied in this order,
-either by Alembic (recommended) or by hand in the Supabase SQL Editor.
+PostgreSQL 17 on Supabase. The SQL files in this folder are the definition of the database. Alembic runs them in order
+and remembers what was done.
 
-| Order | File | What it does | Alembic revision |
-|---|---|---|---|
-| 1 | [migrations/0001_initial_schema.sql](migrations/0001_initial_schema.sql) | M1–M3 tables, keys, constraints, indexes, `updated_at` triggers | `0001_baseline` |
-| 2 | [policies/0002_row_level_security.sql](policies/0002_row_level_security.sql) | M1–M3 Row Level Security, privileges, protection triggers | `0001_baseline` |
-| 3 | [migrations/0003_employment.sql](migrations/0003_employment.sql) | M4: household fields + connection code, `connection_requests`, `employments`, `notifications` | `0002_employment` |
-| 4 | [migrations/0004_salary.sql](migrations/0004_salary.sql) | M5: `salary_arrangements`, `salary_advances`, `salary_transactions`, immutability triggers | `0003_salary` |
-| 5 | [policies/0005_employment_salary_rls.sql](policies/0005_employment_salary_rls.sql) | RLS for the six M4/M5 tables (read-only, own rows; nothing for society admins) | `0003_salary` |
-| – | *(Alembic only)* | Removes API-role grants from Alembic's own `alembic_version` table | `0004_lock_alembic_version` |
+## Which migrations exist, and which are applied
 
-Every file is additive (it creates, never drops) and runs inside a transaction:
-if anything fails, nothing changes. The backend test suite applies exactly these
-files to a real PostgreSQL database (`TEST_DATABASE_URL=… pytest`).
+| SQL file | Content | Alembic revision | Local tests | Your Supabase project |
+|---|---|---|---|---|
+| `migrations/0001_initial_schema.sql` | M1 to M3: profiles, societies, invitations | `0001_baseline` | passed | **applied** |
+| `policies/0002_row_level_security.sql` | Access rules for M1 to M3 | `0001_baseline` | passed | **applied** |
+| `migrations/0003_employment.sql` | M4: Household Code, requests, employments, notifications | `0002_employment` | passed | **applied** |
+| `migrations/0004_salary.sql` | M5: salary, payments, advances | `0003_salary` | passed | **applied** |
+| `policies/0005_employment_salary_rls.sql` | Access rules for M4 and M5 | `0003_salary` | passed | **applied** |
+| (in the revision) | Locks Alembic's own table | `0004_lock_alembic_version` | passed | **applied** |
+| `migrations/0006_accounts_and_agencies.sql` | Phone accounts, applications, agencies, placements, recovery | `0005_accounts_and_agencies` | passed | **not yet** |
+| `migrations/0007_household_links_schedules_messages.sql` | Code expiry, working times, overtime, WhatsApp queue | `0006_links_schedules_messages` | passed | **not yet** |
+| `migrations/0008_attendance_leave_holidays.sql` | M6 | `0007_attendance_leave_holidays` | passed | **not yet** |
+| `migrations/0009_schemes_money_plan_passport.sql` | M7 | `0008_schemes_money_plan_passport` | passed | **not yet** |
+| `migrations/0010_assistance_volunteers.sql` | M8 | `0009_assistance_volunteers` | passed | **not yet** |
+| `migrations/0011_society_management.sql` | M9 | `0010_society_management` | passed | **not yet** |
 
-## Apply: option A, Alembic (recommended)
+"Applied" was read from the project on 23 December 2026. All files only add: no table is dropped and no record is
+changed or deleted. This was checked on a local copy that was at the project's current version and held similar records,
+including two workers with the same unconfirmed number: after the update every old row and value was still there.
+
+## Update Supabase
+
+**1. Backup.** Dashboard > Database > Backups, if your plan has backups. The free plan has none, so make a file on the Mac:
 
 ```bash
-cd backend && source .venv/bin/activate    # Windows: .venv\Scripts\activate
-alembic upgrade head      # applies only the revisions that are missing
-alembic current           # expect: 0004_lock_alembic_version (head)
+brew install postgresql@17
+# The address of the Connect button (Session pooler), starting with postgresql://
+"$(brew --prefix postgresql@17)/bin/pg_dump" "postgresql://postgres.<ref>:<password>@<host>:5432/postgres" \
+  --schema=public --file="benefitshare-backup-$(date +%F).sql"
 ```
 
-## Apply: option B, by hand in the SQL Editor
+Keep this file private. It contains personal data and must not go to GitHub.
 
-1. Supabase dashboard → **SQL Editor** → **New query**.
-2. Paste and **Run** each file above, in order (1 → 5). Each should end with
-   *Success. No rows returned.*
-3. Tell Alembic the schema is already there so it never re-applies it:
-   `cd backend && alembic stamp 0003_salary && alembic upgrade head`
-   (the final `upgrade` only runs the small `alembic_version` lock-down).
+**2. Update**, in `backend/` with the virtual environment active:
 
-If you previously applied only files 1–2 by hand and stamped `0001_baseline`,
-just run `alembic upgrade head`: it applies files 3–5.
+```bash
+alembic current        # before: 0004_lock_alembic_version
+alembic upgrade head
+alembic current        # after:  0010_society_management (head)
+alembic check          # "No new upgrade operations detected."
+python -m app.cli load-schemes
+```
 
-## Verify
+The new version of the backend and the app needs the new database, and the old version does not know the new roles. So
+update all three together.
 
-Run in the SQL Editor (all read-only):
+**By hand instead:** Dashboard > SQL Editor > New query. Paste and run the files `0006` to `0011`, one after the other
+and in this order. Each runs in a transaction, so a failing file changes nothing. Then tell Alembic with
+`alembic stamp 0010_society_management`.
+
+**3. Check** in the SQL Editor (reads only):
 
 ```sql
--- 1. 12 application tables (+ alembic_version), every one with RLS enabled
-select tablename, rowsecurity from pg_tables where schemaname = 'public' order by 1;
-
--- 2. 14 policies; the M4/M5 tables have SELECT policies only
-select tablename, policyname, cmd from pg_policies where schemaname = 'public' order by 1, 2;
-
--- 3. Browser roles: SELECT only (on 11 tables), never on invitations or alembic_version
-select table_name, grantee, string_agg(privilege_type, ',') from information_schema.role_table_grants
-where table_schema = 'public' and grantee in ('anon', 'authenticated') group by 1, 2 order by 1;
-
--- 4. Salary records are protected by triggers (expect 3 *_guard triggers)
-select event_object_table, trigger_name from information_schema.triggers
-where trigger_name like '%guard%';
-
--- 5. Migration state
-select version_num from public.alembic_version;   -- 0004_lock_alembic_version
+select version_num from public.alembic_version;                                   -- 0010_society_management
+select count(*), count(*) filter (where rowsecurity) from pg_tables where schemaname = 'public';   -- 52, 52
+select count(*) from pg_policies where schemaname = 'public';                      -- 26
+select count(*) from public.profiles;                                             -- as many as before
 ```
 
-## Tables
+## Tables (51, and Alembic's own)
+
+| Area | Tables |
+|---|---|
+| Accounts | `profiles`, `worker_profiles`, `employer_profiles`, `agency_profiles`, `agency_service_areas`, `organisation_applications`, `account_recovery_requests` |
+| Work | `connection_requests`, `employments`, `work_schedules`, `work_schedule_slots` |
+| Salary | `salary_arrangements`, `salary_transactions`, `salary_advances` |
+| Attendance and leave | `attendance_records`, `attendance_changes`, `leave_requests`, `household_holidays` |
+| Agencies | `organisation_workers` (also the list of a society), `placements`, `replacement_requests` |
+| Schemes and money plan | `welfare_schemes`, `welfare_scheme_texts`, `eligibility_answers`, `welfare_applications`, `worker_documents`, `money_entries`, `savings_goals`, `savings_entries`, `passport_shares` |
+| Help | `assistance_requests`, `assistance_recipients`, `assistance_pledges`, `assistance_contributions`, `volunteer_profiles`, `volunteer_skills`, `volunteer_areas`, `paper_help_requests`, `volunteer_matches` |
+| Societies | `societies`, `society_members`, `society_invitations`, `society_buildings`, `society_households`, `society_home_workers`, `worker_checks` |
+| Messages and system | `notifications`, `notification_preferences`, `message_deliveries`, `audit_logs`, `rate_limits` |
+
+The most important relationships:
 
 ```
-auth.users (Supabase)
-   │ 1:1, on delete cascade
-profiles ──────────────┬─────────────── society_members ─── societies
- role, account_status  ├─ worker_profiles                        │
-                       └─ employer_profiles ── society_id (nullable) ┘
-                           household_name, household_size, household_address,
-                           connection_code (8 chars, unique)
-society_invitations: token stored only as SHA-256 hash, single-use, expiring
-
-connection_requests  worker_id → employer_id, status pending/approved/rejected/cancelled
-                     (at most one pending request per worker + household)
-employments          worker_id, employer_id, work_description, start/end date,
-                     schedule, payment_day, status active/ended,
-                     employer_confirmed_at, worker_acknowledged_at
-                     (at most one active employment per worker + household)
-notifications        user_id, code, params (jsonb), link, read_at
-
-salary_arrangements  employment_id, monthly_amount, effective_from (1st of a month)
-                     append-only: a new row changes the salary from that month on
-salary_advances      employment_id, amount, given_on, status, client_reference,
-                     worker_status, voided_at/void_reason
-salary_transactions  employment_id, type salary_payment / advance_deduction / bonus /
-                     adjustment, amount, period_month, transaction_date,
-                     payment_method, advance_id, client_reference,
-                     worker_status, voided_at/void_reason
+auth.users ── profiles ─┬─ worker_profiles ──┬── connection_requests ── employer_profiles ─┐
+                        │                    └── employments ─────────────────────────────┤
+                        │                          ├─ salary_*  attendance_*  leave_requests │
+                        │                          └─ work_schedules                         │
+                        ├─ agency_profiles ── organisation_workers ── placements ── employments
+                        └─ society_members ── societies ── society_households ───────────────┘
 ```
 
-Key design decisions:
+In numbers: 82 foreign keys, 188 check constraints, 22 unique constraints, 147 indexes, 51 triggers.
 
-* **A household is the employer account** (1:1). Household details are columns
-  on `employer_profiles`, so there is no second table to keep in sync.
-* **Requests and employments are separate tables.** An employment exists only
-  after the employer approves and confirms the terms; history is never overwritten.
-* **Money is `numeric(12,2)`**, never floating point; amounts are capped at ₹1 crore.
-* **Records are immutable.** Triggers (`private.salary_record_guard`) block any
-  change to amounts, dates, types or links, block un-voiding, and make salary
-  arrangements append-only. Corrections are made by voiding with a reason.
-* **Idempotency.** Each money form sends a `client_reference` UUID that is unique
-  per employment, so a double-click or a retry cannot record money twice.
-* **One deduction per advance per month** (partial unique index), and a deduction
-  must point to an advance of the same employment (composite foreign key).
-* **Text + CHECK constraints** instead of ENUM types: adding a value is a one-line migration.
+## Rules the database itself enforces
 
-## Security model in one paragraph
+* **Money** is `numeric(12,2)`, never a floating point number.
+* **History stays.** Triggers refuse to edit or delete salary records, contributions, attendance changes, checks and audit
+  entries. A wrong record is cancelled with a reason and stays visible.
+* **No double records.** Forms send a `client_reference`; the same form sent twice is stored once.
+* **One at a time.** At most one open request and one active employment for each pair of worker and household, one
+  confirmed society for each home, one verified number for each account.
+* **Help with money is not salary.** No salary table refers to an assistance table.
 
-The browser holds the Supabase publishable key, which is public by design. RLS
-plus revoked privileges mean that key cannot change any application data through
-Supabase's REST API. Signed-in users can only *read* their own rows: their
-profile, requests and employments they are a party to, their notifications, and
-salary rows of their own employments (`private.is_employment_party`). Society
-administrators get **no** policy on any employment or salary table. All writes go
-through the FastAPI backend, which connects as the `postgres` role (bypassing
-RLS) and checks authorization on every endpoint.
+## Who can read what
 
-## Adding tables in later milestones
+The key in the app is public by design. So every table has Row Level Security, and new tables start locked:
 
-`0002` changes Supabase's default privileges so **new tables start locked**. For
-each new table: enable RLS, add only the grants and policies it needs, add a
-numbered SQL file here, and an Alembic revision that runs it (see
-`backend/migrations/versions/0003_salary.py`).
+* **No writing.** The app's key cannot change any table. All changes go through the backend.
+* **26 policies on 23 tables** let a signed-in person read their own rows, for example the salary records of their own work.
+* **The other 29 tables have no access at all** from the app: savings, expenses, scheme answers, papers, help requests,
+  volunteers, everything of a society, invitations, audit and rate limits.
+* **Societies and agencies** have no policy on salary, attendance or the private tables of workers.
 
-## Undo (development projects only)
+The backend connects as `postgres`, which is not limited by these rules, and checks every request itself.
+Both layers have tests: `test_row_level_security.py`, `test_row_level_security_m4m5.py`, `test_database_access.py` and
+`test_authorization.py`.
 
-Alembic can step back M5 and M4 on a **development** database (this deletes
-their data): `alembic downgrade 0001_baseline`. The baseline itself is not
-reversible from Alembic on purpose. Never run a downgrade against production.
+## Settings that Supabase still needs
+
+Phone provider, SMS provider, redirect URLs, SMTP and rate limits: see [docs/authentication.md](../docs/authentication.md)
+and [docs/remaining-setup.md](../docs/remaining-setup.md). No storage bucket is needed: the app stores no files.
+
+## Adding something later
+
+Write the next SQL file (never change one that was applied), enable Row Level Security in it, mirror it in
+`backend/app/models/`, and add an Alembic revision that runs it, like `backend/migrations/versions/0010_society_management.py`.
+`alembic check` and the PostgreSQL tests show whether everything fits. New revisions have no way back, because going back
+would delete records: restore a backup instead.

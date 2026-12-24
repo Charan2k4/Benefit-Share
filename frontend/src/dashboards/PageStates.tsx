@@ -1,27 +1,51 @@
-import { RefreshCw } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { useI18n } from '@/contexts/I18nContext'
+import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import type { ApiError } from '@/services/apiClient'
 
 export function LoadError({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
-  const { t } = useI18n()
+  const { t, tError } = useI18n()
   return (
     <div className="space-y-4">
       <Alert tone="error" title={t('errors.loadTitle')}>
-        {error.message}
+        {tError(error)}
       </Alert>
-      <Button variant="secondary" onClick={onRetry} icon={<RefreshCw className="size-5" aria-hidden />}>
+      <Button variant="secondary" onClick={onRetry}>
         {t('common.tryAgain')}
       </Button>
     </div>
   )
 }
 
-export function PageTitle({ title, subtitle }: { title: string; subtitle?: string }) {
+const backClasses = '-ml-2 mb-1 inline-flex min-h-12 items-center gap-1.5 rounded-xl px-2 font-semibold text-brand-700 hover:bg-brand-50'
+
+/** Page heading. `backTo` adds a link to the page above this one, `onBack` goes back one step within the page. */
+export function PageTitle({ title, subtitle, backTo, onBack }: { title: string; subtitle?: string; backTo?: string; onBack?: () => void }) {
+  const { t } = useI18n()
+  useDocumentTitle(title)
+  const back = (
+    <>
+      <ArrowLeft className="size-5" aria-hidden />
+      {t('common.back')}
+    </>
+  )
   return (
-    <div className="mb-6">
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
+    <div>
+      {onBack ? (
+        <button type="button" onClick={onBack} className={backClasses}>
+          {back}
+        </button>
+      ) : (
+        backTo && (
+          <Link to={backTo} className={backClasses}>
+            {back}
+          </Link>
+        )
+      )}
+      <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
       {subtitle && <p className="mt-1 text-muted">{subtitle}</p>}
     </div>
   )

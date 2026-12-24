@@ -1,5 +1,5 @@
 -- =============================================================================
--- Distributed HR - 0001 Initial schema (M1-M3: identity, profiles, societies)
+-- BenefitShare - 0001 Initial schema (M1-M3: identity, profiles, societies)
 -- =============================================================================
 -- Apply in the Supabase SQL Editor BEFORE database/policies/0002_row_level_security.sql.
 -- The whole script runs in one transaction: either everything is created or nothing.

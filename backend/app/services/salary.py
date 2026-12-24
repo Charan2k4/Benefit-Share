@@ -14,12 +14,10 @@ Guarantees
   same employment are checked one after the other (PostgreSQL).
 """
 
-import csv
-import io
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -41,6 +39,7 @@ from app.schemas.salary import (
     HouseholdMonthRow,
     MonthSummary,
     MonthTotals,
+    OvertimeCreate,
     PaymentCreate,
     SalaryArrangementCreate,
     SalaryStatement,
@@ -58,6 +57,7 @@ from app.services.employment import (
 )
 from app.services.notifications import notify
 from app.services.salary_calc import ZERO, MonthFigures, money
+from app.services.spreadsheet import csv_text
 
 HISTORY_MONTHS = 24
 
@@ -208,6 +208,9 @@ def set_salary(
                 code="salary_below_paid",
             )
     db.add(arrangement)
+    # Agreed terms never change silently: the worker is asked to look at them again.
+    employment.employer_confirmed_at = utc_now()
+    employment.worker_acknowledged_at = None
     _notify_worker(
         db,
         employment,
@@ -462,6 +465,46 @@ def record_adjustment(
     return _commit_idempotent(db, finder, data.client_reference, txn)
 
 
+def record_overtime(
+    db: Session, employer: Profile, employment_id: uuid.UUID, data: OvertimeCreate
+) -> SalaryTransaction:
+    """Extra hours: hours x rate is added to what is due for the month."""
+    employment = get_employer_employment(db, employer, employment_id, lock=True)
+    existing = _replay_transaction(db, employment, data.client_reference, TransactionType.OVERTIME)
+    if existing is not None:
+        return existing
+    today = business_today()
+    period = parse_month(data.period_month)
+    _require_salary_month(employment, period, today)
+    if not load_ledger(db, employment).month(period, today).salary_set:
+        raise ValidationFailedError(f"Set the monthly salary for {data.period_month} first.", code="salary_not_set")
+    amount = (data.hours * data.hourly_rate).quantize(salary_calc.CENT, rounding=ROUND_HALF_UP)
+    if amount <= ZERO:
+        raise ValidationFailedError("Enter an amount greater than 0.", code="amount_too_small")
+    txn = SalaryTransaction(
+        employment_id=employment.id,
+        transaction_type=TransactionType.OVERTIME.value,
+        amount=amount,
+        period_month=period,
+        transaction_date=today,
+        hours=data.hours,
+        hourly_rate=data.hourly_rate,
+        reason=data.reason,
+        notes=data.notes,
+        client_reference=data.client_reference,
+        created_by=employer.id,
+    )
+    db.add(txn)
+    _notify_worker(
+        db,
+        employment,
+        "overtime_recorded",
+        {"employer_name": employer.full_name, "amount": str(amount), "month": data.period_month},
+    )
+    finder = lambda ref: SalaryRepository(db).transaction_by_reference(employment.id, ref)  # noqa: E731
+    return _commit_idempotent(db, finder, data.client_reference, txn)
+
+
 def void_transaction(
     db: Session, employer: Profile, employment_id: uuid.UUID, transaction_id: uuid.UUID, data: VoidRequest
 ) -> SalaryTransaction:
@@ -473,11 +516,12 @@ def void_transaction(
         raise ConflictError("This record is already voided.", code="already_voided")
     ledger = load_ledger(db, employment)
     today = business_today()
-    if txn.transaction_type == TransactionType.ADJUSTMENT.value and money(txn.amount) > ZERO:
+    adds_to_salary = txn.transaction_type in (TransactionType.ADJUSTMENT.value, TransactionType.OVERTIME.value)
+    if adds_to_salary and money(txn.amount) > ZERO:
         figures = ledger.month(txn.period_month, today)
         if figures.due - money(txn.amount) < figures.settled:
             raise ConflictError(
-                "Payments for this month depend on this adjustment. Void a payment first.", code="adjustment_in_use"
+                "Payments for this month depend on this record. Void a payment first.", code="adjustment_in_use"
             )
     txn.voided_at = utc_now()
     txn.void_reason = data.reason
@@ -655,26 +699,33 @@ TYPE_LABELS = {
     "advance_deduction": "Advance deducted from salary",
     "bonus": "Bonus (not part of salary)",
     "adjustment": "Adjustment",
+    "overtime": "Overtime",
 }
 
 
+def _overtime_text(txn: TransactionOut) -> str | None:
+    if txn.hours is None:
+        return None
+    return f"{txn.hours.normalize():f} hours x {txn.hourly_rate:.2f}"  # 2 hours, 1.5 hours
+
+
 def statement_csv(data: SalaryStatement) -> str:
-    """CSV version of the monthly statement. Starts with a BOM so Excel shows Indian scripts correctly."""
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
+    """CSV version of the monthly statement."""
+    rows: list[list[object]] = []
     s = data.summary
-    writer.writerow(["BenefitShare monthly salary statement"])
-    writer.writerow(["Reference", data.reference])
-    writer.writerow(["Month", data.month])
-    writer.writerow(["Worker", data.worker_name])
-    writer.writerow(["Employer", data.employer_name])
-    writer.writerow(["Household", data.household_name or ""])
-    writer.writerow(["Work", data.work_description])
-    writer.writerow([])
-    writer.writerow(["Item", "Amount (INR)"])
+    rows.append(["BenefitShare monthly salary statement"])
+    rows.append(["Reference", data.reference])
+    rows.append(["Month", data.month])
+    rows.append(["Worker", data.worker_name])
+    rows.append(["Employer", data.employer_name])
+    rows.append(["Household", data.household_name or ""])
+    rows.append(["Work", data.work_description])
+    rows.append([])
+    rows.append(["Item", "Amount (INR)"])
     for label, value in [
         ("Agreed monthly salary", s.agreed_salary),
         ("Adjustments", s.adjustments),
+        ("Overtime", s.overtime),
         ("Salary due", s.due),
         ("Salary payments", s.payments),
         ("Advance deducted", s.advance_deductions),
@@ -684,23 +735,23 @@ def statement_csv(data: SalaryStatement) -> str:
         ("Advance balance still to recover", data.advance_balance),
         ("Outstanding salary, all months", data.total_outstanding_all_months),
     ]:
-        writer.writerow([label, f"{value:.2f}"])
-    writer.writerow([])
-    writer.writerow(["Date", "Type", "Amount (INR)", "Method", "Reason / notes", "Worker response", "Voided"])
+        rows.append([label, f"{value:.2f}"])
+    rows.append([])
+    rows.append(["Date", "Type", "Amount (INR)", "Method", "Reason / notes", "Worker response", "Voided"])
     for txn in data.transactions:
-        writer.writerow(
+        rows.append(
             [
                 txn.transaction_date.isoformat(),
                 TYPE_LABELS.get(txn.transaction_type, txn.transaction_type),
                 f"{txn.amount:.2f}",
                 txn.payment_method or "",
-                " ".join(filter(None, [txn.reason, txn.notes])),
+                " ".join(filter(None, [_overtime_text(txn), txn.reason, txn.notes])),
                 txn.worker_status,
                 f"yes: {txn.void_reason}" if txn.voided_at else "",
             ]
         )
     for advance in data.advances_given:
-        writer.writerow(
+        rows.append(
             [
                 advance.given_on.isoformat(),
                 "Advance given",
@@ -711,4 +762,4 @@ def statement_csv(data: SalaryStatement) -> str:
                 f"yes: {advance.void_reason}" if advance.voided_at else "",
             ]
         )
-    return "\ufeff" + buffer.getvalue()
+    return csv_text(rows)

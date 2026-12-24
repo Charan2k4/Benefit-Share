@@ -8,8 +8,8 @@ from fastapi import APIRouter, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import DbSession, EmployerProfileDep
+from app.api.params import MonthQuery, chosen_month
 from app.core.constants import ConnectionRequestStatus, Role
-from app.core.dates import business_today, month_start, parse_month
 from app.models import EmployerProfile
 from app.repositories.employment import EmploymentRepository
 from app.repositories.societies import SocietyRepository
@@ -23,6 +23,7 @@ from app.schemas.employment import (
     EmploymentUpdate,
     SalaryArrangementOut,
 )
+from app.schemas.organisation import PlacementOut, ReplacementRequestCreate, ReplacementRequestOut
 from app.schemas.profile import (
     EmployerProfileOut,
     EmployerProfileResponse,
@@ -37,13 +38,15 @@ from app.schemas.salary import (
     AdvanceOut,
     BonusCreate,
     ConsolidatedMonth,
+    OvertimeCreate,
     PaymentCreate,
     SalaryArrangementCreate,
     TransactionOut,
     VoidRequest,
 )
-from app.schemas.society import SocietyDirectoryEntry
-from app.services import dashboards
+from app.schemas.schedule import ScheduleCreate
+from app.schemas.society import HouseholdSociety, SocietyDirectoryEntry, YesNo
+from app.services import dashboards, placements, schedules, society_homes, society_links
 from app.services import employment as employment_service
 from app.services import profiles as profile_service
 from app.services import salary as salary_service
@@ -51,7 +54,6 @@ from app.services.salary import advance_out, load_ledger, transaction_out
 
 router = APIRouter(prefix="/employer", tags=["employer"])
 
-MonthQuery = Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="YYYY-MM")]
 StatusQuery = Annotated[ConnectionRequestStatus | None, Query()]
 
 
@@ -63,7 +65,9 @@ def employer_out(db: Session, employer: EmployerProfile) -> EmployerProfileOut:
         household_address=employer.household_address,
         additional_information=employer.additional_information,
         society=SocietySummary.model_validate(society) if society else None,
-        connection_code=employer.connection_code,
+        household_code=employer.connection_code,
+        household_code_works=employment_service.code_works(employer),
+        household_code_expires_at=employer.connection_code_expires_at,
         updated_at=employer.updated_at,
     )
 
@@ -82,17 +86,48 @@ def update_employer_profile(
     return employer_out(db, profile_service.update_employer(db, profile, update))
 
 
-@router.post("/profile/connection-code", response_model=EmployerProfileOut)
-def regenerate_connection_code(profile: EmployerProfileDep, db: DbSession) -> EmployerProfileOut:
-    """Issue a new household code. The old code stops working immediately."""
+@router.post("/household-code", response_model=EmployerProfileOut)
+def new_household_code(profile: EmployerProfileDep, db: DbSession) -> EmployerProfileOut:
+    """Issue a new Household Code. The old code stops working immediately."""
     employer = profile_service.get_employer_details(db, profile)
-    return employer_out(db, employment_service.regenerate_connection_code(db, employer))
+    return employer_out(db, employment_service.new_household_code(db, employer))
+
+
+@router.post("/household-code/stop", response_model=EmployerProfileOut)
+def stop_household_code(profile: EmployerProfileDep, db: DbSession) -> EmployerProfileOut:
+    """Switch the code off (with its QR code and link) without making a new one."""
+    employer = profile_service.get_employer_details(db, profile)
+    return employer_out(db, employment_service.stop_household_code(db, employer))
 
 
 @router.get("/societies", response_model=list[SocietyDirectoryEntry])
 def list_societies(_: EmployerProfileDep, db: DbSession) -> list[SocietyDirectoryEntry]:
     """Society names and cities only, so an employer can pick their society."""
     return [SocietyDirectoryEntry.model_validate(s) for s in SocietyRepository(db).list_directory()]
+
+
+@router.get("/society", response_model=HouseholdSociety)
+def my_society(profile: EmployerProfileDep, db: DbSession) -> HouseholdSociety:
+    """The society this home belongs to, and what the society wants to know."""
+    return society_homes.household_view(db, profile)
+
+
+@router.post("/society/answer", response_model=HouseholdSociety)
+def answer_society(data: YesNo, profile: EmployerProfileDep, db: DbSession) -> HouseholdSociety:
+    return society_homes.answer_society(db, profile, accept=data.accept)
+
+
+@router.post("/society/workers/{link_id}/answer", response_model=HouseholdSociety)
+def answer_home_worker(link_id: uuid.UUID, data: YesNo, profile: EmployerProfileDep, db: DbSession) -> HouseholdSociety:
+    """ "Does this person work in your home?" Asked only after the worker said yes."""
+    society_links.answer(db, profile, link_id, accept=data.accept)
+    return society_homes.household_view(db, profile)
+
+
+@router.post("/society/workers/{link_id}/end", response_model=HouseholdSociety)
+def end_home_worker(link_id: uuid.UUID, profile: EmployerProfileDep, db: DbSession) -> HouseholdSociety:
+    society_links.end(db, profile, link_id)
+    return society_homes.household_view(db, profile)
 
 
 @router.get("/dashboard", response_model=EmployerDashboard)
@@ -141,6 +176,36 @@ def update_employment(
 ) -> EmploymentDetail:
     employment = employment_service.update_employment(db, profile, employment_id, update)
     return employment_service.employment_detail(db, employment, Role.EMPLOYER)
+
+
+@router.post("/employments/{employment_id}/schedule", response_model=EmploymentDetail)
+def set_schedule(
+    employment_id: uuid.UUID, data: ScheduleCreate, profile: EmployerProfileDep, db: DbSession
+) -> EmploymentDetail:
+    """Agree on working days and times from a date. Earlier days keep the earlier times."""
+    employment = schedules.set_schedule(db, profile, employment_id, data)
+    return employment_service.employment_detail(db, employment, Role.EMPLOYER)
+
+
+# --------------------------------------------------------------------------- staffing agencies
+@router.get("/placements", response_model=list[PlacementOut])
+def agency_placements(profile: EmployerProfileDep, db: DbSession) -> list[PlacementOut]:
+    """Workers who came through a staffing agency."""
+    return [placements.placement_out(db, p, Role.EMPLOYER) for p in placements.for_household(db, profile.id)]
+
+
+@router.post(
+    "/placements/{placement_id}/replacement", response_model=ReplacementRequestOut, status_code=status.HTTP_201_CREATED
+)
+def ask_replacement(
+    placement_id: uuid.UUID, data: ReplacementRequestCreate, profile: EmployerProfileDep, db: DbSession
+) -> ReplacementRequestOut:
+    return placements.replacement_out(db, placements.ask_replacement(db, profile, placement_id, data))
+
+
+@router.post("/placements/{placement_id}/replacement/cancel", status_code=status.HTTP_204_NO_CONTENT)
+def cancel_replacement(placement_id: uuid.UUID, profile: EmployerProfileDep, db: DbSession) -> None:
+    placements.cancel_replacement(db, profile, placement_id)
 
 
 # --------------------------------------------------------------------------- M5: salary
@@ -217,6 +282,15 @@ def record_adjustment(
     return transaction_out(salary_service.record_adjustment(db, profile, employment_id, data))
 
 
+@router.post(
+    "/employments/{employment_id}/overtime", response_model=TransactionOut, status_code=status.HTTP_201_CREATED
+)
+def record_overtime(
+    employment_id: uuid.UUID, data: OvertimeCreate, profile: EmployerProfileDep, db: DbSession
+) -> TransactionOut:
+    return transaction_out(salary_service.record_overtime(db, profile, employment_id, data))
+
+
 @router.post("/employments/{employment_id}/transactions/{transaction_id}/void", response_model=TransactionOut)
 def void_transaction(
     employment_id: uuid.UUID,
@@ -231,8 +305,7 @@ def void_transaction(
 @router.get("/salary-overview", response_model=ConsolidatedMonth)
 def salary_overview(profile: EmployerProfileDep, db: DbSession, month: MonthQuery = None) -> ConsolidatedMonth:
     """This employer's salary bill for one month, per worker. Only their own workers."""
-    chosen = parse_month(month) if month else month_start(business_today())
-    return salary_service.employer_month(db, profile, chosen)
+    return salary_service.employer_month(db, profile, chosen_month(month))
 
 
 def _advance_response(db: Session, profile, employment_id: uuid.UUID, advance_id: uuid.UUID) -> AdvanceOut:

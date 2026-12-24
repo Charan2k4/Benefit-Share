@@ -4,8 +4,8 @@ from datetime import datetime
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.core.constants import EmploymentStatus, MembershipRole, MembershipStatus
-from app.models import EmployerProfile, Employment, Profile, Society, SocietyInvitation, SocietyMember
+from app.core.constants import EmploymentStatus, MembershipRole, MembershipStatus, SocietyHomeStatus
+from app.models import Employment, Society, SocietyHousehold, SocietyInvitation, SocietyMember
 
 
 class SocietyRepository:
@@ -27,48 +27,28 @@ class SocietyRepository:
             )
         )
 
-    def member_counts(self, society_id: uuid.UUID) -> dict[tuple[str, str], int]:
-        rows = self._db.execute(
-            select(SocietyMember.membership_role, SocietyMember.status, func.count())
-            .where(SocietyMember.society_id == society_id)
-            .group_by(SocietyMember.membership_role, SocietyMember.status)
-        )
-        return {(role, status): count for role, status, count in rows}
-
-    def affiliated_households(
-        self, society_id: uuid.UUID, limit: int = 20
-    ) -> tuple[int, list[tuple[str, datetime, int]]]:
-        """(total, [(household display name, affiliated since, active worker COUNT)])."""
-        total = self._db.scalar(
-            select(func.count()).select_from(EmployerProfile).where(EmployerProfile.society_id == society_id)
-        )
-        active_workers = (
+    def count_administrators(self, society_id: uuid.UUID) -> int:
+        return self._db.scalar(
             select(func.count())
-            .select_from(Employment)
+            .select_from(SocietyMember)
             .where(
-                Employment.employer_id == EmployerProfile.user_id, Employment.status == EmploymentStatus.ACTIVE.value
+                SocietyMember.society_id == society_id,
+                SocietyMember.membership_role == MembershipRole.ADMIN.value,
+                SocietyMember.status == MembershipStatus.ACTIVE.value,
             )
-            .correlate(EmployerProfile)
-            .scalar_subquery()
         )
-        rows = self._db.execute(
-            select(Profile.full_name, EmployerProfile.updated_at, active_workers)
-            .join(Profile, Profile.id == EmployerProfile.user_id)
-            .where(EmployerProfile.society_id == society_id)
-            .order_by(EmployerProfile.updated_at.desc())
-            .limit(limit)
-        )
-        return int(total or 0), [(name, since, int(count or 0)) for name, since, count in rows]
 
-    def employment_counts(self, society_id: uuid.UUID) -> tuple[int, int]:
-        """(distinct workers, active employments) in households affiliated with the society.
-        Counts only: the society never receives names, salaries or payments."""
-        row = self._db.execute(
-            select(func.count(func.distinct(Employment.worker_id)), func.count(Employment.id))
-            .join(EmployerProfile, EmployerProfile.user_id == Employment.employer_id)
-            .where(EmployerProfile.society_id == society_id, Employment.status == EmploymentStatus.ACTIVE.value)
-        ).one()
-        return int(row[0] or 0), int(row[1] or 0)
+    def count_workers_in_homes(self, society_id: uuid.UUID) -> int:
+        """How many different people work in the society's confirmed homes. Only the number leaves."""
+        return self._db.scalar(
+            select(func.count(func.distinct(Employment.worker_id)))
+            .join(SocietyHousehold, SocietyHousehold.employer_id == Employment.employer_id)
+            .where(
+                SocietyHousehold.society_id == society_id,
+                SocietyHousehold.status == SocietyHomeStatus.CONFIRMED.value,
+                Employment.status == EmploymentStatus.ACTIVE.value,
+            )
+        )
 
 
 class InvitationRepository:

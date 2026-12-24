@@ -1,40 +1,46 @@
-import { ChevronRight, Home, Inbox, KeyRound, Send } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { QrCode } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { QrScanner } from '@/components/QrScanner'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, SectionHeader } from '@/components/ui/Card'
-import { EmptyState } from '@/components/ui/EmptyState'
+import { Card, RowList, Section, SectionHeader } from '@/components/ui/Card'
 import { TextAreaField, TextField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'
+import { TextLink } from '@/components/ui/TextLink'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { EmploymentLink } from '@/employment/EmploymentLink'
-import { ConnectionBadge } from '@/employment/ui'
+import { ConnectionStatusText } from '@/employment/ui'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
 import type { ConnectionRequest, HouseholdPreview } from '@/types/api'
+import { cleanHouseholdCode, codeFromScan } from '@/utils/householdCode'
+import { invitedTo, isHouseholdCode } from '@/utils/remember'
 import { formatDate } from '@/utils/money'
 import { blankToNull } from '@/utils/validation'
 
-const cleanCode = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '')
-
-/** Step 1: enter the employer's code and check it. Step 2: confirm the household and send. */
+/**
+ * Step 1: scan the QR code, open the household's link, or type the code.
+ * Step 2: check that it is the right home and send the request.
+ */
 function ConnectForm({ onSent }: { onSent: (request: ConnectionRequest) => void }) {
   const { t } = useI18n()
-  const [code, setCode] = useState('')
+  const [params, setParams] = useSearchParams()
+  const invitedCode = useRef(cleanHouseholdCode(params.get('code') ?? ''))
+  const [code, setCode] = useState(invitedCode.current)
+  const [scanning, setScanning] = useState(false)
   const [codeError, setCodeError] = useState<string | null>(null)
   const [preview, setPreview] = useState<HouseholdPreview | null>(null)
   const [message, setMessage] = useState('')
   const [sent, setSent] = useState(false)
-  const { busy, error, setError, run } = useSubmit(t('errors.generic'))
+  const { busy, error, setError, run } = useSubmit()
 
-  const check = async (event: FormEvent) => {
-    event.preventDefault()
+  const check = async (entered: string) => {
     setSent(false)
-    const cleaned = cleanCode(code)
-    if (cleaned.length !== 8) {
+    const cleaned = cleanHouseholdCode(entered)
+    if (!isHouseholdCode(cleaned)) {
       setCodeError(t('work.codeInvalid'))
       return
     }
@@ -43,9 +49,29 @@ function ConnectForm({ onSent }: { onSent: (request: ConnectionRequest) => void 
     if (result) setPreview(result)
   }
 
+  // Came here through a link or QR code: nothing to type, show the home at once.
+  useEffect(() => {
+    invitedTo.clear()
+    const invited = invitedCode.current
+    if (!invited) return
+    invitedCode.current = ''
+    setParams({}, { replace: true })
+    void check(invited)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only once, when the page opens
+  }, [])
+
+  const scanned = (text: string): boolean => {
+    const found = codeFromScan(text)
+    if (!found) return false
+    setScanning(false)
+    setCode(found)
+    void check(found)
+    return true
+  }
+
   const send = async (event: FormEvent) => {
     event.preventDefault()
-    const request = await run(() => api.sendConnectionRequest({ code: cleanCode(code), message: blankToNull(message) }))
+    const request = await run(() => api.sendConnectionRequest({ code: cleanHouseholdCode(code), message: blankToNull(message) }))
     if (!request) return
     onSent(request)
     setPreview(null)
@@ -56,14 +82,36 @@ function ConnectForm({ onSent }: { onSent: (request: ConnectionRequest) => void 
 
   const reset = () => {
     setPreview(null)
+    setCode('')
     setError(null)
+  }
+
+  if (scanning) {
+    return (
+      <Card>
+        <SectionHeader title={t('scan.button')} />
+        <QrScanner onRead={scanned} onClose={() => setScanning(false)} />
+      </Card>
+    )
   }
 
   return (
     <Card>
-      <SectionHeader title={t('work.connectTitle')} description={t('work.connectHint')} icon={<KeyRound className="size-5" aria-hidden />} />
+      <SectionHeader title={t('work.connectTitle')} description={preview ? undefined : t('work.connectHint')} />
+      {!preview && (
+        <Button size="lg" className="mb-5 w-full" onClick={() => setScanning(true)} disabled={busy} icon={<QrCode className="size-6" aria-hidden />}>
+          {t('scan.button')}
+        </Button>
+      )}
       {!preview ? (
-        <form onSubmit={check} noValidate className="space-y-4">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            void check(code)
+          }}
+          noValidate
+          className="space-y-4"
+        >
           <TextField
             label={t('work.code')}
             value={code}
@@ -78,14 +126,14 @@ function ConnectForm({ onSent }: { onSent: (request: ConnectionRequest) => void 
           />
           {error && <Alert tone="error">{error}</Alert>}
           {sent && <Alert tone="success">{t('work.requestSent')}</Alert>}
-          <Button type="submit" loading={busy} className="w-full sm:w-auto">
+          <Button type="submit" variant="secondary" loading={busy} className="w-full sm:w-auto">
             {t('work.check')}
           </Button>
         </form>
       ) : (
         <form onSubmit={send} noValidate className="space-y-4">
           <div className="rounded-xl border border-brand-200 bg-brand-50 p-4">
-            <p className="text-sm font-semibold text-brand-900">{t('work.confirmHousehold')}</p>
+            <p className="font-semibold text-brand-900">{t('work.confirmHousehold')}</p>
             <p className="mt-1 text-xl font-bold">{preview.household_name ?? preview.employer_name}</p>
             {preview.household_name && <p className="text-muted">{preview.employer_name}</p>}
             {(preview.society_name || preview.city) && (
@@ -103,7 +151,7 @@ function ConnectForm({ onSent }: { onSent: (request: ConnectionRequest) => void 
           />
           {error && <Alert tone="error">{error}</Alert>}
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" loading={busy} icon={<Send className="size-5" aria-hidden />}>
+            <Button type="submit" loading={busy}>
               {t('work.sendRequest')}
             </Button>
             <Button variant="secondary" onClick={reset} disabled={busy}>
@@ -118,7 +166,7 @@ function ConnectForm({ onSent }: { onSent: (request: ConnectionRequest) => void 
 
 function RequestItem({ request, onChange }: { request: ConnectionRequest; onChange: (request: ConnectionRequest) => void }) {
   const { t, language } = useI18n()
-  const { busy, error, run } = useSubmit(t('errors.generic'))
+  const { busy, error, run } = useSubmit()
   const household = request.household
   const cancel = async () => {
     const updated = await run(() => api.cancelRequest(request.id))
@@ -126,13 +174,9 @@ function RequestItem({ request, onChange }: { request: ConnectionRequest; onChan
   }
   return (
     <li className="space-y-2 py-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="font-semibold">{household?.household_name ?? household?.employer_name}</p>
-          <p className="text-sm text-muted">{t('work.sentOn', { date: formatDate(request.created_at, language) })}</p>
-        </div>
-        <ConnectionBadge status={request.status} />
-      </div>
+      <p className="font-semibold">{household?.household_name ?? household?.employer_name}</p>
+      <ConnectionStatusText status={request.status} viewer="worker" />
+      <p className="text-sm text-muted">{t('work.sentOn', { date: formatDate(request.created_at, language) })}</p>
       {request.response_note && <p className="text-sm text-muted">{t('work.employerNote', { note: request.response_note })}</p>}
       {error && <Alert tone="error">{error}</Alert>}
       {request.status === 'pending' && (
@@ -141,10 +185,9 @@ function RequestItem({ request, onChange }: { request: ConnectionRequest; onChan
         </Button>
       )}
       {request.status === 'approved' && request.employment_id && (
-        <Link to={`/worker/work/${request.employment_id}`} className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline">
-          {t('common.view')}
-          <ChevronRight className="size-4" aria-hidden />
-        </Link>
+        <TextLink to={`/worker/work/${request.employment_id}`}>
+          {t('work.openHousehold')}
+        </TextLink>
       )}
     </li>
   )
@@ -165,41 +208,46 @@ export function WorkPage() {
     setData([employments, [request, ...others]])
   }
 
-  return (
-    <div className="max-w-3xl space-y-6">
-      <PageTitle title={t('work.title')} subtitle={t('work.subtitle')} />
+  const current = employments.filter((e) => e.status === 'active')
+  const earlier = employments.filter((e) => e.status !== 'active')
 
-      <section aria-labelledby="households-heading" className="space-y-3">
-        <h2 id="households-heading" className="text-xl font-bold">
-          {t('worker.households')}
-        </h2>
-        {employments.length === 0 ? (
-          <EmptyState icon={<Home className="size-6" aria-hidden />} title={t('worker.noHouseholds')} description={t('worker.noHouseholdsHint')} />
-        ) : (
-          <ul className="space-y-3">
-            {employments.map((employment) => (
+  return (
+    <div className="max-w-3xl space-y-8">
+      <PageTitle title={t('work.title')} />
+
+      {current.length > 0 && (
+        <RowList>
+          {current.map((employment) => (
+            <li key={employment.id}>
+              <EmploymentLink employment={employment} to={`/worker/work/${employment.id}`} />
+            </li>
+          ))}
+        </RowList>
+      )}
+
+      <ConnectForm onSent={upsertRequest} />
+
+      {requests.length > 0 && (
+        <Section title={t('work.requests')}>
+          <RowList>
+            {requests.map((request) => (
+              <RequestItem key={request.id} request={request} onChange={upsertRequest} />
+            ))}
+          </RowList>
+        </Section>
+      )}
+
+      {earlier.length > 0 && (
+        <Section title={t('work.earlier')}>
+          <RowList>
+            {earlier.map((employment) => (
               <li key={employment.id}>
                 <EmploymentLink employment={employment} to={`/worker/work/${employment.id}`} />
               </li>
             ))}
-          </ul>
-        )}
-      </section>
-
-      <ConnectForm onSent={upsertRequest} />
-
-      <Card>
-        <SectionHeader title={t('work.requests')} icon={<Inbox className="size-5" aria-hidden />} />
-        {requests.length === 0 ? (
-          <p className="text-muted">{t('work.noRequests')}</p>
-        ) : (
-          <ul className="divide-y divide-sand-200">
-            {requests.map((request) => (
-              <RequestItem key={request.id} request={request} onChange={upsertRequest} />
-            ))}
-          </ul>
-        )}
-      </Card>
+          </RowList>
+        </Section>
+      )}
     </div>
   )
 }

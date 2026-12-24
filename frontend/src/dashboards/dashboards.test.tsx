@@ -1,23 +1,15 @@
-/** The three dashboards render their sections, placeholders and data. */
+/** Home of each role, the profile page and the shared layout. */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EmployerDashboard } from '@/dashboards/employer/EmployerDashboard'
 import { SocietyDashboard } from '@/dashboards/society/SocietyDashboard'
 import { WorkerDashboard } from '@/dashboards/worker/WorkerDashboard'
 import { WorkerProfilePage } from '@/dashboards/worker/WorkerProfilePage'
 import { DashboardLayout } from '@/layouts/DashboardLayout'
 import { ApiError } from '@/services/apiClient'
-import {
-  consolidatedMonth,
-  employerDashboard,
-  employmentSummary,
-  notifications,
-  societyDashboard,
-  transaction,
-  workerDashboard,
-} from '@/test/fixtures'
-import { renderWithProviders, signedInAs } from '@/test/render'
+import { consolidatedMonth, employerDashboard, employmentSummary, notifications, societyDashboard, workerDashboard } from '@/test/fixtures'
+import { freezeToday, renderWithProviders, signedInAs } from '@/test/render'
 
 const api = vi.hoisted(() => ({
   workerDashboard: vi.fn(),
@@ -26,123 +18,205 @@ const api = vi.hoisted(() => ({
   workerProfile: vi.fn(),
   updateWorkerProfile: vi.fn(),
   updateAccount: vi.fn(),
+  unreadCount: vi.fn(),
+  markNotificationRead: vi.fn(),
+  messagePreferences: vi.fn(),
+  updateMessagePreferences: vi.fn(),
 }))
 vi.mock('@/services/api', () => ({ api }))
 
-describe('dashboards', () => {
-  beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  freezeToday()
+  api.unreadCount.mockResolvedValue({ unread: 0 })
+  api.messagePreferences.mockResolvedValue(preferences)
+})
+afterEach(() => vi.useRealTimers())
 
-  it('worker home shows greeting, alerts, this month and the connect prompt', async () => {
+/** What the server says when WhatsApp is not set up there. */
+const preferences = {
+  whatsapp_available: false,
+  whatsapp_test_mode: false,
+  phone_verified: true,
+  whatsapp_on: false,
+  work: true,
+  money: true,
+  leave: true,
+  help: true,
+}
+
+/** Section headings from top to bottom. */
+const headings = () => screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+
+describe('worker home', () => {
+  it('greets the worker and has one thing to do when no household is joined', async () => {
     api.workerDashboard.mockResolvedValue(workerDashboard)
     renderWithProviders(<WorkerDashboard />, { auth: signedInAs('worker') })
-    expect(await screen.findByRole('heading', { name: 'Lakshmi' })).toBeInTheDocument()
-    expect(screen.getByText('Madhapur, Hyderabad')).toBeInTheDocument()
-    expect(screen.getByText(/profile not verified yet/i)).toBeInTheDocument()
-    for (const label of ['Salary due', 'Money received', 'Outstanding']) expect(screen.getByText(label)).toBeInTheDocument()
-    expect(screen.getByText(/no households yet/i)).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: /connect with a household/i })[0]).toHaveAttribute('href', '/worker/work')
-    // Only the later milestones (expenses M7, attendance M6) are still marked as coming soon.
-    expect(screen.getAllByText(/coming soon/i)).toHaveLength(2)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Namaste, Lakshmi' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /add the area where you work/i })).toHaveAttribute('href', '/worker/profile')
+    expect(screen.getByText('You have not joined a household yet.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Join a household' })).toHaveAttribute('href', '/worker/work')
+    expect(headings()).toEqual(['For you', 'My households'])
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
   })
 
-  it('worker home lists households, recent records and notifications with formatted amounts', async () => {
-    api.workerDashboard.mockResolvedValue({
-      ...workerDashboard,
-      households: [employmentSummary],
-      this_month: consolidatedMonth,
-      recent_records: [{ employment_id: 'emp-1', counterpart_name: 'Ravi Kumar', transaction }],
-      notifications,
-    })
+  it('shows alerts, then money, then households, in one sentence each', async () => {
+    api.workerDashboard.mockResolvedValue({ ...workerDashboard, households: [employmentSummary], this_month: consolidatedMonth, notifications })
     renderWithProviders(<WorkerDashboard />, { auth: signedInAs('worker') })
-    expect(await screen.findByRole('link', { name: /kumar family/i })).toHaveAttribute('href', '/worker/work/emp-1')
-    expect(screen.getByText('₹4,000')).toBeInTheDocument()
-    expect(screen.getByText(/ravi kumar recorded a payment of ₹7,000 for december 2026/i)).toBeInTheDocument()
-    expect(screen.getByText(/1 new/i)).toBeInTheDocument()
+    expect(await screen.findByText('You will get ₹4,000 more this month.')).toBeInTheDocument()
+    expect(screen.getByText('You have received ₹7,500 so far.')).toBeInTheDocument()
+    expect(screen.getByText(/ravi kumar paid you ₹7,000 for december 2026/i)).toBeInTheDocument()
+    expect(screen.getByText('Homes you work in: 1')).toBeInTheDocument()
+    expect(headings()).toEqual(['For you', 'Your money', 'My households'])
+    // Details are on their own pages, not repeated on Home.
+    expect(screen.queryByText('Cooking and cleaning')).not.toBeInTheDocument()
   })
 
-  it('employer home links every quick action to a working page', async () => {
-    api.employerDashboard.mockResolvedValue({ ...employerDashboard, pending_requests: 2 })
-    renderWithProviders(<EmployerDashboard />, { auth: signedInAs('employer') })
-    expect(await screen.findByText(/hello, ravi/i)).toBeInTheDocument()
-    const actions = screen.getByRole('region', { name: /quick actions/i })
-    expect(within(actions).getByRole('link', { name: /edit household/i })).toHaveAttribute('href', '/employer/profile')
-    expect(within(actions).getByRole('link', { name: /review requests/i })).toHaveAttribute('href', '/employer/requests')
-    expect(within(actions).getByRole('link', { name: /record a payment/i })).toHaveAttribute('href', '/employer/workers')
-    expect(within(actions).queryByText(/coming soon/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /2 waiting for your reply/i })).toHaveAttribute('href', '/employer/requests')
-    for (const heading of ['Connected workers', 'Worker requests', 'Assistance requests', 'Notifications']) {
-      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
-    }
+  it('says that a request is waiting instead of asking to join again', async () => {
+    api.workerDashboard.mockResolvedValue({ ...workerDashboard, pending_requests: 1 })
+    renderWithProviders(<WorkerDashboard />, { auth: signedInAs('worker') })
+    expect(await screen.findByText('Your request is waiting for approval.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Join a household' })).not.toBeInTheDocument()
   })
 
-  it('society overview shows counts and affiliated households, plus a privacy note', async () => {
-    api.societyDashboard.mockResolvedValue(societyDashboard)
-    renderWithProviders(<SocietyDashboard />, { auth: signedInAs('society_admin') })
-    expect(await screen.findByRole('heading', { name: 'Green Meadows' })).toBeInTheDocument()
-    expect(screen.getByText('Registered workers')).toBeInTheDocument()
-    expect(screen.getByText('Ravi Kumar')).toBeInTheDocument()
-    expect(screen.getByText('Active workers: 1')).toBeInTheDocument()
-    expect(screen.getByText('Workers in member households')).toBeInTheDocument()
-    // Counts only: no money is ever shown to a society administrator.
-    expect(screen.queryByText(/₹/)).not.toBeInTheDocument()
-    expect(screen.getByText(/never shown to society administrators/i)).toBeInTheDocument()
+  it('is fully translated to Hindi', async () => {
+    localStorage.setItem('benefitshare.language', 'hi')
+    api.workerDashboard.mockResolvedValue({ ...workerDashboard, households: [employmentSummary], this_month: consolidatedMonth })
+    renderWithProviders(<WorkerDashboard />, { auth: signedInAs('worker') })
+    expect(await screen.findByRole('heading', { level: 1, name: /नमस्ते, Lakshmi/ })).toBeInTheDocument()
+    expect(document.body.textContent).toMatch(/₹4,000/)
+    expect(document.body.textContent).not.toMatch(/You will get|Your money/)
   })
 
   it('shows a retry option when loading fails', async () => {
-    api.workerDashboard.mockRejectedValueOnce(new ApiError(0, 'network_error', 'Could not reach the server.'))
-    api.workerDashboard.mockResolvedValueOnce(workerDashboard)
+    api.workerDashboard.mockRejectedValueOnce(new ApiError(0, 'network_error', 'Could not reach the server.')).mockResolvedValueOnce(workerDashboard)
     const user = userEvent.setup()
     renderWithProviders(<WorkerDashboard />, { auth: signedInAs('worker') })
     expect(await screen.findByText(/could not reach the server/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /try again/i }))
-    expect(await screen.findByRole('heading', { name: 'Lakshmi' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Namaste, Lakshmi' })).toBeInTheDocument()
+  })
+})
+
+describe('employer home', () => {
+  it('leads to adding a worker when there is none', async () => {
+    api.employerDashboard.mockResolvedValue({
+      ...employerDashboard,
+      pending_requests: 2,
+      alerts: [{ code: 'employer_pending_requests', level: 'action', params: { count: 2 }, link: '/employer/requests' }],
+    })
+    renderWithProviders(<EmployerDashboard />, { auth: signedInAs('employer') })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Namaste, Ravi' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /workers who want to join your household: 2/i })).toHaveAttribute('href', '/employer/requests')
+    expect(screen.getByRole('link', { name: 'Add a worker' })).toHaveAttribute('href', '/employer/requests')
+  })
+
+  it('says what is left to pay this month', async () => {
+    api.employerDashboard.mockResolvedValue({ ...employerDashboard, connected_workers: [employmentSummary], this_month: consolidatedMonth })
+    renderWithProviders(<EmployerDashboard />, { auth: signedInAs('employer') })
+    expect(await screen.findByText('You still need to pay ₹4,000 this month.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Record a payment' })).toHaveAttribute('href', '/employer/workers')
+    expect(screen.getByText('People who work in your home: 1')).toBeInTheDocument()
+  })
+})
+
+describe('society home', () => {
+  it('shows counts, and never money', async () => {
+    api.societyDashboard.mockResolvedValue(societyDashboard)
+    renderWithProviders(<SocietyDashboard />, { auth: signedInAs('society_admin') })
+    expect(await screen.findByRole('heading', { name: 'Green Meadows' })).toBeInTheDocument()
+    expect(screen.getByText('Homes in your society').nextSibling).toHaveTextContent('3')
+    expect(screen.getByText('Workers on your list').nextSibling).toHaveTextContent('6')
+    expect(screen.getByRole('link', { name: 'Open the monthly report' })).toHaveAttribute('href', '/society/report')
+    expect(document.body.textContent).not.toMatch(/₹/)
   })
 })
 
 describe('worker profile', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => api.workerProfile.mockResolvedValue({ profile: workerDashboard.profile, worker: workerDashboard.worker }))
 
   it('saves work details through the API', async () => {
-    api.workerProfile.mockResolvedValue({ profile: workerDashboard.profile, worker: workerDashboard.worker })
     api.updateWorkerProfile.mockResolvedValue({ ...workerDashboard.worker, general_location: 'Kondapur, Hyderabad' })
     const user = userEvent.setup()
     renderWithProviders(<WorkerProfilePage />, { auth: signedInAs('worker') })
     const location = await screen.findByLabelText(/area where you work/i)
     await user.clear(location)
     await user.type(location, 'Kondapur, Hyderabad')
-    await user.click(screen.getAllByRole('button', { name: /save changes/i })[0])
+    const form = within(location.closest('form')!)
+    await user.click(form.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(api.updateWorkerProfile).toHaveBeenCalledWith({ general_location: 'Kondapur, Hyderabad', profile_information: null }),
     )
-    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+    expect(await form.findByText('Saved.')).toBeInTheDocument()
   })
 
-  it('updates contact details and language, and never sends a role', async () => {
+  it('saves name and language, and never sends a phone number or a role', async () => {
     const auth = signedInAs('worker')
-    api.workerProfile.mockResolvedValue({ profile: workerDashboard.profile, worker: workerDashboard.worker })
-    api.updateAccount.mockResolvedValue({ ...workerDashboard.profile, phone: '9876543211', preferred_language: 'hi' })
+    api.updateAccount.mockResolvedValue({ ...workerDashboard.profile, full_name: 'Lakshmi D', preferred_language: 'hi' })
     const user = userEvent.setup()
     renderWithProviders(<WorkerProfilePage />, { auth })
-    const phone = await screen.findByLabelText(/phone number/i)
-    await user.clear(phone)
-    await user.type(phone, '98765 43211')
-    await user.selectOptions(screen.getByLabelText(/preferred language/i), 'hi')
-    await user.click(screen.getAllByRole('button', { name: /save changes/i })[1])
-    await waitFor(() => expect(api.updateAccount).toHaveBeenCalled())
-    const body = api.updateAccount.mock.calls[0][0]
-    expect(body).toEqual({ full_name: 'Lakshmi Devi', phone: '9876543211', preferred_language: 'hi' })
-    expect(body).not.toHaveProperty('role')
+    const name = await screen.findByLabelText(/your name|full name/i)
+    await user.clear(name)
+    await user.type(name, 'Lakshmi D')
+    const form = within(name.closest('form')!)
+    await user.selectOptions(form.getByLabelText('Language'), 'hi')
+    await user.click(form.getByRole('button', { name: /^(save|सहेजें|सेव करें)$/i }))
+    await waitFor(() => expect(api.updateAccount).toHaveBeenCalledWith({ full_name: 'Lakshmi D', preferred_language: 'hi' }))
     expect(auth.setProfile).toHaveBeenCalled()
+  })
+
+  it('shows the verified mobile number once, with a way to change it', async () => {
+    renderWithProviders(<WorkerProfilePage />, { auth: signedInAs('worker') })
+    expect(await screen.findByText(/98765 43210/)).toBeInTheDocument()
+    expect(screen.getAllByText(/98765 43210/)).toHaveLength(1)
+    expect(screen.getByRole('link', { name: /agenc/i })).toHaveAttribute('href', '/worker/organisations')
+  })
+
+  it('does not offer WhatsApp messages when the server cannot send them', async () => {
+    renderWithProviders(<WorkerProfilePage />, { auth: signedInAs('worker') })
+    await screen.findByLabelText(/area where you work/i)
+    await waitFor(() => expect(api.messagePreferences).toHaveBeenCalled())
+    expect(screen.queryByText('Messages on WhatsApp')).not.toBeInTheDocument()
+  })
+
+  it('switches WhatsApp messages on only when the worker asks, then lets them choose topics', async () => {
+    const user = userEvent.setup()
+    api.messagePreferences.mockResolvedValue({ ...preferences, whatsapp_available: true, whatsapp_test_mode: true })
+    api.updateMessagePreferences.mockImplementation(async (body: object) => ({ ...preferences, whatsapp_available: true, whatsapp_test_mode: true, ...body }))
+    renderWithProviders(<WorkerProfilePage />, { auth: signedInAs('worker') })
+    const main = await screen.findByRole('checkbox', { name: 'Send me messages on WhatsApp' })
+    expect(main).not.toBeChecked()
+    expect(screen.getByText(/nothing is really sent/i)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Salary and payments' })).not.toBeInTheDocument()
+
+    await user.click(main)
+    expect(api.updateMessagePreferences).toHaveBeenCalledWith({ whatsapp_on: true, work: true, money: true, leave: true, help: true })
+    await user.click(await screen.findByRole('checkbox', { name: 'Salary and payments' }))
+    expect(api.updateMessagePreferences).toHaveBeenLastCalledWith({ whatsapp_on: true, work: true, money: false, leave: true, help: true })
+    expect(await screen.findByRole('checkbox', { name: 'Salary and payments' })).not.toBeChecked()
+  })
+
+  it('asks for a verified number before WhatsApp can be switched on', async () => {
+    api.messagePreferences.mockResolvedValue({ ...preferences, whatsapp_available: true, phone_verified: false })
+    renderWithProviders(<WorkerProfilePage />, { auth: signedInAs('worker') })
+    expect(await screen.findByText(/first verify your mobile number/i)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /whatsapp/i })).not.toBeInTheDocument()
   })
 })
 
-describe('responsive dashboard layout', () => {
-  it('renders a desktop sidebar and a mobile bottom bar with the same items', () => {
-    const nav = [
-      { to: '/worker/dashboard', label: 'Home', icon: null },
-      { to: '/worker/profile', label: 'Profile', icon: null },
-    ]
-    renderWithProviders(<DashboardLayout nav={nav} roleLabel="Worker" comfortable />, { auth: signedInAs('worker'), route: '/worker/dashboard' })
+describe('shared layout', () => {
+  const nav = [
+    { to: '/worker/dashboard', label: 'Home', icon: null },
+    { to: '/worker/profile', label: 'Profile', icon: null },
+  ]
+  const renderLayout = () =>
+    renderWithProviders(<DashboardLayout nav={nav} roleLabel="Worker" notificationsPath="/worker/notifications" />, {
+      auth: signedInAs('worker'),
+      route: '/worker/dashboard',
+    })
+
+  it('has the same items in the sidebar and in the phone bottom bar', () => {
+    renderLayout()
     const [sidebar, bottomBar] = screen.getAllByRole('navigation', { name: /main menu/i })
     expect(sidebar.className).toMatch(/hidden.*lg:block/)
     expect(bottomBar.className).toMatch(/lg:hidden/)
@@ -151,5 +225,23 @@ describe('responsive dashboard layout', () => {
       expect(within(region).getByRole('link', { name: 'Profile' })).toBeInTheDocument()
     }
     expect(screen.getByRole('button', { name: /log out/i })).toBeInTheDocument()
+  })
+
+  it('keeps the language switcher in the header on phones (bug report 2)', async () => {
+    const user = userEvent.setup()
+    renderLayout()
+    const switcher = within(screen.getByRole('banner')).getByRole('combobox', { name: /language|भाषा/i })
+    // No ancestor hides it at any screen width.
+    for (let node: HTMLElement | null = switcher; node; node = node.parentElement) {
+      expect(node.className).not.toMatch(/(^|\s)(hidden|max-\w+:hidden)(\s|$)/)
+    }
+    await user.selectOptions(switcher, 'hi')
+    expect(screen.getAllByRole('navigation', { name: 'मुख्य मेनू' })).toHaveLength(2)
+  })
+
+  it('tells how many messages are new', async () => {
+    api.unreadCount.mockResolvedValue({ unread: 3 })
+    renderLayout()
+    expect(await screen.findByRole('link', { name: 'Messages, 3 new' })).toHaveAttribute('href', '/worker/notifications')
   })
 })

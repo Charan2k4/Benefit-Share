@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BenefitShare</string>
+    <string name="title_activity_main">BenefitShare</string>
+    <string name="package_name">in.benefitshare.app</string>
+    <string name="custom_url_scheme">in.benefitshare.app</string>
+</resources>

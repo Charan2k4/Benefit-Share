@@ -6,23 +6,24 @@ from app.models import EmployerProfile, Profile, WorkerProfile
 
 
 def test_account_details_update_persists(client, onboard, db):
-    worker = onboard("worker")
+    employer = onboard("employer")
     response = client.patch(
         "/api/v1/me/profile",
-        json={"full_name": "Lakshmi Devi", "phone": "98765 43211", "preferred_language": "hi"},
-        headers=worker.headers,
+        json={"full_name": "Ravi Kumar", "phone": "98765 43211", "preferred_language": "hi"},
+        headers=employer.headers,
     )
     assert response.status_code == 200
     db.expire_all()
-    stored = db.get(Profile, worker.id)
-    assert (stored.full_name, stored.phone, stored.preferred_language) == ("Lakshmi Devi", "9876543211", "hi")
+    stored = db.get(Profile, employer.id)
+    assert (stored.full_name, stored.phone, stored.preferred_language) == ("Ravi Kumar", "+919876543211", "hi")
+    assert response.json()["phone_verified"] is False  # typed in, not confirmed with a code
 
 
-def test_phone_can_be_cleared_and_name_cannot(client, onboard, db):
-    worker = onboard("worker")
-    client.patch("/api/v1/me/profile", json={"phone": "", "full_name": None}, headers=worker.headers)
+def test_contact_number_can_be_cleared_and_name_cannot(client, onboard, db):
+    employer = onboard("employer", phone="98765 43211")
+    client.patch("/api/v1/me/profile", json={"phone": "", "full_name": None}, headers=employer.headers)
     db.expire_all()
-    stored = db.get(Profile, worker.id)
+    stored = db.get(Profile, employer.id)
     assert stored.phone is None
     assert stored.full_name == "Test Person"
 
@@ -114,11 +115,23 @@ def test_users_only_ever_see_their_own_profile(client, onboard):
     assert client.get("/api/v1/me", headers=second.headers).json()["profile"]["full_name"] == "Second Worker"
 
 
-def test_dashboards_include_alerts(client, onboard):
-    worker = onboard("worker", phone=None)
+def test_dashboards_include_alerts(client, onboard, connect):
+    worker, employer = onboard("worker"), onboard("employer", full_name="Ravi Kumar")
     alerts = client.get("/api/v1/worker/dashboard", headers=worker.headers).json()["alerts"]
-    assert {"code": "worker_complete_profile", "level": "warning"} in alerts
-    employer = onboard("employer")
+    assert alerts == [{"code": "worker_add_location", "level": "info", "params": {}, "link": "/worker/profile"}]
     body = client.get("/api/v1/employer/dashboard", headers=employer.headers).json()
     assert body["connected_workers"] == []
-    assert any(a["code"] == "employer_no_society" for a in body["alerts"])
+    assert [a["code"] for a in body["alerts"]] == ["employer_complete_profile"]
+
+    employment_id = connect(worker, employer)
+    alerts = client.get("/api/v1/worker/dashboard", headers=worker.headers).json()["alerts"]
+    assert alerts[0] == {
+        "code": "worker_check_terms",
+        "level": "warning",
+        "params": {"household": "Ravi Kumar"},
+        "link": f"/worker/work/{employment_id}",
+    }
+    alerts = client.get("/api/v1/employer/dashboard", headers=employer.headers).json()["alerts"]
+    assert alerts[0]["code"] == "employer_salary_not_set"
+    assert alerts[0]["params"] == {"worker": "Test Person"}
+    assert alerts[0]["link"] == f"/employer/workers/{employment_id}"

@@ -1,26 +1,32 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { MapPin } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { LoginDetailsCard } from '@/account/LoginDetailsCard'
+import { VolunteerLink } from '@/assistance/VolunteerLink'
 import { AccountDetailsForm } from '@/components/forms/AccountDetailsForm'
+import { LogoutButton } from '@/components/LogoutButton'
 import { Alert } from '@/components/ui/Alert'
-import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { Card, SectionHeader } from '@/components/ui/Card'
+import { Card, RowList, SectionHeader } from '@/components/ui/Card'
 import { TextAreaField, TextField } from '@/components/ui/Field'
+import { RowLink } from '@/components/ui/RowLink'
 import { Spinner } from '@/components/ui/Spinner'
+import { StatusText, type StatusTone } from '@/components/ui/Status'
+import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { useAsync } from '@/hooks/useAsync'
+import { useSubmit } from '@/hooks/useSubmit'
+import { WhatsAppCard } from '@/notifications/WhatsAppCard'
+import { InstallApp } from '@/phone/InstallApp'
 import { api } from '@/services/api'
-import { ApiError } from '@/services/apiClient'
 import type { WorkerDetails } from '@/types/api'
 import { blankToNull, workerDetailsSchema, type WorkerDetailsValues } from '@/utils/validation'
 
 function WorkerDetailsForm({ worker }: { worker: WorkerDetails }) {
   const { t } = useI18n()
   const [saved, setSaved] = useState(false)
-  const [serverError, setServerError] = useState<string | null>(null)
+  const { error, run } = useSubmit()
   const {
     register,
     handleSubmit,
@@ -33,33 +39,29 @@ function WorkerDetailsForm({ worker }: { worker: WorkerDetails }) {
 
   const onSubmit = handleSubmit(async (values) => {
     setSaved(false)
-    setServerError(null)
-    try {
-      const updated = await api.updateWorkerProfile({
+    const updated = await run(() =>
+      api.updateWorkerProfile({
         general_location: blankToNull(values.generalLocation),
         profile_information: blankToNull(values.profileInformation),
-      })
-      reset({ generalLocation: updated.general_location ?? '', profileInformation: updated.profile_information ?? '' })
-      setSaved(true)
-    } catch (error) {
-      setServerError(error instanceof ApiError ? error.message : t('errors.generic'))
-    }
+      }),
+    )
+    if (!updated) return
+    reset({ generalLocation: updated.general_location ?? '', profileInformation: updated.profile_information ?? '' })
+    setSaved(true)
   })
 
-  const tone = worker.verification_status === 'verified' ? 'success' : worker.verification_status === 'pending' ? 'warning' : 'neutral'
+  const tone: StatusTone = worker.verification_status === 'verified' ? 'success' : 'neutral'
 
   return (
     <Card>
-      <SectionHeader
-        title={t('worker.workDetails')}
-        description={t('worker.workDetailsHint')}
-        icon={<MapPin className="size-5" aria-hidden />}
-        action={<Badge tone={tone}>{t(`verification.${worker.verification_status}`)}</Badge>}
-      />
+      <SectionHeader title={t('worker.workDetails')} />
+      <StatusText tone={tone} className="mb-4">
+        {t(`verification.${worker.verification_status}`)}
+      </StatusText>
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <TextField label={t('fields.generalLocation')} hint={t('fields.generalLocationHint')} optional error={errors.generalLocation?.message} {...register('generalLocation')} />
         <TextAreaField label={t('fields.aboutWork')} hint={t('fields.aboutWorkHint')} optional rows={4} error={errors.profileInformation?.message} {...register('profileInformation')} />
-        {serverError && <Alert tone="error">{serverError}</Alert>}
+        {error && <Alert tone="error">{error}</Alert>}
         {saved && <Alert tone="success">{t('profile.saved')}</Alert>}
         <Button type="submit" loading={isSubmitting} disabled={!isDirty}>
           {t('common.save')}
@@ -71,14 +73,27 @@ function WorkerDetailsForm({ worker }: { worker: WorkerDetails }) {
 
 export function WorkerProfilePage() {
   const { t } = useI18n()
+  const { profile } = useAuth()
   const { data, error, loading, reload } = useAsync(api.workerProfile)
   if (loading) return <Spinner />
-  if (error || !data) return <LoadError error={error!} onRetry={reload} />
+  if (error || !data || !profile) return <LoadError error={error!} onRetry={reload} />
   return (
     <div className="max-w-2xl space-y-6">
-      <PageTitle title={t('profile.myProfile')} subtitle={t('profile.subtitle')} />
+      <PageTitle title={t('profile.myProfile')} />
+      <LoginDetailsCard profile={profile} />
+      <WhatsAppCard key={String(profile.phone_verified)} />
       <WorkerDetailsForm worker={data.worker} />
-      <AccountDetailsForm profile={data.profile} />
+      <AccountDetailsForm profile={profile} />
+      <RowList>
+        <li>
+          <RowLink to="/worker/organisations" title={t('organisations.title')}>
+            {t('organisations.subtitle')}
+          </RowLink>
+        </li>
+      </RowList>
+      <VolunteerLink />
+      <InstallApp />
+      <LogoutButton />
     </div>
   )
 }

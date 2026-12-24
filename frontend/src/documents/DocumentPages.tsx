@@ -13,24 +13,27 @@ import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError } from '@/dashboards/PageStates'
+import { plainNumber } from '@/employment/schedule'
+import { ScheduleText } from '@/employment/ScheduleText'
 import { Amount, MoneyBreakdown } from '@/employment/ui'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
+import { printPage } from '@/phone/phoneApp'
 import { api } from '@/services/api'
-import { formatDate, formatMonth } from '@/utils/money'
+import { formatDate, formatMoney, formatMonth } from '@/utils/money'
 
 function DocumentShell({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   const { t } = useI18n()
   const navigate = useNavigate()
   return (
-    <div className="min-h-dvh bg-sand-100 py-6 print:bg-white print:py-0">
+    <div className="min-h-dvh bg-sand-100 pb-6 pt-[calc(env(safe-area-inset-top)+1.5rem)] print:bg-white print:py-0">
       <div className="mx-auto mb-4 flex max-w-3xl flex-wrap items-center justify-between gap-3 px-4 print:hidden">
         <Button variant="ghost" onClick={() => navigate(-1)} icon={<ArrowLeft className="size-5" aria-hidden />}>
           {t('common.back')}
         </Button>
         <div className="flex flex-wrap gap-2">
           {actions}
-          <Button onClick={() => window.print()} icon={<Printer className="size-5" aria-hidden />}>
+          <Button onClick={() => void printPage()} icon={<Printer className="size-5" aria-hidden />}>
             {t('common.print')}
           </Button>
         </div>
@@ -95,7 +98,7 @@ function LetterView({ id }: { id: string }) {
           <Row label={t('employment.work')} value={data.work_description} />
           <Row label={t('employment.startDate')} value={formatDate(data.start_date, language)} />
           {data.end_date && <Row label={t('employment.endDate')} value={formatDate(data.end_date, language)} />}
-          <Row label={t('employment.schedule')} value={data.work_schedule ?? '—'} />
+          <Row label={t('employment.schedule')} value={<ScheduleText schedule={data.schedule} text={data.work_schedule} />} />
           <Row label={t('employment.paymentDay')} value={data.payment_day ? t('employment.paymentDayValue', { day: data.payment_day }) : '—'} />
           <Row
             label={t('employment.salary')}
@@ -110,7 +113,7 @@ function LetterView({ id }: { id: string }) {
               )
             }
           />
-          <Row label={t('letter.status')} value={t(`employmentStatus.${data.status === 'ended' ? 'ended' : 'active'}`)} />
+          <Row label={t('letter.status')} value={t(`letter.${data.status === 'ended' ? 'ended' : 'active'}`)} />
         </dl>
       </section>
       <section className="space-y-1 text-sm">
@@ -129,7 +132,7 @@ function LetterView({ id }: { id: string }) {
 function StatementView({ id, month }: { id: string; month: string }) {
   const { t, language } = useI18n()
   const { data, error, loading, reload } = useAsync(() => api.salaryStatement(id, month))
-  const download = useSubmit(t('errors.generic'))
+  const download = useSubmit()
   if (loading) return <Spinner />
   if (error || !data) return <div className="mx-auto max-w-3xl p-6"><LoadError error={error!} onRetry={reload} /></div>
 
@@ -152,15 +155,15 @@ function StatementView({ id, month }: { id: string; month: string }) {
         <Row label={t('letter.worker')} value={[data.worker_name, data.worker_phone].filter(Boolean).join(' · ')} />
         <Row label={t('letter.employer')} value={[data.household_name, data.employer_name].filter(Boolean).join(' · ')} />
         {data.household_address && <Row label={t('fields.address')} value={data.household_address} />}
-        <Row label={t('employment.work')} value={`${data.work_description} (${t(`employmentStatus.${data.employment_status}`)})`} />
+        <Row label={t('employment.work')} value={`${data.work_description} (${t(`letter.${data.employment_status}`)})`} />
       </dl>
       <section>
         <h2 className="mb-2 font-bold">{t('statement.summary')}</h2>
         {!data.summary.salary_set && <p className="mb-2 text-sm font-medium">{t('money.salaryNotSet')}</p>}
-        <MoneyBreakdown figures={data.summary} compact />
+        <MoneyBreakdown figures={data.summary} />
         <dl className="mt-3">
           <Row label={t('money.advanceBalance')} value={<Amount value={data.advance_balance} />} />
-          <Row label={t('money.totalOutstanding')} value={<Amount value={data.total_outstanding_all_months} />} />
+          <Row label={t('statement.totalOutstanding')} value={<Amount value={data.total_outstanding_all_months} />} />
         </dl>
       </section>
       <section>
@@ -172,9 +175,9 @@ function StatementView({ id, month }: { id: string; month: string }) {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-ink">
-                  <th className="py-2 pr-3">{t('common.date')}</th>
+                  <th className="py-2 pr-3">{t('salary.paymentDate')}</th>
                   <th className="py-2 pr-3">{t('salary.records')}</th>
-                  <th className="py-2 pr-3 text-right">{t('common.amount')}</th>
+                  <th className="py-2 pr-3 text-right">{t('salary.amount')}</th>
                   <th className="py-2">{t('common.notes')}</th>
                 </tr>
               </thead>
@@ -185,6 +188,7 @@ function StatementView({ id, month }: { id: string; month: string }) {
                     <td className="py-2 pr-3">
                       {t(`txn.${txn.transaction_type}`)}
                       {txn.payment_method && ` (${t(`method.${txn.payment_method}`)})`}
+                      {txn.hours && ` (${t('txn.hoursTimesRate', { hours: plainNumber(txn.hours), rate: formatMoney(txn.hourly_rate, language) })})`}
                     </td>
                     <td className="py-2 pr-3 text-right">
                       <Amount value={txn.amount} />

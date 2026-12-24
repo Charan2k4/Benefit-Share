@@ -5,7 +5,8 @@ For one employment and one salary month M:
     agreed_salary      = monthly amount of the arrangement in force for M
                          (latest effective_from <= M; ties: newest row), or 0 if none
     adjustments        = sum of non-voided 'adjustment' rows for M (signed)
-    due                = agreed_salary + adjustments
+    overtime           = sum of non-voided 'overtime' rows for M (hours x hourly rate)
+    due                = agreed_salary + adjustments + overtime
     payments           = sum of non-voided 'salary_payment' rows for M
     advance_deductions = sum of non-voided 'advance_deduction' rows for M
     outstanding        = max(due - payments - advance_deductions, 0)
@@ -50,6 +51,7 @@ class MonthFigures:
     salary_set: bool
     agreed_salary: Decimal
     adjustments: Decimal
+    overtime: Decimal
     due: Decimal
     payments: Decimal
     advance_deductions: Decimal
@@ -73,6 +75,7 @@ class MonthFigures:
             "salary_set": self.salary_set,
             "agreed_salary": self.agreed_salary,
             "adjustments": self.adjustments,
+            "overtime": self.overtime,
             "due": self.due,
             "payments": self.payments,
             "advance_deductions": self.advance_deductions,
@@ -134,7 +137,8 @@ def compute_month(
     )
     agreed_value = agreed if agreed is not None else ZERO
     adjustments = sums[TransactionType.ADJUSTMENT.value]
-    due = agreed_value + adjustments
+    overtime = sums[TransactionType.OVERTIME.value]
+    due = agreed_value + adjustments + overtime
     payments = sums[TransactionType.SALARY_PAYMENT.value]
     deductions = sums[TransactionType.ADVANCE_DEDUCTION.value]
     return MonthFigures(
@@ -143,6 +147,7 @@ def compute_month(
         salary_set=agreed is not None,
         agreed_salary=agreed_value,
         adjustments=adjustments,
+        overtime=overtime,
         due=due,
         payments=payments,
         advance_deductions=deductions,

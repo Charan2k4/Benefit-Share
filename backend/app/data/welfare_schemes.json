@@ -1,0 +1,932 @@
+{
+  "schemes": [
+    {
+      "slug": "e-shram",
+      "category": "worker_card",
+      "official_url": "https://eshram.gov.in",
+      "apply_url": "https://register.eshram.gov.in",
+      "phones": ["14434", "1800-889-6811"],
+      "last_verified_on": "2026-12-24",
+      "sources": [
+        "https://eshram.gov.in/faqs",
+        "https://static.pib.gov.in/WriteReadData/specificdocs/documents/2026/aug/doc_9692_20260825_14270901.pdf"
+      ],
+      "have_rule": { "q": "has_eshram", "is": true },
+      "conditions": [
+        {
+          "rule": { "q": "age", "min": 16 },
+          "en": "You are 16 or older. The e-Shram site also says: not older than 59. If you are older, ask at a centre.",
+          "hi": "आपकी उम्र 16 साल या ज़्यादा है। ई-श्रम साइट पर 59 साल तक की सीमा भी लिखी है। उम्र इससे ज़्यादा हो, तो केंद्र में पूछें।"
+        },
+        {
+          "rule": { "q": "pays_income_tax", "is": false },
+          "en": "You do not pay income tax.",
+          "hi": "आपको आयकर (इनकम टैक्स) नहीं भरना पड़ता।"
+        },
+        {
+          "rule": { "q": "has_pf_esi", "is": false },
+          "en": "You are not a member of PF (EPFO) or ESI (ESIC).",
+          "hi": "आप PF (EPFO) या ESI (ESIC) के सदस्य नहीं हैं।"
+        }
+      ],
+      "documents": [
+        { "kind": "aadhaar", "en": "Aadhaar number", "hi": "आधार नंबर" },
+        {
+          "kind": "aadhaar_phone",
+          "en": "Mobile number linked with Aadhaar. Without it, a centre can check your fingerprint instead.",
+          "hi": "आधार से जुड़ा मोबाइल नंबर। यह न हो, तो केंद्र में अँगूठे के निशान से काम हो जाता है।"
+        }
+      ],
+      "texts": {
+        "en": {
+          "name": "Worker card",
+          "official_name": "e-Shram card",
+          "purpose": "Registers you with the government as a worker. You get a card with your own number. It is free.",
+          "benefits": [
+            "A card with your own worker number (UAN). It never runs out.",
+            "The card is accepted as proof for some other schemes, for example the mother and baby scheme (PMMVY).",
+            "Registering alone does not bring any money."
+          ],
+          "steps": [
+            "Open the e-Shram site, or go to a Common Service Centre (CSC) near you.",
+            "Enter your Aadhaar number. Confirm it with the code on your phone, or with your fingerprint at the centre.",
+            "Answer the questions about your work and your address.",
+            "Save or print your e-Shram card."
+          ],
+          "notes": ["You can register at any time. There is no last date."]
+        },
+        "hi": {
+          "name": "कामगार कार्ड",
+          "official_name": "ई-श्रम कार्ड",
+          "purpose": "सरकार के पास कामगार के रूप में आपका पंजीकरण। आपको अपने नंबर वाला कार्ड मिलता है। यह मुफ़्त है।",
+          "benefits": [
+            "आपके अपने कामगार नंबर (UAN) वाला कार्ड। यह कभी ख़त्म नहीं होता।",
+            "यह कार्ड कुछ दूसरी योजनाओं में सबूत के तौर पर चलता है, जैसे माँ और बच्चे की योजना (PMMVY) में।",
+            "सिर्फ़ पंजीकरण से कोई पैसा नहीं मिलता।"
+          ],
+          "steps": [
+            "ई-श्रम साइट खोलें, या पास के कॉमन सर्विस सेंटर (CSC) जाएँ।",
+            "अपना आधार नंबर डालें। इसे फ़ोन पर आए कोड से, या केंद्र में अँगूठे के निशान से पक्का करें।",
+            "अपने काम और पते के सवालों के जवाब दें।",
+            "अपना ई-श्रम कार्ड सहेजें या छपवा लें।"
+          ],
+          "notes": ["पंजीकरण कभी भी हो सकता है। कोई आख़िरी तारीख़ नहीं है।"]
+        }
+      }
+    },
+    {
+      "slug": "pm-sym",
+      "category": "pension",
+      "official_url": "https://maandhan.in",
+      "apply_url": "https://maandhan.in/maandhan/login",
+      "phones": ["14434", "1800-267-6888"],
+      "last_verified_on": "2026-12-24",
+      "sources": [
+        "https://maandhan.in/show_content.php?lang=1&level=1&ls_id=79&lid=63&page=74",
+        "https://eshram.gov.in/social-security-welfare-schemes",
+        "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2108082"
+      ],
+      "have_rule": null,
+      "conditions": [
+        {
+          "rule": { "q": "age", "min": 18, "max": 40 },
+          "en": "You are 18 to 40 years old when you join.",
+          "hi": "जुड़ते समय आपकी उम्र 18 से 40 साल है।"
+        },
+        {
+          "rule": { "q": "monthly_income", "max": 15000 },
+          "en": "You earn ₹15,000 a month or less.",
+          "hi": "आपकी कमाई महीने में ₹15,000 या उससे कम है।"
+        },
+        {
+          "rule": { "q": "pays_income_tax", "is": false },
+          "en": "You do not pay income tax.",
+          "hi": "आपको आयकर (इनकम टैक्स) नहीं भरना पड़ता।"
+        },
+        {
+          "rule": { "q": "has_pf_esi", "is": false },
+          "en": "You are not a member of PF (EPFO), ESI (ESIC) or NPS.",
+          "hi": "आप PF (EPFO), ESI (ESIC) या NPS के सदस्य नहीं हैं।"
+        }
+      ],
+      "documents": [
+        { "kind": "aadhaar", "en": "Aadhaar card", "hi": "आधार कार्ड" },
+        { "kind": "bank_passbook", "en": "Passbook of your savings account", "hi": "बचत खाते की पासबुक" }
+      ],
+      "texts": {
+        "en": {
+          "name": "Pension of ₹3,000 a month",
+          "official_name": "Pradhan Mantri Shram Yogi Maandhan (PM-SYM)",
+          "purpose": "₹3,000 every month after you turn 60. Domestic workers are named in the rules.",
+          "benefits": [
+            "₹3,000 every month after the age of 60.",
+            "After your death, your husband or wife gets half of it every month.",
+            "Husband and wife can both join. Together they then get ₹6,000 every month.",
+            "The government pays in the same amount as you."
+          ],
+          "steps": [
+            "Go to a Common Service Centre (CSC) with your Aadhaar card and bank passbook.",
+            "They check your fingerprint and fill in the form with you.",
+            "Pay the first amount in cash. It depends on your age: from ₹55 to ₹200 a month.",
+            "After that the amount is taken from your bank account every month until you are 60.",
+            "Keep the PM-SYM card you get."
+          ],
+          "notes": [
+            "If you later get a job with PF, you can take out your own money with interest, or go on and also pay the government's part."
+          ]
+        },
+        "hi": {
+          "name": "हर महीने ₹3,000 पेंशन",
+          "official_name": "प्रधानमंत्री श्रम योगी मानधन (PM-SYM)",
+          "purpose": "60 साल के बाद हर महीने ₹3,000। नियमों में घरेलू कामगारों का नाम लिखा है।",
+          "benefits": [
+            "60 साल की उम्र के बाद हर महीने ₹3,000।",
+            "आपके न रहने पर पति या पत्नी को हर महीने इसका आधा मिलता है।",
+            "पति और पत्नी दोनों जुड़ सकते हैं। तब दोनों को मिलाकर हर महीने ₹6,000 मिलते हैं।",
+            "जितना आप जमा करते हैं, उतना ही सरकार भी जमा करती है।"
+          ],
+          "steps": [
+            "आधार कार्ड और बैंक पासबुक लेकर कॉमन सर्विस सेंटर (CSC) जाएँ।",
+            "वहाँ अँगूठे का निशान लेकर आपके साथ फ़ॉर्म भरा जाता है।",
+            "पहली रक़म नक़द दें। यह उम्र के हिसाब से ₹55 से ₹200 महीना होती है।",
+            "उसके बाद 60 साल की उम्र तक यह रक़म हर महीने बैंक खाते से कटती है।",
+            "जो PM-SYM कार्ड मिले, उसे सँभालकर रखें।"
+          ],
+          "notes": [
+            "बाद में PF वाली नौकरी मिले, तो आप अपना पैसा ब्याज के साथ निकाल सकते हैं, या सरकार का हिस्सा भी ख़ुद देकर इसे जारी रख सकते हैं।"
+          ]
+        }
+      }
+    },
+    {
+      "slug": "accident-insurance",
+      "category": "insurance",
+      "official_url": "https://jansuraksha.gov.in",
+      "apply_url": null,
+      "phones": ["1800-180-1111", "1800-110-001"],
+      "last_verified_on": "2026-12-24",
+      "sources": [
+        "https://financialservices.gov.in/pradhan-mantri-suraksha-bima-yojana-pmsby",
+        "https://jansuraksha.gov.in/Files/PMSBY/ENGLISH/FAQ.pdf",
+        "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2259251"
+      ],
+      "have_rule": null,
+      "conditions": [
+        {
+          "rule": { "q": "age", "min": 18, "max": 70 },
+          "en": "You are 18 to 70 years old.",
+          "hi": "आपकी उम्र 18 से 70 साल है।"
+        },
+        {
+          "rule": { "q": "has_bank_account", "is": true },
+          "en": "You have a savings account in a bank or post office.",
+          "hi": "आपका बैंक या डाकघर में बचत खाता है।"
+        }
+      ],
+      "documents": [
+        { "kind": "bank_passbook", "en": "Passbook of your savings account", "hi": "बचत खाते की पासबुक" },
+        { "kind": "aadhaar", "en": "Aadhaar card", "hi": "आधार कार्ड" }
+      ],
+      "texts": {
+        "en": {
+          "name": "Accident insurance for ₹20 a year",
+          "official_name": "Pradhan Mantri Suraksha Bima Yojana (PMSBY)",
+          "purpose": "Up to ₹2 lakh for you or your family if an accident disables or kills you.",
+          "benefits": [
+            "₹2 lakh for your family if you die in an accident.",
+            "₹2 lakh for you if an accident disables you fully and for good, ₹1 lakh if partly."
+          ],
+          "steps": [
+            "Go to the bank or post office where you have your account and ask for the PMSBY form.",
+            "Fill it in, write who should get the money if you die, and sign that ₹20 may be taken every year.",
+            "Keep at least ₹20 in the account at the end of May. The insurance runs from 1 June to 31 May.",
+            "After an accident, take the claim form to the same branch, if possible within 30 days."
+          ],
+          "notes": ["Join with one account only, even if you have several.", "Tell your family that you have this insurance."]
+        },
+        "hi": {
+          "name": "साल में ₹20 का दुर्घटना बीमा",
+          "official_name": "प्रधानमंत्री सुरक्षा बीमा योजना (PMSBY)",
+          "purpose": "दुर्घटना से विकलांगता या मौत होने पर आपको या आपके परिवार को ₹2 लाख तक।",
+          "benefits": [
+            "दुर्घटना में मौत होने पर परिवार को ₹2 लाख।",
+            "दुर्घटना से हमेशा की पूरी विकलांगता होने पर आपको ₹2 लाख, आंशिक होने पर ₹1 लाख।"
+          ],
+          "steps": [
+            "जिस बैंक या डाकघर में आपका खाता है, वहाँ PMSBY का फ़ॉर्म माँगें।",
+            "फ़ॉर्म भरें, लिखें कि आपके न रहने पर पैसा किसे मिले, और हर साल ₹20 कटने की मंज़ूरी पर हस्ताक्षर करें।",
+            "मई के आख़िर में खाते में कम से कम ₹20 रखें। बीमा 1 जून से 31 मई तक चलता है।",
+            "दुर्घटना के बाद दावे का फ़ॉर्म उसी शाखा में दें, हो सके तो 30 दिन के अंदर।"
+          ],
+          "notes": ["कई खाते हों, तब भी सिर्फ़ एक खाते से जुड़ें।", "अपने परिवार को बताएँ कि आपका यह बीमा है।"]
+        }
+      }
+    },
+    {
+      "slug": "life-insurance",
+      "category": "insurance",
+      "official_url": "https://jansuraksha.gov.in",
+      "apply_url": null,
+      "phones": ["1800-180-1111", "1800-110-001"],
+      "last_verified_on": "2026-12-24",
+      "sources": [
+        "https://www.financialservices.gov.in/pradhan-mantri-jeevan-jyoti-bima-yojana-pmjjby",
+        "https://jansuraksha.gov.in/Files/PMJJBY/ENGLISH/FAQ.pdf",
+        "https://licindia.in/documents/d/guest/6-claim-settlement-process-1",
+        "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2259251"
+      ],
+      "have_rule": null,
+      "conditions": [
+        {
+          "rule": { "q": "age", "min": 18, "max": 50 },
+          "en": "You are 18 to 50 years old when you join.",
+          "hi": "जुड़ते समय आपकी उम्र 18 से 50 साल है।"
+        },
+        {
+          "rule": { "q": "has_bank_account", "is": true },
+          "en": "You have a savings account in a bank or post office.",
+          "hi": "आपका बैंक या डाकघर में बचत खाता है।"
+        }
+      ],
+      "documents": [
+        { "kind": "bank_passbook", "en": "Passbook of your savings account", "hi": "बचत खाते की पासबुक" },
+        { "kind": "aadhaar", "en": "Aadhaar card", "hi": "आधार कार्ड" }
+      ],
+      "texts": {
+        "en": {
+          "name": "Life insurance for ₹436 a year",
+          "official_name": "Pradhan Mantri Jeevan Jyoti Bima Yojana (PMJJBY)",
+          "purpose": "Your family gets ₹2 lakh if you die, whatever the reason.",
+          "benefits": [
+            "₹2 lakh for your family if you die, whatever the reason.",
+            "In the first 30 days after joining, only death by accident is covered."
+          ],
+          "steps": [
+            "Go to the bank or post office where you have your account and ask for the PMJJBY form.",
+            "Fill it in, write who should get the money, and sign that ₹436 may be taken every year.",
+            "Keep at least ₹436 in the account at the end of May. The insurance runs from 1 June to 31 May.",
+            "For a claim, your family takes the claim form and the death certificate to the same branch, if possible within 30 days."
+          ],
+          "notes": ["Join with one account only, even if you have several.", "Tell your family that you have this insurance."]
+        },
+        "hi": {
+          "name": "साल में ₹436 का जीवन बीमा",
+          "official_name": "प्रधानमंत्री जीवन ज्योति बीमा योजना (PMJJBY)",
+          "purpose": "किसी भी कारण से मौत होने पर आपके परिवार को ₹2 लाख।",
+          "benefits": [
+            "किसी भी कारण से मौत होने पर परिवार को ₹2 लाख।",
+            "जुड़ने के बाद पहले 30 दिन में सिर्फ़ दुर्घटना से हुई मौत पर पैसा मिलता है।"
+          ],
+          "steps": [
+            "जिस बैंक या डाकघर में आपका खाता है, वहाँ PMJJBY का फ़ॉर्म माँगें।",
+            "फ़ॉर्म भरें, लिखें कि पैसा किसे मिले, और हर साल ₹436 कटने की मंज़ूरी पर हस्ताक्षर करें।",
+            "मई के आख़िर में खाते में कम से कम ₹436 रखें। बीमा 1 जून से 31 मई तक चलता है।",
+            "दावे के लिए परिवार उसी शाखा में दावे का फ़ॉर्म और मृत्यु प्रमाण पत्र दे, हो सके तो 30 दिन के अंदर।"
+          ],
+          "notes": ["कई खाते हों, तब भी सिर्फ़ एक खाते से जुड़ें।", "अपने परिवार को बताएँ कि आपका यह बीमा है।"]
+        }
+      }
+    },
+    {
+      "slug": "ayushman-bharat",
+      "category": "health",
+      "official_url": "https://nha.gov.in/PM-JAY",
+      "apply_url": "https://beneficiary.nha.gov.in",
+      "phones": ["14555", "1800-110-770"],
+      "last_verified_on": "2026-12-24",
+      "sources": [
+        "https://nha.gov.in/PM-JAY",
+        "https://www.pib.gov.in/PressReleasePage.aspx?PRID=1738169",
+        "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2110780",
+        "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2346163"
+      ],
+      "have_rule": { "q": "has_ayushman", "is": true },
+      "conditions": [
+        {
+          "rule": { "any": [{ "q": "elder_70", "is": true }, null] },
+          "en": "Your family is on the government's list, or somebody in your family is 70 or older. Domestic workers in cities are one of the groups on the list, but it is from 2011. So check your name.",
+          "hi": "आपका परिवार सरकार की सूची में है, या परिवार में किसी की उम्र 70 साल या ज़्यादा है। शहरों के घरेलू कामगार इस सूची के समूहों में हैं, पर सूची 2011 की है। इसलिए अपना नाम जाँच लें।"
+        }
+      ],
+      "documents": [
+        { "kind": "aadhaar", "en": "Aadhaar card", "hi": "आधार कार्ड" },
+        { "kind": "aadhaar_phone", "en": "Mobile number linked with Aadhaar", "hi": "आधार से जुड़ा मोबाइल नंबर" }
+      ],
+      "texts": {
+        "en": {
+          "name": "Free hospital treatment",
+          "official_name": "Ayushman Bharat PM-JAY",
+          "purpose": "Treatment in hospital worth up to ₹5 lakh a year for your whole family.",
+          "benefits": [
+            "Up to ₹5 lakh a year for the whole family, in hospitals that take part.",
+            "The size of the family does not matter, and nobody is too old or too young.",
+            "Everybody aged 70 or older gets a card of their own (Vay Vandana), whatever they earn."
+          ],
+          "steps": [
+            "Check your name on the official site or in the Ayushman App. You can also ask at a hospital that takes part or at a Common Service Centre (CSC).",
+            "If you can get the card, confirm yourself with Aadhaar.",
+            "Download or print the Ayushman card and take it with you to the hospital."
+          ],
+          "notes": ["14555 answers day and night. For the 70+ card you can also give a missed call to 1800-110-770."]
+        },
+        "hi": {
+          "name": "अस्पताल में मुफ़्त इलाज",
+          "official_name": "आयुष्मान भारत PM-JAY",
+          "purpose": "आपके पूरे परिवार के लिए साल में ₹5 लाख तक का अस्पताल का इलाज।",
+          "benefits": [
+            "योजना से जुड़े अस्पतालों में पूरे परिवार के लिए साल में ₹5 लाख तक का इलाज।",
+            "परिवार कितना भी बड़ा हो और उम्र कोई भी हो, सबका इलाज होता है।",
+            "70 साल या उससे बड़े हर व्यक्ति को अपना अलग कार्ड (वय वंदना) मिलता है, कमाई कितनी भी हो।"
+          ],
+          "steps": [
+            "सरकारी साइट पर या आयुष्मान ऐप में अपना नाम देखें। योजना से जुड़े अस्पताल या कॉमन सर्विस सेंटर (CSC) में भी पूछ सकते हैं।",
+            "कार्ड मिल सकता हो, तो आधार से अपनी पहचान पक्की करें।",
+            "आयुष्मान कार्ड डाउनलोड करें या छपवाएँ, और अस्पताल जाते समय साथ रखें।"
+          ],
+          "notes": ["14555 पर दिन-रात जवाब मिलता है। 70+ वाले कार्ड के लिए 1800-110-770 पर मिस्ड कॉल भी दे सकते हैं।"]
+        }
+      }
+    },
+    {
+      "slug": "ration-card",
+      "category": "food",
+      "official_url": "https://nfsa.gov.in",
+      "apply_url": null,
+      "phones": ["14445"],
+      "last_verified_on": "2026-12-24",
+      "sources": [
+        "https://dfpd.gov.in/faqs/en",
+        "https://nfsa.gov.in/pmgkay",
+        "https://www.pib.gov.in/PressReleseDetailm.aspx?PRID=1980686"
+      ],
+      "have_rule": null,
+      "conditions": [
+        {
+          "rule": { "any": [{ "q": "has_ration_card", "is": true }, null] },
+          "en": "You have a ration card under the food security law (NFSA). No card yet? Ask the food office of your state whether you can get one.",
+          "hi": "आपके पास खाद्य सुरक्षा क़ानून (NFSA) वाला राशन कार्ड है। कार्ड नहीं है? अपने राज्य के खाद्य विभाग में पूछें कि आपको मिल सकता है या नहीं।"
+        }
+      ],
+      "documents": [
+        { "kind": "ration_card", "en": "Ration card, or its number", "hi": "राशन कार्ड, या उसका नंबर" },
+        {
+          "kind": "aadhaar",
+          "en": "Aadhaar number (linked with the ration card)",
+          "hi": "आधार नंबर (राशन कार्ड से जुड़ा हुआ)"
+        }
+      ],
+      "texts": {
+        "en": {
+          "name": "Free ration anywhere in India",
+          "official_name": "One Nation One Ration Card (NFSA)",
+          "purpose": "Take your free grain from any ration shop in India, also far from home.",
+          "benefits": [
+            "5 kg of grain for each person every month, free. Antyodaya families get 35 kg for the family.",
+            "You use the ration card you have. You do not need a new one where you work.",
+            "Your family can take the rest of the ration at home, on the same card."
+          ],
+          "steps": [
+            "Go to a ration shop near you that has the electronic machine.",
+            "Give the number of your ration card or your Aadhaar number.",
+            "Confirm with your fingerprint and take your share."
+          ],
+          "notes": [
+            "The Mera Ration app shows the shops near you and your share for this month.",
+            "The government has decided to give this grain free for five years from January 2024."
+          ]
+        },
+        "hi": {
+          "name": "भारत में कहीं भी मुफ़्त राशन",
+          "official_name": "एक देश एक राशन कार्ड (NFSA)",
+          "purpose": "घर से दूर भी, भारत की किसी भी राशन दुकान से अपना मुफ़्त अनाज लें।",
+          "benefits": [
+            "हर व्यक्ति के लिए हर महीने 5 किलो अनाज मुफ़्त। अंत्योदय परिवार को पूरे परिवार के लिए 35 किलो।",
+            "जो राशन कार्ड आपके पास है, वही चलता है। काम की जगह पर नया कार्ड नहीं चाहिए।",
+            "बाक़ी राशन आपका परिवार उसी कार्ड पर घर में ले सकता है।"
+          ],
+          "steps": [
+            "पास की ऐसी राशन दुकान पर जाएँ जहाँ इलेक्ट्रॉनिक मशीन हो।",
+            "अपने राशन कार्ड का नंबर या आधार नंबर बताएँ।",
+            "अँगूठे के निशान से पक्का करें और अपना हिस्सा लें।"
+          ],
+          "notes": [
+            "मेरा राशन ऐप में पास की दुकानें और इस महीने का आपका हिस्सा दिखता है।",
+            "सरकार ने जनवरी 2024 से पाँच साल तक यह अनाज मुफ़्त देना तय किया है।"
+          ]
+        }
+      }
+    },
+    {
+      "slug": "mother-and-baby",
+      "category": "family",
+      "official_url": "https://pmmvy.wcd.gov.in",
+      "apply_url": "https://pmmvy.wcd.gov.in",
+      "phones": ["1515"],
+      "last_verified_on": "2026-12-24",
+      "sources": [
+        "https://wcd.gov.in/images/uploaded/1710098119_HDEXdpWMb1.pdf",
+        "https://pmmvy.wcd.gov.in/Home/FrequentlyAskedQuestions",
+        "https://www.pib.gov.in/PressNoteDetails.aspx?NoteId=155085&ModuleId=3",
+        "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2251769"
+      ],
+      "have_rule": null,
+      "conditions": [
+        {
+          "rule": { "q": "expecting", "in": ["first_child", "second_child"] },
+          "en": "You are pregnant, or your baby is less than 270 days (about 9 months) old. It is your first child, or your second child and a girl.",
+          "hi": "आप गर्भवती हैं, या आपका बच्चा 270 दिन (लगभग 9 महीने) से छोटा है। यह आपका पहला बच्चा है, या दूसरा बच्चा है और बेटी है।"
+        },
+        {
+          "rule": { "q": "age", "min": 18, "max": 55, "unsure": [18, 55] },
+          "en": "At the birth you are older than 18 years and 7 months, and younger than 55.",
+          "hi": "जन्म के समय आपकी उम्र 18 साल 7 महीने से ज़्यादा और 55 साल से कम है।"
+        },
+        {
+          "rule": {
+            "any": [
+              { "q": "has_eshram", "is": true },
+              { "q": "has_ration_card", "is": true },
+              { "q": "has_ayushman", "is": true },
+              { "q": "family_income", "in": ["up_to_3_lakh", "up_to_8_lakh"] },
+              null
+            ]
+          },
+          "en": "One of these is true: you have an e-Shram card, a BPL or NFSA ration card, an Ayushman card or an MGNREGA job card; you belong to SC or ST; you have a disability of 40% or more; or your family earns less than ₹8 lakh a year.",
+          "hi": "इनमें से एक बात सही है: आपके पास ई-श्रम कार्ड, BPL या NFSA राशन कार्ड, आयुष्मान कार्ड या मनरेगा जॉब कार्ड है; आप SC या ST से हैं; आपकी विकलांगता 40% या ज़्यादा है; या आपके परिवार की कमाई साल में ₹8 लाख से कम है।"
+        }
+      ],
+      "documents": [
+        { "kind": "aadhaar", "en": "Your Aadhaar card", "hi": "आपका आधार कार्ड" },
+        {
+          "kind": "bank_passbook",
+          "en": "Your own bank or post office account, linked with Aadhaar",
+          "hi": "आपका अपना बैंक या डाकघर खाता, आधार से जुड़ा हुआ"
+        },
+        {
+          "kind": "mother_child_card",
+          "en": "Mother and Child Protection card (MCP card)",
+          "hi": "माँ और बच्चे का सुरक्षा कार्ड (MCP कार्ड)"
+        },
+        {
+          "kind": null,
+          "en": "One proof from the list above, for example your e-Shram card or ration card",
+          "hi": "ऊपर की सूची में से एक सबूत, जैसे ई-श्रम कार्ड या राशन कार्ड"
+        },
+        {
+          "kind": "birth_certificate",
+          "en": "After the birth: the baby's birth certificate and vaccination card",
+          "hi": "जन्म के बाद: बच्चे का जन्म प्रमाण पत्र और टीकाकरण कार्ड"
+        }
+      ],
+      "texts": {
+        "en": {
+          "name": "Money for mother and baby",
+          "official_name": "Pradhan Mantri Matru Vandana Yojana (PMMVY)",
+          "purpose": "₹5,000 for your first child. ₹6,000 for your second child if it is a girl.",
+          "benefits": [
+            "First child: ₹3,000 after a check-up in pregnancy, and ₹2,000 after the birth and the vaccinations of the first 14 weeks.",
+            "Second child, if it is a girl: ₹6,000 after the birth and the vaccinations of the first 14 weeks.",
+            "The money comes into your own account."
+          ],
+          "steps": [
+            "Ask the Anganwadi or ASHA worker in your area. They can fill in the form with you.",
+            "Or fill it in yourself on the official site or in the UMANG app.",
+            "Give the date of your last period and the dates of your check-ups.",
+            "After the birth, hand in the birth certificate and the vaccination card."
+          ],
+          "notes": [
+            "Apply within 270 days after the birth.",
+            "Your husband's Aadhaar is not needed.",
+            "Not for women in regular government jobs, or who get the same help under another law."
+          ]
+        },
+        "hi": {
+          "name": "माँ और बच्चे के लिए पैसा",
+          "official_name": "प्रधानमंत्री मातृ वंदना योजना (PMMVY)",
+          "purpose": "पहले बच्चे पर ₹5,000। दूसरा बच्चा बेटी हो, तो ₹6,000।",
+          "benefits": [
+            "पहला बच्चा: गर्भ के दौरान जाँच के बाद ₹3,000, और जन्म तथा पहले 14 हफ़्तों के टीकों के बाद ₹2,000।",
+            "दूसरा बच्चा, अगर बेटी हो: जन्म और पहले 14 हफ़्तों के टीकों के बाद ₹6,000।",
+            "पैसा आपके अपने खाते में आता है।"
+          ],
+          "steps": [
+            "अपने इलाक़े की आँगनवाड़ी या आशा कार्यकर्ता से पूछें। वे आपके साथ फ़ॉर्म भर सकती हैं।",
+            "या सरकारी साइट पर या UMANG ऐप में ख़ुद भरें।",
+            "पिछले मासिक धर्म की तारीख़ और जाँच की तारीख़ें बताएँ।",
+            "जन्म के बाद जन्म प्रमाण पत्र और टीकाकरण कार्ड दें।"
+          ],
+          "notes": [
+            "जन्म के बाद 270 दिन के अंदर आवेदन करें।",
+            "पति का आधार ज़रूरी नहीं है।",
+            "पक्की सरकारी नौकरी वाली महिलाओं के लिए नहीं, और उनके लिए भी नहीं जिन्हें किसी दूसरे क़ानून से यही मदद मिलती है।"
+          ]
+        }
+      }
+    },
+    {
+      "slug": "jan-dhan",
+      "category": "savings",
+      "official_url": "https://pmjdy.gov.in/scheme",
+      "apply_url": null,
+      "phones": ["1800-11-0001", "1800-180-1111"],
+      "last_verified_on": "2026-12-24",
+      "sources": [
+        "https://static.pib.gov.in/WriteReadData/specificdocs/documents/2026/aug/doc_9716_20260827_14055201.pdf",
+        "https://pmjdy.gov.in/contactinfo?id=TollFreeBlock",
+        "https://sbi.bank.in/web/faq-s/faq-pradhan-mantri-jan-dhan-yojana-pmjdy"
+      ],
+      "have_rule": { "q": "has_bank_account", "is": true },
+      "conditions": [
+        {
+          "rule": { "q": "has_bank_account", "is": false },
+          "en": "You are an Indian citizen and do not have a bank account yet.",
+          "hi": "आप भारत के नागरिक हैं और आपका अभी कोई बैंक खाता नहीं है।"
+        }
+      ],
+      "documents": [
+        { "kind": "aadhaar", "en": "Aadhaar card", "hi": "आधार कार्ड" },
+        { "kind": null, "en": "Voter ID, PAN card or ration card", "hi": "वोटर कार्ड, पैन कार्ड या राशन कार्ड" },
+        {
+          "kind": "address_proof",
+          "en": "Proof of your address, for example an electricity bill",
+          "hi": "पते का सबूत, जैसे बिजली का बिल"
+        },
+        { "kind": "photo", "en": "Passport-size photo", "hi": "पासपोर्ट साइज़ फ़ोटो" }
+      ],
+      "texts": {
+        "en": {
+          "name": "Bank account without minimum balance",
+          "official_name": "Pradhan Mantri Jan Dhan Yojana (PMJDY)",
+          "purpose": "A savings account for people who have none. You do not have to keep any money in it.",
+          "benefits": [
+            "No minimum balance, and interest on what you save.",
+            "A RuPay card with accident insurance of ₹2 lakh. You do not pay for the insurance.",
+            "Government money can come straight into the account.",
+            "After 6 months of normal use, the bank may lend you up to ₹10,000 (one person in each household)."
+          ],
+          "steps": [
+            "Go to any bank branch or to a Bank Mitra (bank agent).",
+            "Ask for the Jan Dhan account form, fill it in and hand in your papers.",
+            "When the bank has checked them, the account starts. Ask for your RuPay card."
+          ],
+          "notes": [
+            "No papers at all? Ask for a “small account”. A photo and your signature or thumb print are enough. It is valid for 12 months at first."
+          ]
+        },
+        "hi": {
+          "name": "बिना न्यूनतम रक़म का बैंक खाता",
+          "official_name": "प्रधानमंत्री जन धन योजना (PMJDY)",
+          "purpose": "जिनका खाता नहीं है, उनके लिए बचत खाता। इसमें पैसा रखना ज़रूरी नहीं है।",
+          "benefits": [
+            "न्यूनतम रक़म की शर्त नहीं, और बचत पर ब्याज मिलता है।",
+            "₹2 लाख के दुर्घटना बीमा वाला रुपे कार्ड। बीमा के लिए आपको कुछ नहीं देना होता।",
+            "सरकारी पैसा सीधे खाते में आ सकता है।",
+            "6 महीने ठीक से खाता चलाने के बाद बैंक ₹10,000 तक उधार दे सकता है (एक घर में एक व्यक्ति को)।"
+          ],
+          "steps": [
+            "किसी भी बैंक शाखा या बैंक मित्र के पास जाएँ।",
+            "जन धन खाते का फ़ॉर्म माँगें, भरें और अपने काग़ज़ दें।",
+            "बैंक की जाँच के बाद खाता शुरू हो जाता है। अपना रुपे कार्ड माँग लें।"
+          ],
+          "notes": [
+            "कोई काग़ज़ नहीं है? “छोटा खाता” माँगें। एक फ़ोटो और आपके हस्ताक्षर या अँगूठे का निशान काफ़ी है। यह पहले 12 महीने के लिए होता है।"
+          ]
+        }
+      }
+    },
+    {
+      "slug": "atal-pension",
+      "category": "pension",
+      "official_url": "https://www.pfrda.org.in/web/pfrda/w/faqs/atal-pension-yojana",
+      "apply_url": null,
+      "phones": ["1800-110-069"],
+      "last_verified_on": "2026-12-24",
+      "sources": [
+        "https://www.pfrda.org.in/web/pfrda/w/faqs/atal-pension-yojana",
+        "https://npstrust.org.in/sites/default/files/inline-files/APY_Flyer_English.pdf",
+        "https://www.pib.gov.in/PressReleseDetailm.aspx?PRID=2216718"
+      ],
+      "have_rule": null,
+      "conditions": [
+        {
+          "rule": { "q": "age", "min": 18, "max": 40, "unsure": [40] },
+          "en": "You are 18 or older and join before your 40th birthday.",
+          "hi": "आपकी उम्र 18 साल या ज़्यादा है और आप 40वें जन्मदिन से पहले जुड़ते हैं।"
+        },
+        {
+          "rule": { "q": "has_bank_account", "is": true },
+          "en": "You have a savings account in a bank or post office.",
+          "hi": "आपका बैंक या डाकघर में बचत खाता है।"
+        },
+        {
+          "rule": { "q": "pays_income_tax", "is": false },
+          "en": "You do not pay income tax and have never paid it.",
+          "hi": "आपको आयकर (इनकम टैक्स) नहीं भरना पड़ता और पहले भी कभी नहीं भरना पड़ा।"
+        }
+      ],
+      "documents": [
+        { "kind": "bank_passbook", "en": "Passbook of your savings account", "hi": "बचत खाते की पासबुक" },
+        {
+          "kind": "aadhaar",
+          "en": "Aadhaar card (helpful, but you can join without it)",
+          "hi": "आधार कार्ड (हो तो अच्छा, पर इसके बिना भी जुड़ सकते हैं)"
+        }
+      ],
+      "texts": {
+        "en": {
+          "name": "Pension of up to ₹5,000 a month",
+          "official_name": "Atal Pension Yojana (APY)",
+          "purpose": "You choose your pension after 60: from ₹1,000 to ₹5,000 every month.",
+          "benefits": [
+            "₹1,000, ₹2,000, ₹3,000, ₹4,000 or ₹5,000 every month after 60, for life. The government guarantees it.",
+            "After your death, your husband or wife gets the same pension.",
+            "When both have died, the person you named gets the money that was saved."
+          ],
+          "steps": [
+            "Go to the bank or post office where you have your savings account and ask for the APY form.",
+            "Choose your pension, and whether you pay every month, every three months or every six months.",
+            "The amount is taken from your account until you are 60."
+          ],
+          "notes": [
+            "What you pay depends on your age and the pension. At 18: about ₹42 a month for ₹1,000, or ₹210 for ₹5,000. At 40: about ₹291 or ₹1,454.",
+            "It is meant to run until you are 60. Before you join, ask the bank what happens if you stop early."
+          ]
+        },
+        "hi": {
+          "name": "हर महीने ₹5,000 तक पेंशन",
+          "official_name": "अटल पेंशन योजना (APY)",
+          "purpose": "60 साल के बाद की पेंशन आप चुनते हैं: हर महीने ₹1,000 से ₹5,000।",
+          "benefits": [
+            "60 साल के बाद जीवन भर हर महीने ₹1,000, ₹2,000, ₹3,000, ₹4,000 या ₹5,000। इसकी गारंटी सरकार देती है।",
+            "आपके न रहने पर पति या पत्नी को उतनी ही पेंशन मिलती है।",
+            "दोनों के न रहने पर जमा पैसा उसे मिलता है जिसका नाम आपने लिखा है।"
+          ],
+          "steps": [
+            "जिस बैंक या डाकघर में आपका बचत खाता है, वहाँ APY का फ़ॉर्म माँगें।",
+            "पेंशन चुनें, और यह भी कि पैसा हर महीने, हर तीन महीने या हर छह महीने कटे।",
+            "60 साल की उम्र तक यह रक़म आपके खाते से कटती है।"
+          ],
+          "notes": [
+            "कितना देना है, यह उम्र और पेंशन पर है। 18 साल में: ₹1,000 के लिए लगभग ₹42 महीना, ₹5,000 के लिए ₹210। 40 साल में: लगभग ₹291 या ₹1,454।",
+            "यह 60 साल की उम्र तक चलने के लिए है। जुड़ने से पहले बैंक से पूछें कि बीच में छोड़ने पर क्या होता है।"
+          ]
+        }
+      }
+    },
+    {
+      "slug": "daughter-savings",
+      "category": "savings",
+      "official_url": "https://www.indiapost.gov.in/banking-services/savings",
+      "apply_url": null,
+      "phones": [],
+      "last_verified_on": "2026-12-24",
+      "sources": [
+        "https://www.indiapost.gov.in/banking-services/savings",
+        "https://www.nsiindia.gov.in/writereaddata/SchemeRules/SukanyaSamriddhiAccountSchemeRule.pdf",
+        "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2216748"
+      ],
+      "have_rule": null,
+      "conditions": [
+        {
+          "rule": { "q": "young_daughter", "is": true },
+          "en": "You have a daughter younger than 10.",
+          "hi": "आपकी 10 साल से छोटी बेटी है।"
+        }
+      ],
+      "documents": [
+        {
+          "kind": "birth_certificate",
+          "en": "Your daughter's birth certificate",
+          "hi": "आपकी बेटी का जन्म प्रमाण पत्र"
+        },
+        { "kind": "aadhaar", "en": "Your Aadhaar card", "hi": "आपका आधार कार्ड" },
+        { "kind": "pan", "en": "Your PAN card, or Form 60", "hi": "आपका पैन कार्ड, या फ़ॉर्म 60" },
+        { "kind": "address_proof", "en": "Proof of your address", "hi": "आपके पते का सबूत" }
+      ],
+      "texts": {
+        "en": {
+          "name": "Savings for your daughter",
+          "official_name": "Sukanya Samriddhi Account",
+          "purpose": "A savings account for a girl younger than 10, for her studies and her future.",
+          "benefits": [
+            "8.2% interest a year (December 2026). The government sets the rate again every three months.",
+            "You choose how much you save: at least ₹250 and at most ₹1,50,000 a year.",
+            "When she is 18 or has passed class 10, up to half can be taken out for her studies.",
+            "All the money is paid out 21 years after opening."
+          ],
+          "steps": [
+            "Go to a post office, or to a bank that offers this account.",
+            "Fill in the form and hand in the papers.",
+            "Pay in the first amount, from ₹250.",
+            "Pay in at least ₹250 every year for 15 years."
+          ],
+          "notes": [
+            "Two daughters in a family can each have an account (more with twins or triplets).",
+            "This money is tied up for many years. Keep other savings for emergencies."
+          ]
+        },
+        "hi": {
+          "name": "बेटी के लिए बचत",
+          "official_name": "सुकन्या समृद्धि खाता",
+          "purpose": "10 साल से छोटी बेटी के लिए बचत खाता, उसकी पढ़ाई और भविष्य के लिए।",
+          "benefits": [
+            "साल में 8.2% ब्याज (दिसंबर 2026)। सरकार हर तीन महीने में दर फिर से तय करती है।",
+            "कितनी बचत करनी है, आप चुनते हैं: साल में कम से कम ₹250 और ज़्यादा से ज़्यादा ₹1,50,000।",
+            "बेटी 18 साल की हो जाए या 10वीं पास कर ले, तो पढ़ाई के लिए आधा पैसा तक निकाल सकते हैं।",
+            "खाता खुलने के 21 साल बाद पूरा पैसा मिलता है।"
+          ],
+          "steps": [
+            "डाकघर, या यह खाता खोलने वाले बैंक जाएँ।",
+            "फ़ॉर्म भरें और काग़ज़ दें।",
+            "पहली रक़म जमा करें, ₹250 से शुरू।",
+            "15 साल तक हर साल कम से कम ₹250 जमा करें।"
+          ],
+          "notes": [
+            "एक परिवार की दो बेटियों के खाते खुल सकते हैं (जुड़वाँ या तीन बच्चे साथ होने पर ज़्यादा)।",
+            "यह पैसा कई साल तक बँधा रहता है। अचानक की ज़रूरत के लिए अलग बचत रखें।"
+          ]
+        }
+      }
+    },
+    {
+      "slug": "cooking-gas",
+      "category": "home",
+      "official_url": "https://www.pmuy.gov.in",
+      "apply_url": "https://www.pmuy.gov.in/ujjwala2.html",
+      "phones": ["1800-266-6696"],
+      "last_verified_on": "2026-12-24",
+      "needs_check": true,
+      "sources": [
+        "https://www.pmuy.gov.in/ujjwala2.html",
+        "https://www.pmuy.gov.in/faq.html",
+        "https://www.pmuy.gov.in/documents/Deprivation_Declaration_for_Poor_Households_English.pdf"
+      ],
+      "have_rule": { "q": "has_gas", "is": true },
+      "conditions": [
+        {
+          "rule": { "q": "gender", "in": ["woman"] },
+          "en": "You are a woman.",
+          "hi": "आप महिला हैं।"
+        },
+        {
+          "rule": { "q": "age", "min": 18 },
+          "en": "You are 18 or older.",
+          "hi": "आपकी उम्र 18 साल या ज़्यादा है।"
+        },
+        {
+          "rule": { "q": "has_gas", "is": false },
+          "en": "Nobody in your household has a cooking gas (LPG) connection.",
+          "hi": "आपके घर में किसी के नाम रसोई गैस (LPG) का कनेक्शन नहीं है।"
+        },
+        {
+          "rule": { "q": "high_earner", "is": false },
+          "en": "Nobody in your household earns more than ₹10,000 a month.",
+          "hi": "आपके घर में कोई भी महीने में ₹10,000 से ज़्यादा नहीं कमाता।"
+        },
+        {
+          "rule": null,
+          "en": "The other points of the declaration are true as well. For example: nobody pays income tax or has a government job, and your own house is not larger than 30 square metres.",
+          "hi": "घोषणा की बाक़ी बातें भी सही हैं। जैसे: घर में कोई आयकर नहीं भरता, किसी की सरकारी नौकरी नहीं है, और अपना मकान 30 वर्ग मीटर से बड़ा नहीं है।"
+        }
+      ],
+      "documents": [
+        {
+          "kind": "aadhaar",
+          "en": "Aadhaar cards of you and the adults in your household",
+          "hi": "आपका और घर के बड़ों का आधार कार्ड"
+        },
+        {
+          "kind": "ration_card",
+          "en": "Ration card, or another state paper that lists your family",
+          "hi": "राशन कार्ड, या राज्य का कोई काग़ज़ जिसमें परिवार के नाम हों"
+        },
+        { "kind": "bank_passbook", "en": "Bank passbook", "hi": "बैंक की पासबुक" },
+        { "kind": "photo", "en": "Photo", "hi": "फ़ोटो" },
+        {
+          "kind": "address_proof",
+          "en": "Proof of your address, only if you do not live at the address on your Aadhaar card",
+          "hi": "पते का सबूत, सिर्फ़ तब जब आप आधार वाले पते पर नहीं रहते"
+        },
+        {
+          "kind": null,
+          "en": "KYC form and declaration (you get both at the gas agency)",
+          "hi": "KYC फ़ॉर्म और घोषणा (दोनों गैस एजेंसी में मिलते हैं)"
+        }
+      ],
+      "texts": {
+        "en": {
+          "name": "Free cooking gas connection",
+          "official_name": "Pradhan Mantri Ujjwala Yojana (PMUY)",
+          "purpose": "A first cooking gas connection for women from poor households, with stove and first cylinder.",
+          "benefits": [
+            "No deposit and no installation charge.",
+            "The first filled cylinder and a stove with two burners are free."
+          ],
+          "steps": [
+            "Ask the nearest gas agency (Indane, Bharatgas or HP Gas) if new Ujjwala connections are open.",
+            "Fill in the KYC form and the declaration there, or apply on the official site. A CSC takes ₹20 for the form.",
+            "The agency looks at your kitchen before it installs the connection.",
+            "Link your bank account with Aadhaar, so that a subsidy can reach you."
+          ],
+          "notes": ["You moved from another state? A signed declaration about your address is enough."],
+          "check_note": "We found no official page that says whether new connections are given in 2026-27. Ask the gas agency."
+        },
+        "hi": {
+          "name": "मुफ़्त रसोई गैस कनेक्शन",
+          "official_name": "प्रधानमंत्री उज्ज्वला योजना (PMUY)",
+          "purpose": "ग़रीब परिवार की महिलाओं के लिए पहला रसोई गैस कनेक्शन, चूल्हे और पहले सिलेंडर के साथ।",
+          "benefits": [
+            "कोई जमा रक़म नहीं और लगाने का कोई ख़र्च नहीं।",
+            "पहला भरा सिलेंडर और दो बर्नर वाला चूल्हा मुफ़्त।"
+          ],
+          "steps": [
+            "पास की गैस एजेंसी (इंडेन, भारतगैस या HP गैस) में पूछें कि नए उज्ज्वला कनेक्शन मिल रहे हैं या नहीं।",
+            "वहाँ KYC फ़ॉर्म और घोषणा भरें, या सरकारी साइट पर आवेदन करें। CSC में फ़ॉर्म के ₹20 लगते हैं।",
+            "कनेक्शन लगाने से पहले एजेंसी आपकी रसोई देखती है।",
+            "अपना बैंक खाता आधार से जोड़ें, ताकि सब्सिडी आप तक पहुँच सके।"
+          ],
+          "notes": ["आप दूसरे राज्य से आए हैं? पते के बारे में हस्ताक्षर की हुई घोषणा काफ़ी है।"],
+          "check_note": "हमें ऐसा कोई सरकारी पन्ना नहीं मिला जिसमें लिखा हो कि 2026-27 में नए कनेक्शन मिल रहे हैं या नहीं। गैस एजेंसी में पूछें।"
+        }
+      }
+    },
+    {
+      "slug": "own-home",
+      "category": "home",
+      "official_url": "https://pmaymis.gov.in/PMAYMIS2_2024/PmayDefault.aspx",
+      "apply_url": "https://pmaymis.gov.in/PMAYMIS2_2024/PmayDefault.aspx",
+      "phones": [],
+      "last_verified_on": "2026-12-24",
+      "needs_check": true,
+      "sources": [
+        "https://pmaymis.gov.in/PMAYMIS2_2024/PmayDefault.aspx",
+        "https://pmaymis.gov.in/pmaymis2_2024/faq.html",
+        "https://pmaymis.gov.in/PMAYMIS2_2024/PDF/UserManual/PMAY_Overview.pdf"
+      ],
+      "have_rule": null,
+      "conditions": [
+        {
+          "rule": { "q": "lives_in_city", "is": true },
+          "en": "You live in a city or town.",
+          "hi": "आप शहर या क़स्बे में रहते हैं।"
+        },
+        {
+          "rule": { "q": "owns_house", "is": false },
+          "en": "Nobody in your family owns a solid (pucca) house anywhere in India.",
+          "hi": "आपके परिवार में किसी के नाम भारत में कहीं भी पक्का मकान नहीं है।"
+        },
+        {
+          "rule": { "q": "family_income", "in": ["up_to_3_lakh"], "unsure": ["up_to_8_lakh"] },
+          "en": "Your family earns ₹3 lakh a year or less (about ₹25,000 a month). Up to ₹9 lakh a year there is other help, for example with the interest on a home loan.",
+          "hi": "आपके परिवार की कमाई साल में ₹3 लाख या कम है (महीने में लगभग ₹25,000)। साल में ₹9 लाख तक की कमाई पर दूसरी मदद है, जैसे घर के लोन के ब्याज में।"
+        }
+      ],
+      "documents": [
+        { "kind": "aadhaar", "en": "Aadhaar cards of you and your family", "hi": "आपका और परिवार का आधार कार्ड" },
+        { "kind": "bank_passbook", "en": "Bank passbook", "hi": "बैंक की पासबुक" },
+        { "kind": "income_certificate", "en": "Income certificate", "hi": "आय प्रमाण पत्र" },
+        {
+          "kind": null,
+          "en": "Papers of your land, if you want to build on your own land",
+          "hi": "ज़मीन के काग़ज़, अगर अपनी ज़मीन पर बनाना है"
+        }
+      ],
+      "texts": {
+        "en": {
+          "name": "Help for a home of your own",
+          "official_name": "Pradhan Mantri Awas Yojana - Urban 2.0",
+          "purpose": "Money from the government when a family without a house builds or buys a home in a city.",
+          "benefits": [
+            "Up to ₹2.5 lakh of government help for one home.",
+            "Widows, single women, older people, people with a disability, and SC, ST and minority families come first."
+          ],
+          "steps": [
+            "Open the official site and choose “Apply for PMAY-U 2.0”, or go to a CSC or your municipal office.",
+            "Answer the questions that check whether you can apply, and confirm yourself with Aadhaar.",
+            "Fill in the form and keep the application number.",
+            "The municipal office then checks your application."
+          ],
+          "notes": ["Not for families who got a house from a government scheme in the last 20 years."],
+          "check_note": "Which papers are needed differs from state to state. Ask your municipal office."
+        },
+        "hi": {
+          "name": "अपने घर के लिए मदद",
+          "official_name": "प्रधानमंत्री आवास योजना - शहरी 2.0",
+          "purpose": "जिस परिवार के पास मकान नहीं है, उसे शहर में घर बनाने या ख़रीदने पर सरकार से पैसा।",
+          "benefits": [
+            "एक घर के लिए ₹2.5 लाख तक की सरकारी मदद।",
+            "विधवा, अकेली महिलाएँ, बुज़ुर्ग, विकलांग लोग, और SC, ST तथा अल्पसंख्यक परिवार पहले आते हैं।"
+          ],
+          "steps": [
+            "सरकारी साइट खोलें और “Apply for PMAY-U 2.0” चुनें, या CSC या नगरपालिका के दफ़्तर जाएँ।",
+            "जिन सवालों से पता चलता है कि आप आवेदन कर सकते हैं या नहीं, उनके जवाब दें, और आधार से पहचान पक्की करें।",
+            "फ़ॉर्म भरें और आवेदन नंबर सँभालकर रखें।",
+            "फिर नगरपालिका का दफ़्तर आपके आवेदन की जाँच करता है।"
+          ],
+          "notes": ["उन परिवारों के लिए नहीं जिन्हें पिछले 20 साल में किसी सरकारी योजना से घर मिला है।"],
+          "check_note": "कौन से काग़ज़ चाहिए, यह हर राज्य में अलग है। अपनी नगरपालिका के दफ़्तर में पूछें।"
+        }
+      }
+    }
+  ]
+}

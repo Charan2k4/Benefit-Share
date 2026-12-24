@@ -1,11 +1,16 @@
 /**
- * Languages the interface is translated into. To add one: create a dictionary
- * file next to en.ts, register it in i18n/index.ts, and add it here. The
+ * Languages the interface is translated into, each written in its own script.
+ *
+ * To add one (for example Telugu):
+ *   1. create src/i18n/te.ts and the folder src/i18n/te (copy hi.ts and hi/);
+ *   2. add it to `loaders` in src/i18n/index.ts;
+ *   3. add it to the list below.
+ * It then appears on the first screen, in the switcher and in the profile. The
  * backend already accepts te, ta, kn, mr and bn for preferred_language.
  */
 export const SUPPORTED_LANGUAGES = [
-  { code: 'en', label: 'English' },
-  { code: 'hi', label: 'हिन्दी (Hindi)' },
+  { code: 'en', label: 'English', prompt: 'Choose your language' },
+  { code: 'hi', label: 'हिन्दी', prompt: 'अपनी भाषा चुनें' },
 ] as const
 
 export type LanguageCode = (typeof SUPPORTED_LANGUAGES)[number]['code']

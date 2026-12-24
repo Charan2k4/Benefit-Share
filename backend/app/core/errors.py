@@ -42,6 +42,12 @@ class ConflictError(AppError):
     message = "This action conflicts with existing data."
 
 
+class RateLimitedError(AppError):
+    status_code = 429
+    code = "rate_limited"
+    message = "Too many tries. Please wait a few minutes and try again."
+
+
 class ServiceUnavailableError(AppError):
     status_code = 503
     code = "service_unavailable"

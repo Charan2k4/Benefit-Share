@@ -27,7 +27,7 @@ from app.core.database import get_db
 from app.core.errors import AuthenticationError, PermissionDeniedError
 from app.core.security import AuthenticatedUser, TokenVerifier
 from app.models import Profile
-from app.repositories.auth_users import AuthUserRepository
+from app.repositories.auth_users import AuthContact, AuthUserRepository
 from app.repositories.profiles import ProfileRepository
 
 _bearer = HTTPBearer(auto_error=False)
@@ -52,12 +52,12 @@ def get_authenticated_user(
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_authenticated_user)]
 
 
-def get_email_confirmed(user: CurrentUser, db: DbSession) -> bool:
-    """Whether Supabase has confirmed this user's email (read from auth.users)."""
-    return AuthUserRepository(db).is_email_confirmed(user.user_id)
+def get_confirmed_contact(user: CurrentUser, db: DbSession) -> AuthContact:
+    """The email and phone number Supabase has confirmed for this login."""
+    return AuthUserRepository(db).confirmed_contact(user.user_id)
 
 
-EmailConfirmed = Annotated[bool, Depends(get_email_confirmed)]
+ConfirmedContact = Annotated[AuthContact, Depends(get_confirmed_contact)]
 
 
 def get_current_profile(user: CurrentUser, db: DbSession) -> Profile:
@@ -86,6 +86,7 @@ def require_roles(*allowed: Role) -> Callable[[Profile], Profile]:
 WorkerProfileDep = Annotated[Profile, Depends(require_roles(Role.WORKER))]
 EmployerProfileDep = Annotated[Profile, Depends(require_roles(Role.EMPLOYER))]
 SocietyAdminProfileDep = Annotated[Profile, Depends(require_roles(Role.SOCIETY_ADMIN))]
+AgencyProfileDep = Annotated[Profile, Depends(require_roles(Role.STAFFING_AGENCY))]
 # Worker or employer: used by endpoints shared by both sides of an employment.
 # The service additionally checks that the caller is a party to the record.
 EmploymentPartyDep = Annotated[Profile, Depends(require_roles(Role.WORKER, Role.EMPLOYER))]

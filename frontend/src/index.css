@@ -3,9 +3,30 @@
 /*
  * Design tokens. A calm, warm palette: deep teal for trust and action,
  * soft sand backgrounds instead of stark white, marigold for attention.
+ *
+ * The type scale is larger than Tailwind's default on purpose: many users read
+ * on small, low-cost phones. Nothing in the app is smaller than 14px, and
+ * normal text is 18px. Line heights leave room for Devanagari vowel signs.
  */
 @theme {
   --font-sans: "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", Roboto, sans-serif;
+
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.35rem;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.55rem;
+  --text-base: 1.125rem;
+  --text-base--line-height: 1.75rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.85rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.95rem;
+  --text-2xl: 1.625rem;
+  --text-2xl--line-height: 2.2rem;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 2.6rem;
+  --text-4xl: 2.5rem;
+  --text-4xl--line-height: 3.1rem;
 
   --color-brand-50: #eef8f6;
   --color-brand-100: #d5eeea;
@@ -24,20 +45,29 @@
   --color-sand-300: #e2cfae;
 
   --color-ink: #1f2a2e;
-  --color-muted: #56666b;
+  --color-muted: #48585d;
 
   --color-marigold-50: #fef8e8;
   --color-marigold-100: #fdefc9;
   --color-marigold-500: #d99a06;
   --color-marigold-800: #7a5109;
+
+  /* Bars for money in and out. Checked: different for colour-blind readers too, 3:1 against white. */
+  --color-money-in: #0d9488;
+  --color-money-out: #c77d0a;
 }
 
 @layer base {
   html {
+    /* One light theme: phones in dark mode must not invert the colours. */
+    color-scheme: light;
     -webkit-text-size-adjust: 100%;
   }
   body {
-    @apply bg-sand-50 font-sans text-ink antialiased;
+    @apply bg-sand-50 font-sans text-base text-ink antialiased;
+    /* A phone held sideways: keep clear of the camera notch. */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-brand-600;

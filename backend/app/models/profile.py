@@ -7,18 +7,24 @@ owned by Supabase, not by this application.
 
 import secrets
 import uuid
+from datetime import datetime, timedelta
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, SmallInteger, Text, UniqueConstraint, Uuid
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKeyConstraint,
+    Index,
+    SmallInteger,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.constants import SUPPORTED_LANGUAGES, AccountStatus, Role, VerificationStatus
-from app.models.base import Base, TimestampMixin
-
-
-def _in(column: str, values) -> str:
-    quoted = ", ".join(f"'{v}'" for v in values)
-    return f"{column} IN ({quoted})"
-
+from app.core.config import get_settings
+from app.core.constants import SUPPORTED_LANGUAGES, AccountStatus, Role, VerificationStatus, in_list
+from app.models.base import Base, TimestampMixin, utcnow
 
 # Unambiguous characters only (no 0/O, 1/I/L), so codes are easy to read aloud.
 _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -28,28 +34,52 @@ def generate_connection_code() -> str:
     return "".join(secrets.choice(_CODE_ALPHABET) for _ in range(8))
 
 
+def code_expiry() -> datetime | None:
+    """When a Household Code made now stops working (None: never)."""
+    days = get_settings().household_code_days
+    return utcnow() + timedelta(days=days) if days else None
+
+
 class Profile(TimestampMixin, Base):
     __tablename__ = "profiles"
     __table_args__ = (
-        CheckConstraint(_in("role", [r.value for r in Role]), name="role_valid"),
-        CheckConstraint(_in("account_status", [s.value for s in AccountStatus]), name="account_status_valid"),
-        CheckConstraint(_in("preferred_language", SUPPORTED_LANGUAGES), name="preferred_language_valid"),
+        CheckConstraint(in_list("role", Role), name="role_valid"),
+        CheckConstraint(in_list("account_status", AccountStatus), name="account_status_valid"),
+        CheckConstraint(in_list("preferred_language", SUPPORTED_LANGUAGES), name="preferred_language_valid"),
         CheckConstraint("length(full_name) BETWEEN 2 AND 100", name="full_name_length"),
+        # Every account can be reached: by email, or by a number confirmed with an SMS code.
+        CheckConstraint("email IS NOT NULL OR phone_verified_at IS NOT NULL", name="contact_present"),
         # Lets worker_profiles / employer_profiles reference (id, role) so the
         # database itself guarantees a worker profile belongs to a worker.
         UniqueConstraint("id", "role", name="uq_profiles_id_role"),
         Index("uq_profiles_email", "email", unique=True),
+        Index(
+            "uq_profiles_verified_phone",
+            "phone",
+            unique=True,
+            postgresql_where=text("phone_verified_at IS NOT NULL"),
+            sqlite_where=text("phone_verified_at IS NOT NULL"),
+        ),
         Index("ix_profiles_role", "role"),
         {"comment": "Application profile per Supabase auth user. role is assigned only by the backend."},
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     full_name: Mapped[str] = mapped_column(Text, nullable=False)
-    email: Mapped[str] = mapped_column(Text, nullable=False)
+    # Workers may have only a phone number; every other role has a confirmed email.
+    email: Mapped[str | None] = mapped_column(Text)
     phone: Mapped[str | None] = mapped_column(Text)
+    phone_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        comment="Set by the backend from auth.users after an SMS code was confirmed. Never set from user input.",
+    )
     preferred_language: Mapped[str] = mapped_column(Text, nullable=False, default="en")
     role: Mapped[str] = mapped_column(Text, nullable=False)
     account_status: Mapped[str] = mapped_column(Text, nullable=False, default=AccountStatus.ACTIVE.value)
+
+    @property
+    def phone_verified(self) -> bool:
+        return self.phone_verified_at is not None
 
     worker_profile: Mapped["WorkerProfile | None"] = relationship(back_populates="profile", uselist=False)
     employer_profile: Mapped["EmployerProfile | None"] = relationship(back_populates="profile", uselist=False)
@@ -62,7 +92,7 @@ class WorkerProfile(TimestampMixin, Base):
             ["user_id", "role"], ["profiles.id", "profiles.role"], ondelete="CASCADE", name="fk_worker_profiles_profile"
         ),
         CheckConstraint("role = 'worker'", name="role_is_worker"),
-        CheckConstraint(_in("verification_status", [s.value for s in VerificationStatus]), name="verification_valid"),
+        CheckConstraint(in_list("verification_status", VerificationStatus), name="verification_valid"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
@@ -112,5 +142,16 @@ class EmployerProfile(TimestampMixin, Base):
         default=generate_connection_code,
         comment="Short code the employer shares with a worker so the worker can send a connection request.",
     )
+    # The QR code and the WhatsApp link carry the same code, so all three stop together.
+    connection_code_created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    connection_code_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        default=code_expiry,
+        comment="The Household Code (also inside the QR code and the WhatsApp link) stops working then. "
+        "Null: no end date.",
+    )
+    connection_code_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     profile: Mapped[Profile] = relationship(back_populates="employer_profile")

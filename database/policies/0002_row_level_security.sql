@@ -1,5 +1,5 @@
 -- =============================================================================
--- Distributed HR - 0002 Row Level Security and privileges
+-- BenefitShare - 0002 Row Level Security and privileges
 -- =============================================================================
 -- Apply in the Supabase SQL Editor AFTER database/migrations/0001_initial_schema.sql.
 --

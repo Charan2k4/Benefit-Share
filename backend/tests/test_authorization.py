@@ -1,16 +1,35 @@
 """M2.7/M2.9 - role-based authorization on every protected endpoint."""
 
+import re
+import uuid
+
 import pytest
+from fastapi.routing import APIRoute
 
 WORKER_ONLY = ["/api/v1/worker/profile", "/api/v1/worker/dashboard"]
 EMPLOYER_ONLY = ["/api/v1/employer/profile", "/api/v1/employer/dashboard", "/api/v1/employer/societies"]
-SOCIETY_ONLY = ["/api/v1/society/profile", "/api/v1/society/dashboard", "/api/v1/society/invitations"]
-ALL_PROTECTED = WORKER_ONLY + EMPLOYER_ONLY + SOCIETY_ONLY
+SOCIETY_ONLY = [
+    f"/api/v1/society/{page}"
+    for page in ("profile", "dashboard", "invitations", "buildings", "households", "workers", "report", "history")
+]
+AGENCY_ONLY = [
+    "/api/v1/agency/profile",
+    "/api/v1/agency/dashboard",
+    "/api/v1/agency/workers",
+    "/api/v1/agency/placements",
+    "/api/v1/agency/history",
+]
+ALL_PROTECTED = WORKER_ONLY + EMPLOYER_ONLY + SOCIETY_ONLY + AGENCY_ONLY
 
 
 @pytest.fixture
-def users(onboard, society_admin):
-    return {"worker": onboard("worker"), "employer": onboard("employer"), "society_admin": society_admin}
+def users(onboard, society_admin, agency):
+    return {
+        "worker": onboard("worker"),
+        "employer": onboard("employer"),
+        "society_admin": society_admin,
+        "staffing_agency": agency(),
+    }
 
 
 @pytest.mark.parametrize("path", ALL_PROTECTED + ["/api/v1/me"])
@@ -19,7 +38,12 @@ def test_unauthenticated_requests_are_rejected(client, path):
 
 
 def test_each_role_reaches_only_its_own_endpoints(client, users):
-    allowed = {"worker": WORKER_ONLY, "employer": EMPLOYER_ONLY, "society_admin": SOCIETY_ONLY}
+    allowed = {
+        "worker": WORKER_ONLY,
+        "employer": EMPLOYER_ONLY,
+        "society_admin": SOCIETY_ONLY,
+        "staffing_agency": AGENCY_ONLY,
+    }
     for role, user in users.items():
         for path in ALL_PROTECTED:
             response = client.get(path, headers=user.headers)
@@ -63,3 +87,48 @@ def test_suspended_account_is_blocked_everywhere(client, onboard, db):
         response = client.get(path, headers=worker.headers)
         assert response.status_code == 403
         assert response.json()["error"]["code"] == "account_inactive"
+
+
+# --------------------------------------------------------------------------- every route of the application
+# Who may use the routes below a prefix. The longest matching prefix counts.
+AREAS = {
+    "/worker": {"worker"},
+    "/employer": {"employer"},
+    "/employments": {"worker", "employer"},
+    "/agency": {"staffing_agency"},
+    "/society": {"society_admin"},
+}
+# Everything else needs a login, except these. A new public route must be added here on purpose.
+PUBLIC = {
+    "GET /health",
+    "GET /health/ready",
+    "POST /invitations/validate",
+    "GET /passport/{token}",
+    "GET /schemes",
+    "GET /schemes/{slug}",
+    "GET /webhooks/whatsapp",
+    "POST /webhooks/whatsapp",
+}
+
+
+def _routes(application):
+    for route in application.routes:
+        if isinstance(route, APIRoute) and route.path.startswith("/api/v1"):
+            for method in sorted(route.methods):
+                yield method, route.path.removeprefix("/api/v1")
+
+
+def test_every_route_checks_the_login_and_the_role(application, client, users):
+    checked = 0
+    for method, path in _routes(application):
+        url = "/api/v1" + re.sub(r"\{\w+\}", str(uuid.uuid4()), path)
+        if f"{method} {path}" in PUBLIC:
+            continue
+        assert client.request(method, url).status_code == 401, f"{method} {path} works without a login"
+        area = next((prefix for prefix in AREAS if path == prefix or path.startswith(f"{prefix}/")), None)
+        for role, user in users.items() if area else ():
+            if role not in AREAS[area]:
+                response = client.request(method, url, headers=user.headers)
+                assert response.status_code == 403, f"{role} -> {method} {path}: {response.status_code}"
+                checked += 1
+    assert checked > 200

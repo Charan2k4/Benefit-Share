@@ -13,6 +13,9 @@ export function authState(overrides: Partial<AuthContextValue> = {}): AuthContex
     session: null,
     profile: null,
     role: null,
+    confirmed: { email: null, phone: null },
+    application: null,
+    recovery: null,
     signupHints: {},
     error: null,
     notice: null,
@@ -38,4 +41,13 @@ export function renderWithProviders(ui: ReactElement, { auth = authState(), rout
       </AuthContext.Provider>
     </I18nProvider>,
   )
+}
+
+/**
+ * Fix "today" (only the date, not the timers), so tests about "this month"
+ * keep passing next year. The fixtures use December 2026. Undo it with
+ * vi.useRealTimers() in afterEach.
+ */
+export function freezeToday(iso = '2026-12-15T06:00:00Z') {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(iso) })
 }

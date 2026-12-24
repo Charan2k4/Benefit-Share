@@ -10,11 +10,11 @@ import { ProfileLoadError } from '@/components/routing/ProfileLoadError'
 import { FullPageSpinner } from '@/components/ui/Spinner'
 import { useAuth } from '@/contexts/AuthContext'
 import type { Role } from '@/types/api'
-import { DASHBOARD_PATH } from '@/utils/roles'
+import { startPath } from '@/utils/roles'
 
 /** Only signed-in users whose (server-provided) role is in `roles`. */
 export function ProtectedRoute({ roles, children }: { roles: Role[]; children: ReactNode }) {
-  const { status, role } = useAuth()
+  const { status, role, notice } = useAuth()
   const location = useLocation()
 
   switch (status) {
@@ -22,8 +22,12 @@ export function ProtectedRoute({ roles, children }: { roles: Role[]; children: R
       return <FullPageSpinner />
     case 'unconfigured':
       return <ConfigurationError />
-    case 'signed-out':
-      return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    case 'signed-out': {
+      // After logging in, the user returns to the page that was asked for.
+      // Not after logging out on purpose: then the next login starts at Home.
+      const from = notice === 'signed_out' ? null : { from: location.pathname }
+      return <Navigate to={roles.length === 1 && roles[0] === 'worker' ? '/login?with=phone' : '/login?with=email'} replace state={from} />
+    }
     case 'needs-onboarding':
       return <Navigate to="/onboarding" replace />
     case 'error':
@@ -37,9 +41,10 @@ export function ProtectedRoute({ roles, children }: { roles: Role[]; children: R
 /** Login / register pages: signed-in users are sent where they belong. */
 export function PublicOnlyRoute({ children }: { children: ReactNode }) {
   const { status, role } = useAuth()
+  const from = (useLocation().state as { from?: unknown } | null)?.from
   if (status === 'loading') return <FullPageSpinner />
   if (status === 'unconfigured') return <ConfigurationError />
-  if (status === 'ready' && role) return <Navigate to={DASHBOARD_PATH[role]} replace />
+  if (status === 'ready' && role) return <Navigate to={startPath(role, from)} replace />
   if (status === 'needs-onboarding') return <Navigate to="/onboarding" replace />
   return <>{children}</>
 }
@@ -51,6 +56,6 @@ export function OnboardingRoute({ children }: { children: ReactNode }) {
   if (status === 'unconfigured') return <ConfigurationError />
   if (status === 'signed-out') return <Navigate to="/login" replace />
   if (status === 'error') return <ProfileLoadError />
-  if (status === 'ready' && role) return <Navigate to={DASHBOARD_PATH[role]} replace />
+  if (status === 'ready' && role) return <Navigate to={startPath(role)} replace />
   return <>{children}</>
 }

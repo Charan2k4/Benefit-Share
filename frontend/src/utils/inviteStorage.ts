@@ -3,7 +3,7 @@
  * round trip (the verification link opens a new tab). This is NOT a permission:
  * the backend validates the token, its expiry and the invited email.
  */
-const KEY = 'dhr.pendingInvitation'
+const KEY = 'benefitshare.invitation'
 
 export const inviteStorage = {
   save: (token: string) => localStorage.setItem(KEY, token),

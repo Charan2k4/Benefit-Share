@@ -1,7 +1,7 @@
 """Employment management (M4).
 
 Flow
-1. The employer shares their household connection code with the worker.
+1. The employer shares their Household Code with the worker.
 2. The worker previews the household (name, society/city only) and sends a
    connection request. One pending request per worker+household; no request if
    they already work there.
@@ -18,14 +18,23 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.constants import ConnectionRequestStatus, EmploymentStatus, Role
-from app.core.dates import business_today, month_start
+from app.core.constants import ConnectionRequestStatus, EmploymentStatus, PlacementStatus, Role
+from app.core.dates import business_now, business_today, month_start, to_business
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
-from app.models import ConnectionRequest, EmployerProfile, Employment, Profile, SalaryArrangement
-from app.models.profile import generate_connection_code
+from app.models import (
+    AgencyProfile,
+    ConnectionRequest,
+    EmployerProfile,
+    Employment,
+    Placement,
+    Profile,
+    SalaryArrangement,
+)
+from app.models.profile import code_expiry, generate_connection_code
 from app.repositories.employment import EmployerParty, EmploymentRepository, WorkerParty
 from app.schemas.employment import (
     ConnectionApproval,
@@ -39,11 +48,14 @@ from app.schemas.employment import (
     PartyEmployer,
     PartyWorker,
     SalaryArrangementOut,
+    SuggestedTerms,
 )
-from app.services import salary_calc
+from app.services import placement_events, salary_calc, schedules, society_links
 from app.services.notifications import notify
+from app.services.rate_limits import limit_action
 
-NOT_FOUND_CODE = "No household was found with this code. Check the code with your employer."
+NOT_FOUND_CODE = "No household was found with this Household Code. Check the code with the family."
+OLD_CODE = "This Household Code does not work any more. Ask the family for a new one."
 
 
 def utc_now() -> datetime:
@@ -111,6 +123,8 @@ def current_salary(employment: Employment, arrangements: list[SalaryArrangement]
 def _summary_fields(db: Session, employment: Employment, viewer: Role) -> dict:
     repo = EmploymentRepository(db)
     arrangements = repo.arrangements(employment.id)
+    salary = current_salary(employment, arrangements)
+    schedule = schedules.current_schedule(db, employment)
     fields = {
         "id": employment.id,
         "status": employment.status,
@@ -118,8 +132,10 @@ def _summary_fields(db: Session, employment: Employment, viewer: Role) -> dict:
         "start_date": employment.start_date,
         "end_date": employment.end_date,
         "work_schedule": employment.work_schedule,
+        "schedule": schedules.schedule_out(schedule),
         "payment_day": employment.payment_day,
-        "current_salary": current_salary(employment, arrangements),
+        "current_salary": salary,
+        "hourly_pay": schedules.hourly_pay(salary, schedule),
     }
     if viewer is Role.EMPLOYER:
         fields["worker"] = party_worker(repo.worker_party(employment.worker_id))
@@ -143,6 +159,7 @@ def employment_detail(db: Session, employment: Employment, viewer: Role) -> Empl
         created_at=employment.created_at,
         salary_history=[SalaryArrangementOut.model_validate(a) for a in arrangements],
         letter_available=True,  # every employment row exists only because it was approved
+        arrival_alerts=employment.arrival_alerts if viewer is Role.EMPLOYER else None,
     )
 
 
@@ -171,6 +188,25 @@ def request_out_for_employer(db: Session, request: ConnectionRequest) -> Connect
         decided_at=request.decided_at,
         worker=party_worker(repo.worker_party(request.worker_id)),
         employment_id=repo.employment_id_for_request(request.id),
+        suggested=_suggested_terms(db, request),
+    )
+
+
+def _suggested_terms(db: Session, request: ConnectionRequest) -> SuggestedTerms | None:
+    """Terms from the staffing agency that brought this worker, to pre-fill the approval form."""
+    row = db.execute(
+        select(Placement, AgencyProfile.company_name)
+        .join(AgencyProfile, AgencyProfile.user_id == Placement.agency_id)
+        .where(Placement.connection_request_id == request.id)
+    ).first()
+    if row is None:
+        return None
+    placement, agency_name = row
+    return SuggestedTerms(
+        agency_name=agency_name,
+        work_description=placement.work_description,
+        work_schedule=placement.work_schedule,
+        start_date=placement.start_date,
     )
 
 
@@ -197,47 +233,75 @@ def viewer_role(profile: Profile, employment: Employment) -> Role:
 
 
 # --------------------------------------------------------------------------- household
-def regenerate_connection_code(db: Session, employer: EmployerProfile) -> EmployerProfile:
+def code_works(employer: EmployerProfile) -> bool:
+    if employer.connection_code_revoked_at is not None:
+        return False
+    expires = employer.connection_code_expires_at
+    return expires is None or to_business(expires) > business_now()
+
+
+def stop_household_code(db: Session, employer: EmployerProfile) -> EmployerProfile:
+    """The code, its QR code and its link stop working. Workers who already joined stay connected."""
+    if employer.connection_code_revoked_at is None:
+        employer.connection_code_revoked_at = utc_now()
+        db.commit()
+        db.refresh(employer)
+    return employer
+
+
+def new_household_code(db: Session, employer: EmployerProfile) -> EmployerProfile:
     """Issue a new code (e.g. if the old one was shared too widely). Old code stops working."""
     repo = EmploymentRepository(db)
     for _ in range(10):
         code = generate_connection_code()
         if not repo.code_in_use(code):
             employer.connection_code = code
+            employer.connection_code_created_at = utc_now()
+            employer.connection_code_expires_at = code_expiry()
+            employer.connection_code_revoked_at = None
             db.commit()
             db.refresh(employer)
             return employer
-    raise ConflictError("Could not create a new code. Please try again.")
+    raise ConflictError("Could not create a new Household Code. Please try again.")
 
 
 # --------------------------------------------------------------------------- worker actions
-def lookup_household(db: Session, code: str) -> EmployerParty:
+def lookup_household(db: Session, user: Profile, code: str) -> EmployerParty:
+    """Find a household by its code. Limited, so codes cannot be guessed by trying many."""
+    limit_action(db, "household_code", user.id, tries=20, minutes=10)
     party = EmploymentRepository(db).employer_by_code(normalize_code(code))
     if party is None:
         raise NotFoundError(NOT_FOUND_CODE, code="household_not_found")
+    if not code_works(party[1]):
+        raise NotFoundError(OLD_CODE, code="household_code_stopped")
     return party
 
 
-def create_request(db: Session, worker: Profile, code: str, message: str | None) -> ConnectionRequest:
+def open_request(db: Session, worker: Profile, employer_id: uuid.UUID, message: str | None) -> ConnectionRequest:
+    """Ask a household to let the worker join. Adds to the caller's transaction."""
     repo = EmploymentRepository(db)
-    employer_profile, _, _ = lookup_household(db, code)
-    if repo.active_employment_exists(worker.id, employer_profile.id):
+    if repo.active_employment_exists(worker.id, employer_id):
         raise ConflictError("You already work for this household.", code="already_employed")
-    if repo.pending_request_exists(worker.id, employer_profile.id):
-        raise ConflictError(
-            "You have already sent a request to this household. Please wait for a reply.", code="request_pending"
-        )
-
-    request = ConnectionRequest(worker_id=worker.id, employer_id=employer_profile.id, message=message)
-    db.add(request)
-    notify(
-        db, employer_profile.id, "connection_request_received", {"worker_name": worker.full_name}, "/employer/requests"
+    pending = ConflictError(
+        "You have already sent a request to this household. Please wait for a reply.", code="request_pending"
     )
+    if repo.pending_request_exists(worker.id, employer_id):
+        raise pending
+    request = ConnectionRequest(worker_id=worker.id, employer_id=employer_id, message=message)
+    db.add(request)
     try:
-        db.commit()
+        db.flush()
     except IntegrityError as exc:  # two simultaneous requests: the partial unique index lets one win
         db.rollback()
-        raise ConflictError("You have already sent a request to this household.", code="request_pending") from exc
+        raise pending from exc
+    notify(db, employer_id, "connection_request_received", {"worker_name": worker.full_name}, "/employer/requests")
+    return request
+
+
+def create_request(db: Session, worker: Profile, code: str, message: str | None) -> ConnectionRequest:
+    employer_profile, _, _ = lookup_household(db, worker, code)
+    request = open_request(db, worker, employer_profile.id, message)
+    db.commit()
     db.refresh(request)
     return request
 
@@ -250,6 +314,7 @@ def cancel_request(db: Session, worker: Profile, request_id: uuid.UUID) -> Conne
         raise ConflictError("This request has already been answered.", code="request_closed")
     request.status = ConnectionRequestStatus.CANCELLED.value
     request.decided_at = utc_now()
+    placement_events.request_closed(db, worker, request, PlacementStatus.CANCELLED)
     db.commit()
     db.refresh(request)
     return request
@@ -314,6 +379,8 @@ def approve_request(db: Session, employer: Profile, request_id: uuid.UUID, appro
                 created_by=employer.id,
             )
         )
+    if approval.schedule is not None:
+        schedules.add_schedule(db, employment, employer, approval.start_date, approval.schedule)
     _, employer_details, _ = repo.employer_party(employer.id)
     notify(
         db,
@@ -322,6 +389,7 @@ def approve_request(db: Session, employer: Profile, request_id: uuid.UUID, appro
         {"employer_name": employer.full_name, "household_name": employer_details.household_name},
         f"/worker/work/{employment.id}",
     )
+    placement_events.request_approved(db, employer, request, employment)
     try:
         db.commit()
     except IntegrityError as exc:
@@ -336,6 +404,7 @@ def reject_request(db: Session, employer: Profile, request_id: uuid.UUID, note: 
     request.status = ConnectionRequestStatus.REJECTED.value
     request.decided_at = utc_now()
     request.response_note = note
+    placement_events.request_closed(db, employer, request, PlacementStatus.DECLINED)
     notify(db, request.worker_id, "connection_rejected", {"employer_name": employer.full_name}, "/worker/work")
     db.commit()
     db.refresh(request)
@@ -377,6 +446,8 @@ def update_employment(db: Session, employer: Profile, employment_id: uuid.UUID, 
 
 def end_employment(db: Session, profile: Profile, employment_id: uuid.UUID, end: EmploymentEnd) -> Employment:
     """Either party may end the employment. Records are kept."""
+    from app.services import assistance, leave  # local import: avoids a cycle
+
     employment = get_party_employment(db, profile, employment_id, lock=True)
     if employment.status != EmploymentStatus.ACTIVE.value:
         raise ConflictError("This employment has already ended.", code="employment_ended")
@@ -388,6 +459,10 @@ def end_employment(db: Session, profile: Profile, employment_id: uuid.UUID, end:
     other = employment.worker_id if profile.id == employment.employer_id else employment.employer_id
     link = f"/worker/work/{employment.id}" if other == employment.worker_id else f"/employer/workers/{employment.id}"
     notify(db, other, "employment_ended", {"name": profile.full_name}, link)
+    placement_events.employment_ended(db, profile, employment)
+    society_links.employment_ended(db, profile, employment)
+    leave.close_waiting(db, employment)
+    assistance.employment_ended(db, employment)
     db.commit()
     db.refresh(employment)
     return employment
@@ -412,6 +487,7 @@ def employment_letter(db: Session, profile: Profile, employment_id: uuid.UUID) -
         city=society.city if society else None,
         work_description=employment.work_description,
         work_schedule=employment.work_schedule,
+        schedule=schedules.schedule_out(schedules.current_schedule(db, employment)),
         payment_day=employment.payment_day,
         start_date=employment.start_date,
         end_date=employment.end_date,

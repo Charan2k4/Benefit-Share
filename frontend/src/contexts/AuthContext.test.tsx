@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { ApiError } from '@/services/apiClient'
 import { makeProfile } from '@/test/fixtures'
+import type { MeResponse } from '@/types/api'
 
 type Listener = (event: string, session: unknown) => void
 const supabaseMock = vi.hoisted(() => {
@@ -28,16 +29,29 @@ vi.mock('@/services/supabaseClient', () => ({ supabase: supabaseMock.client }))
 const meMock = vi.hoisted(() => vi.fn())
 vi.mock('@/services/api', () => ({ api: { me: meMock } }))
 
+const me = (overrides: Partial<MeResponse> = {}): MeResponse => ({
+  user_id: 'user-1',
+  email: null,
+  phone: null,
+  has_profile: overrides.profile !== undefined && overrides.profile !== null,
+  profile: null,
+  application: null,
+  recovery: null,
+  ...overrides,
+})
+
 // user_metadata claims society_admin: the UI must ignore it.
 const session = { access_token: 'token', user: { id: 'user-1', user_metadata: { requested_account_type: 'society_admin' } } }
 
 function Probe() {
-  const { status, role, notice, signOut } = useAuth()
+  const { status, role, notice, confirmed, application, signOut } = useAuth()
   return (
     <div>
       <p data-testid="status">{status}</p>
       <p data-testid="role">{role ?? 'none'}</p>
       <p data-testid="notice">{notice ?? 'none'}</p>
+      <p data-testid="confirmed">{confirmed.phone ?? confirmed.email ?? 'none'}</p>
+      <p data-testid="application">{application?.status ?? 'none'}</p>
       <button onClick={() => void signOut()}>logout</button>
     </div>
   )
@@ -52,7 +66,7 @@ describe('AuthProvider', () => {
   })
 
   it('restores a stored session after a browser refresh and takes the role from the backend', async () => {
-    meMock.mockResolvedValue({ user_id: 'user-1', email: 'w@example.com', has_profile: true, profile: makeProfile('worker') })
+    meMock.mockResolvedValue(me({ profile: makeProfile('worker') }))
     render(<AuthProvider><Probe /></AuthProvider>)
     expect(screen.getByTestId('status')).toHaveTextContent('loading')
     emit('INITIAL_SESSION', session)
@@ -62,7 +76,7 @@ describe('AuthProvider', () => {
   })
 
   it('does not reload the profile on routine token refreshes', async () => {
-    meMock.mockResolvedValue({ user_id: 'user-1', email: null, has_profile: true, profile: makeProfile('employer') })
+    meMock.mockResolvedValue(me({ profile: makeProfile('employer') }))
     render(<AuthProvider><Probe /></AuthProvider>)
     emit('INITIAL_SESSION', session)
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('ready'))
@@ -79,10 +93,20 @@ describe('AuthProvider', () => {
   })
 
   it('asks verified users without a profile to onboard', async () => {
-    meMock.mockResolvedValue({ user_id: 'user-1', email: 'x@example.com', has_profile: false, profile: null })
+    meMock.mockResolvedValue(me({ email: 'x@example.com' }))
     render(<AuthProvider><Probe /></AuthProvider>)
     emit('SIGNED_IN', session)
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('needs-onboarding'))
+    expect(screen.getByTestId('role')).toHaveTextContent('none')
+  })
+
+  it('knows the confirmed number and a waiting application from the backend', async () => {
+    const application = { id: 'a', kind: 'society' as const, status: 'pending' as const, organisation_name: 'X', city: 'Y', decision_note: null, created_at: '', decided_at: null }
+    meMock.mockResolvedValue(me({ phone: '+919876543210', application }))
+    render(<AuthProvider><Probe /></AuthProvider>)
+    emit('SIGNED_IN', session)
+    await waitFor(() => expect(screen.getByTestId('confirmed')).toHaveTextContent('+919876543210'))
+    expect(screen.getByTestId('application')).toHaveTextContent('pending')
     expect(screen.getByTestId('role')).toHaveTextContent('none')
   })
 
@@ -103,12 +127,13 @@ describe('AuthProvider', () => {
   })
 
   it('logs out through Supabase and clears the role', async () => {
-    meMock.mockResolvedValue({ user_id: 'user-1', email: null, has_profile: true, profile: makeProfile('worker') })
+    meMock.mockResolvedValue(me({ profile: makeProfile('worker') }))
     render(<AuthProvider><Probe /></AuthProvider>)
     emit('INITIAL_SESSION', session)
     await waitFor(() => expect(screen.getByTestId('role')).toHaveTextContent('worker'))
     await act(async () => screen.getByText('logout').click())
-    expect(supabaseMock.client.auth.signOut).toHaveBeenCalled()
+    // Only this device: other phones of the same person stay logged in.
+    expect(supabaseMock.client.auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
     expect(screen.getByTestId('status')).toHaveTextContent('signed-out')
     expect(screen.getByTestId('role')).toHaveTextContent('none')
   })

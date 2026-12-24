@@ -8,3 +8,5 @@ SQLAlchemy==2.0.41
 alembic==1.16.1
 psycopg[binary]==3.2.9
 PyJWT[crypto]==2.10.1
+# HTTP client for Supabase Auth admin calls and WhatsApp
+httpx==0.28.1

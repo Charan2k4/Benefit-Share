@@ -42,8 +42,16 @@ export const env = {
   supabaseUrl: (import.meta.env.VITE_SUPABASE_URL ?? '').trim(),
   supabaseAnonKey: privilegedKeyConfigured ? '' : rawSupabaseKey,
   apiBaseUrl: normalizeApiBase(import.meta.env.VITE_API_BASE_URL),
+  appUrl: (import.meta.env.VITE_APP_URL ?? '').trim().replace(/\/+$/, ''),
 }
 
 export const isSupabaseConfigured = Boolean(env.supabaseUrl && env.supabaseAnonKey)
+
+/**
+ * Web address used in links that leave the app (emails, invitations, QR codes).
+ * In a browser that is the page itself; the phone app runs on an internal
+ * address, so it needs VITE_APP_URL.
+ */
+export const publicAppUrl = () => env.appUrl || window.location.origin
 
 export const APP_NAME = 'BenefitShare'

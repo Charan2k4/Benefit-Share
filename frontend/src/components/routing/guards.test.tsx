@@ -1,12 +1,12 @@
 /**
- * Protected routes for all three roles, using the real route table.
+ * Protected routes for all four roles, using the real route table.
  * (Remember: the backend independently enforces the same rules.)
  */
 import { screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '@/App'
 import { ApiError } from '@/services/apiClient'
-import { employerDashboard, societyDashboard, workerDashboard } from '@/test/fixtures'
+import { agencyDashboard, employerDashboard, societyDashboard, workerDashboard } from '@/test/fixtures'
 import { authState, renderWithProviders, signedInAs } from '@/test/render'
 import type { Role } from '@/types/api'
 
@@ -16,6 +16,8 @@ vi.mock('@/services/api', () => ({
     workerDashboard: vi.fn(async () => workerDashboard),
     employerDashboard: vi.fn(async () => employerDashboard),
     societyDashboard: vi.fn(async () => societyDashboard),
+    agencyDashboard: vi.fn(async () => agencyDashboard),
+    unreadCount: vi.fn(async () => ({ unread: 0 })),
   },
 }))
 
@@ -23,13 +25,15 @@ const DASHBOARDS: Record<Role, string> = {
   worker: '/worker/dashboard',
   employer: '/employer/dashboard',
   society_admin: '/society/dashboard',
+  staffing_agency: '/agency/dashboard',
 }
 
 // Text that only appears on each dashboard once its data has loaded.
 const DASHBOARD_MARKER: Record<Role, RegExp> = {
-  worker: /my households/i,
-  employer: /connected workers/i,
-  society_admin: /household affiliation/i,
+  worker: /you have not joined a household yet/i,
+  employer: /no worker has joined your household yet/i,
+  society_admin: /your society today/i,
+  staffing_agency: /who works where/i,
 }
 
 describe('protected routes', () => {
@@ -52,12 +56,12 @@ describe('protected routes', () => {
 
   it.each(Object.values(DASHBOARDS))('sends signed-out visitors from %s to the login page', async (path) => {
     renderWithProviders(<AppRoutes />, { auth: authState({ status: 'signed-out' }), route: path })
-    expect(await screen.findByRole('heading', { name: /welcome back/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /log in or join/i })).toBeInTheDocument()
   })
 
   it('sends verified users without a profile to onboarding', async () => {
     renderWithProviders(<AppRoutes />, { auth: authState({ status: 'needs-onboarding' }), route: '/worker/dashboard' })
-    expect(await screen.findByRole('heading', { name: /finish setting up/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /who are you/i })).toBeInTheDocument()
   })
 
   it('shows a loading indicator while the session is checked', () => {
@@ -68,7 +72,7 @@ describe('protected routes', () => {
   it('explains when the account is not active', () => {
     const auth = authState({ status: 'error', error: new ApiError(403, 'account_inactive', 'inactive') })
     renderWithProviders(<AppRoutes />, { auth, route: '/worker/dashboard' })
-    expect(screen.getByText(/account not active/i)).toBeInTheDocument()
+    expect(screen.getByText(/your account is not active/i)).toBeInTheDocument()
   })
 
   it('redirects signed-in users away from the login page to their dashboard', async () => {
@@ -78,6 +82,6 @@ describe('protected routes', () => {
 
   it('tells unconfigured installs how to fix their environment', () => {
     renderWithProviders(<AppRoutes />, { auth: authState({ status: 'unconfigured' }), route: '/login' })
-    expect(screen.getByText(/app not configured/i)).toBeInTheDocument()
+    expect(screen.getByText(/app not set up/i)).toBeInTheDocument()
   })
 })

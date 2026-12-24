@@ -1,7 +1,7 @@
 # Architecture
 
 ```
- Browser (React)                       FastAPI backend                   Supabase
+ Browser, or the app                  FastAPI backend                   Supabase
  ───────────────                       ───────────────                   ────────
  Supabase JS client ── sign up / log in / refresh / log out ───────────▶ Auth
         │  (anon key: public)                                              │
@@ -32,7 +32,9 @@
 | `models/` | SQLAlchemy tables (mirror `database/migrations`) | `Profile` |
 | `core/` | Settings, DB engine, JWT verification, errors, logging | `security.py` |
 | `middleware/` | Security headers, uniform error JSON | `error_handlers.py` |
-| `cli.py` | Operator commands (create society, invite admin) | |
+| `integrations/` | Calls to other services: WhatsApp, Supabase admin | `whatsapp.py` |
+| `data/` | Government schemes in both languages | `welfare_schemes.json` |
+| `cli.py` | Operator commands: approvals, schemes, reminders, sample accounts | `python -m app.cli --help` |
 
 Errors always look like `{"error": {"code": "role_forbidden", "message": "…"}}`.
 The frontend translates by `code` where needed.
@@ -41,45 +43,28 @@ The frontend translates by `code` where needed.
 
 | Folder | Responsibility |
 |---|---|
-| `services/` | `supabaseClient` (auth only), `apiClient` (fetch + token + refresh-retry), `api` (typed endpoints), `authService` |
-| `contexts/` | `AuthContext` (session + server-provided role), `I18nContext` |
-| `components/ui/` | Design system: Button, fields, Card, Alert, EmptyState, StatCard, Badge, Spinner |
-| `components/routing/` | Route guards (UX only; the backend is the security boundary) |
-| `layouts/` | `AuthLayout`, `DashboardLayout` (sidebar on desktop, bottom bar on phones) |
-| `pages/` | Landing, login, register, society-admin registration, verify email, onboarding, status pages |
-| `dashboards/` | Worker / employer / society dashboards, profile pages, worker *Work* and *Earnings*, employer *Workers* and *Requests* (lazy-loaded per role) |
-| `employment/` | Shared by worker and employer: employment detail page, salary forms, records, monthly views, money breakdown, notifications |
-| `documents/` | Printable employment letter and monthly salary statement (no dashboard chrome; print / save as PDF, CSV download) |
-| `hooks/` | `useAsync` (load + reload), `useSubmit` (busy + server error for one form action) |
-| `i18n/` | English (source of keys) and Hindi dictionaries |
-| `utils/` | Zod validation, role paths, env (rejects privileged keys), money and month formatting, idempotency keys |
+| `services/` | `supabaseClient` (login only), `apiClient` (requests, token, one retry), one file of typed functions per area |
+| `contexts/` | `AuthContext` (login and role from the server), `I18nContext` |
+| `components/ui/` | The building blocks of every page: Button, fields, Card, Section, RowList, StatusText, Alert … |
+| `components/routing/`, `layouts/` | Page guards (for convenience; the backend decides), header and menus |
+| `pages/`, `account/` | Language choice, first page, login, registration, waiting for approval, login details |
+| `dashboards/` | Home and profile of the four roles |
+| `employment/`, `documents/` | Household link and QR code, work details, salary, letter and statement |
+| `workdays/` | Attendance, leave, holidays, calendar (M6) |
+| `help/`, `plan/`, `passport/` | Schemes and papers, money plan, Employment Passport (M7) |
+| `assistance/` | Help with money, volunteers (M8) |
+| `society/`, `organisations/`, `notifications/` | Societies, lists of workers of societies and agencies, messages (M9) |
+| `phone/` | What the Android and iOS app and the installed website do differently (M10) |
+| `i18n/` | `en/` and `hi/`, one file per area. English is built in; another language is downloaded when chosen |
 
-## Registration & login flow
+Adding a language: a folder next to `hi/`, one line in `i18n/languages.ts` and one loader in `i18n/index.ts`. The database already
+accepts Telugu, Tamil, Kannada, Marathi and Bengali as a profile language.
 
-```
-/register → choose Worker | Employer → form ──▶ supabase.auth.signUp (metadata = pre-fill hints only)
-        ▼
-/verify-email ("check your inbox")  ── user clicks email link ──▶ Supabase confirms email
-        ▼                                                         redirects to /verify-email?code=…
-AuthContext: session detected → GET /api/v1/me → has_profile = false
-        ▼
-/onboarding (pre-filled) → POST /api/v1/onboarding {account_type: worker|employer}
-        │   backend: token valid? email confirmed in auth.users? no profile yet?
-        │            → insert profiles(role) + worker_profiles/employer_profiles (one transaction)
-        ▼
-/worker/dashboard  or  /employer/dashboard
+## Login and roles
 
-Society admin:  operator CLI → invitation link /register/society?token=…
-  → POST /invitations/validate (shows society, locks email) → signUp with invited email → verify
-  → /onboarding → POST /api/v1/onboarding/society-admin {invitation_token}
-     backend: token hash matches, unused, unrevoked, unexpired, email matches
-              → profile(role=society_admin) + society_members(admin) + mark invitation used (atomic)
-```
-
-Why profiles are created by an explicit onboarding call rather than a database
-trigger on `auth.users`: a trigger would have to take the role from
-`user_metadata`, which the user controls. The explicit call lets the server
-decide the role.
+See [authentication.md](authentication.md). In short: Supabase proves the number or email, `GET /me` tells the app which role the
+account has, and a new login becomes an account through `POST /onboarding` (worker, household), an invitation (society) or an
+application that the operator approves (society, agency). The app never sends a role that is trusted.
 
 ## Session handling
 
@@ -94,7 +79,7 @@ decide the role.
 ## Employment (M4)
 
 ```
-Employer: household details + 8-character connection code (regenerable)
+Employer: household details + 8-character Household Code (also as QR code and link; it can expire)
 Worker:   POST /worker/households/preview {code}     → household name/society/city only
           POST /worker/connection-requests {code}    → connection_requests (pending)
 Employer: POST /employer/connection-requests/{id}/approve
@@ -102,7 +87,7 @@ Employer: POST /employer/connection-requests/{id}/approve
              → employments (active, employer_confirmed_at) [+ salary_arrangements] + notification
           or /reject {response_note}
 Worker:   POST /worker/employments/{id}/acknowledge  → worker_acknowledged_at
-Either:   POST /employments/{id}/end {end_date, reason}  (records kept; no new money records)
+Either:   POST /employments/{id}/end {end_date, reason}  (records kept; what is still due can be paid and recorded)
 Either:   GET  /employments/{id}/letter               → data for the printable letter
 ```
 
@@ -120,7 +105,7 @@ Either:   GET  /employments/{id}/letter               → data for the printable
 
 | Rule | Where enforced |
 |---|---|
-| due = agreed + adjustments; outstanding = max(due − payments − deductions, 0) | `salary_calc.compute_month` |
+| due = agreed + adjustments + overtime; outstanding = max(due − payments − deductions, 0) | `salary_calc.compute_month` |
 | Salary changes apply from a month onward; history kept (append-only) | service + DB trigger |
 | No payment above what is still due, no future salary month, payment not before its month | service |
 | An advance is deducted at most once per month, never more than remains, never before it was given | service + partial unique index |
@@ -142,16 +127,40 @@ Documents are rendered by the frontend from these JSON endpoints and saved with
 the browser's *Print → Save as PDF*. Server-side PDF libraries lack fonts for
 Devanagari and other Indian scripts; the browser renders every script correctly.
 
-## Extending for M6 and beyond
+## Attendance and leave (M6)
 
-* **New table:** add a numbered SQL file in `database/` (with RLS, grants and
-  policies: new tables start locked), a model in `backend/app/models`, and an
-  Alembic revision that runs the SQL (see `migrations/versions/0003_salary.py`);
-  `alembic check` must report no drift.
-* **New endpoint:** a router under `api/v1/endpoints`, protected with
-  `WorkerProfileDep` / `EmployerProfileDep` / `SocietyAdminProfileDep` /
-  `EmploymentPartyDep`; rules in `services/`, queries in `repositories/`.
-* **New dashboard section:** replace the matching `comingSoon` block; add strings
-  to `i18n/en.ts` (TypeScript then requires them in `hi.ts`).
-* **Placeholders still waiting:** expenses (M7), hours, leave and attendance (M6),
-  assistance requests and volunteers (M8), society worker registration and staff (M9).
+A worker starts and finishes work; the household confirms or objects. Late arrivals are calculated from the agreed times
+(`work_schedules`, valid from a date) and never stored. `services/workdays.py` puts agreed times, leave and holidays together for
+calendars and reminders. Nothing here changes a salary.
+
+## Schemes, money plan, passport (M7)
+
+`data/welfare_schemes.json` holds the facts with their sources; `load-schemes` writes them to the database. `eligibility.py` compares
+the worker's answers with the conditions and says at most "may suit you". The passport is a random link (only its hash is stored)
+that shows the parts the worker chose, until it ends or is stopped.
+
+## Help (M8)
+
+Promises and money given have their own tables; no salary code reads them. A volunteer sees a request without name and number until
+the worker accepts the offer.
+
+## Societies and agencies (M9)
+
+`organisation_workers` is the list of an agency or a society. A person on it is found by confirmed number and must agree. A placement
+becomes a normal employment only after the worker and then the household agree. `society_households` connects a home with a society when
+both agree; `society_home_workers` says that a worker works in a home, again after both agree. No function for societies or
+agencies returns an amount of money.
+
+## Messages and reminders
+
+`notify()` stores a message as code and values; the app adds the words in the user's language. `messaging.py` queues it for WhatsApp if
+the user wants that. `jobs.py` creates reminders and sends the queue, either every minute in the server (`BACKGROUND_JOBS`) or by
+`python -m app.cli run-jobs`. Running it twice is harmless.
+
+## Adding something
+
+* **Table:** see [database/README.md](../database/README.md).
+* **Address of the API:** a router in `api/v1/endpoints` with one of the role dependencies of `api/deps.py`; rules in `services/`.
+  `test_authorization.py` finds a new address by itself and fails if it can be opened without a login or with the wrong role.
+* **Text:** the English file of the area in `i18n/en/`. TypeScript then asks for the Hindi one. New codes of messages and errors
+  without words fail in the backend tests.

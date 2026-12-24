@@ -20,7 +20,7 @@ function FieldWrapper({ id, label, hint, error, optional, children }: WrapperPro
   const { t, tMaybe } = useI18n()
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-semibold text-ink">
+      <label htmlFor={id} className="block font-semibold text-ink">
         {label}
         {optional && <span className="ml-1 font-normal text-muted">({t('common.optional')})</span>}
       </label>

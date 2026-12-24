@@ -70,6 +70,16 @@ class AdjustmentCreate(_Idempotent):
     notes: optional_text(500) = None
 
 
+class OvertimeCreate(_Idempotent):
+    """Extra hours. The server multiplies hours x rate; the amount is never sent."""
+
+    hours: Annotated[Decimal, Field(gt=0, le=300, max_digits=5, decimal_places=2)]
+    hourly_rate: Annotated[Decimal, Field(gt=0, le=100_000, max_digits=8, decimal_places=2)]
+    period_month: Month
+    reason: optional_text(300) = None
+    notes: optional_text(500) = None
+
+
 class VoidRequest(StrictModel):
     reason: Annotated[str, Field(min_length=2, max_length=500)]
 
@@ -91,6 +101,9 @@ class TransactionOut(BaseModel):
     transaction_date: date
     payment_method: str | None
     advance_id: uuid.UUID | None
+    # Overtime only: amount = hours x hourly_rate.
+    hours: Decimal | None
+    hourly_rate: Decimal | None
     reason: str | None
     notes: str | None
     worker_status: str
@@ -120,7 +133,7 @@ class AdvanceOut(BaseModel):
 class MonthSummary(BaseModel):
     """Everything about one employment in one salary month.
 
-    due         = agreed_salary + adjustments
+    due         = agreed_salary + adjustments + overtime
     outstanding = due - payments - advance_deductions   (never below 0)
     Bonuses and advances given are shown separately and never reduce what is due.
     """
@@ -130,6 +143,7 @@ class MonthSummary(BaseModel):
     salary_set: bool
     agreed_salary: Decimal
     adjustments: Decimal
+    overtime: Decimal
     due: Decimal
     payments: Decimal
     advance_deductions: Decimal
@@ -163,6 +177,7 @@ class HouseholdMonthRow(BaseModel):
 class MonthTotals(BaseModel):
     agreed_salary: Decimal
     adjustments: Decimal
+    overtime: Decimal
     due: Decimal
     payments: Decimal
     advance_deductions: Decimal

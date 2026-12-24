@@ -1,8 +1,8 @@
 /** M4/M5 screens: connection requests, approval, salary records, earnings and documents. */
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RequestsPage } from '@/dashboards/employer/RequestsPage'
 import { EarningsPage } from '@/dashboards/worker/EarningsPage'
 import { WorkPage } from '@/dashboards/worker/WorkPage'
@@ -19,7 +19,7 @@ import {
   partyWorker,
   transaction,
 } from '@/test/fixtures'
-import { renderWithProviders, signedInAs } from '@/test/render'
+import { freezeToday, renderWithProviders, signedInAs } from '@/test/render'
 
 const api = vi.hoisted(() => ({
   workerEmployments: vi.fn(),
@@ -28,6 +28,11 @@ const api = vi.hoisted(() => ({
   sendConnectionRequest: vi.fn(),
   cancelRequest: vi.fn(),
   employerRequests: vi.fn(),
+  employerLeave: vi.fn(async () => []),
+  waitingAttendance: vi.fn(async () => []),
+  sharedMoneyHelp: vi.fn(async () => []),
+  mySociety: vi.fn(async () => ({ society: null, status: null, place: null, unit: null, workers: [] })),
+  setArrivalAlerts: vi.fn(),
   employerProfile: vi.fn(),
   approveRequest: vi.fn(),
   rejectRequest: vi.fn(),
@@ -35,6 +40,8 @@ const api = vi.hoisted(() => ({
   employmentSalary: vi.fn(),
   acknowledgeEmployment: vi.fn(),
   recordPayment: vi.fn(),
+  recordOvertime: vi.fn(),
+  setSchedule: vi.fn(),
   voidTransaction: vi.fn(),
   respondToRecord: vi.fn(),
   workerEarnings: vi.fn(),
@@ -54,6 +61,7 @@ const detail = (viewer: 'worker' | 'employer', overrides = {}) => ({
   created_at: '2026-11-01T09:00:00Z',
   salary_history: [{ id: 'sal-1', monthly_amount: '12000.00', effective_from: '2026-11-01', notes: null, created_at: '2026-11-01T09:00:00Z' }],
   letter_available: true,
+  arrival_alerts: viewer === 'employer' ? true : null,
   ...overrides,
 })
 
@@ -79,7 +87,11 @@ function renderDetail(role: 'worker' | 'employer') {
   )
 }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  freezeToday()
+})
+afterEach(() => vi.useRealTimers())
 
 describe('worker: connect with a household', () => {
   beforeEach(() => {
@@ -90,8 +102,8 @@ describe('worker: connect with a household', () => {
   it('checks the code format before calling the API', async () => {
     const user = userEvent.setup()
     renderWithProviders(<WorkPage />, { auth: signedInAs('worker') })
-    await user.type(await screen.findByLabelText('Household code'), 'ABC')
-    await user.click(screen.getByRole('button', { name: 'Check code' }))
+    await user.type(await screen.findByLabelText('Household Code'), 'ABC')
+    await user.click(screen.getByRole('button', { name: 'Check Household Code' }))
     expect(await screen.findByText(/8 letters and numbers/i)).toBeInTheDocument()
     expect(api.previewHousehold).not.toHaveBeenCalled()
   })
@@ -111,26 +123,26 @@ describe('worker: connect with a household', () => {
       employment_id: null,
     })
     renderWithProviders(<WorkPage />, { auth: signedInAs('worker') })
-    await user.type(await screen.findByLabelText('Household code'), 'abcd-2345')
-    await user.click(screen.getByRole('button', { name: 'Check code' }))
+    await user.type(await screen.findByLabelText('Household Code'), 'abcd-2345')
+    await user.click(screen.getByRole('button', { name: 'Check Household Code' }))
     expect(api.previewHousehold).toHaveBeenCalledWith('ABCD2345')
-    expect(await screen.findByText('Is this the right household?')).toBeInTheDocument()
+    expect(await screen.findByText('Is this the right home?')).toBeInTheDocument()
     expect(screen.getByText('Green Meadows, Hyderabad')).toBeInTheDocument()
 
-    await user.type(screen.getByLabelText(/message to the employer/i), 'Morning cooking')
-    await user.click(screen.getByRole('button', { name: 'Send request' }))
+    await user.type(screen.getByLabelText(/message to the family/i), 'Morning cooking')
+    await user.click(screen.getByRole('button', { name: 'Yes, send my request' }))
     expect(api.sendConnectionRequest).toHaveBeenCalledWith({ code: 'ABCD2345', message: 'Morning cooking' })
-    expect(await screen.findByText(/request sent/i)).toBeInTheDocument()
-    expect(screen.getByText('Waiting for reply')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Cancel request' })).toBeInTheDocument()
+    expect(await screen.findByText(/your request is sent/i)).toBeInTheDocument()
+    expect(screen.getByText('Your request is waiting for approval.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel my request' })).toBeInTheDocument()
   })
 
   it('shows the server message when the worker is already employed there', async () => {
     const user = userEvent.setup()
     api.previewHousehold.mockRejectedValue(new ApiError(409, 'already_employed', 'You already work for this household.'))
     renderWithProviders(<WorkPage />, { auth: signedInAs('worker') })
-    await user.type(await screen.findByLabelText('Household code'), 'ABCD2345')
-    await user.click(screen.getByRole('button', { name: 'Check code' }))
+    await user.type(await screen.findByLabelText('Household Code'), 'ABCD2345')
+    await user.click(screen.getByRole('button', { name: 'Check Household Code' }))
     expect(await screen.findByText('You already work for this household.')).toBeInTheDocument()
   })
 })
@@ -162,8 +174,8 @@ describe('employer: approve a request', () => {
 
     await user.click(screen.getByRole('button', { name: 'Approve' }))
     await user.type(screen.getByLabelText('Work'), 'Cooking')
-    await user.clear(screen.getByLabelText('Start date'))
-    await user.type(screen.getByLabelText('Start date'), '2026-12-01')
+    await user.clear(screen.getByLabelText('First day of work'))
+    await user.type(screen.getByLabelText('First day of work'), '2026-12-01')
     await user.type(screen.getByLabelText(/monthly salary/i), '12,000')
     await user.click(screen.getAllByRole('button', { name: 'Approve' })[0])
     expect(await screen.findByText(/tick the box/i)).toBeInTheDocument()
@@ -175,24 +187,44 @@ describe('employer: approve a request', () => {
       expect(api.approveRequest).toHaveBeenCalledWith('req-1', {
         work_description: 'Cooking',
         start_date: '2026-12-01',
-        work_schedule: null,
+        schedule: null,
         payment_day: null,
         monthly_salary: '12000',
         confirm_details: true,
       }),
     )
-    expect(await screen.findByText(/lakshmi devi is now connected/i)).toBeInTheDocument()
+    expect(await screen.findByText(/lakshmi devi has joined your household/i)).toBeInTheDocument()
+  })
+
+  it('sends the working days and times, and refuses half-filled ones', async () => {
+    const user = userEvent.setup()
+    api.approveRequest.mockResolvedValue(detail('employer'))
+    renderWithProviders(<RequestsPage />, { auth: signedInAs('employer') })
+    await user.click(await screen.findByRole('button', { name: 'Approve' }))
+    await user.type(screen.getByLabelText('Work'), 'Cooking')
+    await user.click(screen.getByRole('checkbox'))
+    // Monday to Saturday are already chosen.
+    await user.click(screen.getByRole('button', { name: 'Saturday' }))
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '08:00' } })
+    await user.click(screen.getAllByRole('button', { name: 'Approve' })[0])
+    expect(await screen.findByText('Choose the days and both times.')).toBeInTheDocument()
+    expect(api.approveRequest).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Until'), { target: { value: '10:30' } })
+    await user.click(screen.getAllByRole('button', { name: 'Approve' })[0])
+    await waitFor(() => expect(api.approveRequest).toHaveBeenCalledTimes(1))
+    expect(api.approveRequest.mock.calls[0][1].schedule).toEqual({ slots: [{ weekdays: [1, 2, 3, 4, 5], start_time: '08:00', end_time: '10:30' }] })
   })
 
   it('declines with an optional note', async () => {
     const user = userEvent.setup()
     api.rejectRequest.mockResolvedValue({ ...pending, status: 'rejected', response_note: 'Position filled' })
     renderWithProviders(<RequestsPage />, { auth: signedInAs('employer') })
-    await user.click(await screen.findByRole('button', { name: 'Decline' }))
+    await user.click(await screen.findByRole('button', { name: 'Do not approve' }))
     await user.type(screen.getByLabelText(/note for the worker/i), 'Position filled')
-    await user.click(screen.getAllByRole('button', { name: 'Decline' })[0])
+    await user.click(screen.getAllByRole('button', { name: 'Do not approve' })[0])
     expect(api.rejectRequest).toHaveBeenCalledWith('req-1', 'Position filled')
-    expect(await screen.findByText('Declined')).toBeInTheDocument()
+    expect(await screen.findByText('You did not approve this request.')).toBeInTheDocument()
   })
 })
 
@@ -207,25 +239,40 @@ describe('employment detail: employer', () => {
     api.recordPayment.mockResolvedValue(transaction)
     renderDetail('employer')
     expect(await screen.findByRole('heading', { name: 'Lakshmi Devi' })).toBeInTheDocument()
-    expect(screen.getByText('Waiting for the worker to confirm these details.')).toBeInTheDocument()
-    expect(screen.getAllByText('₹4,000').length).toBeGreaterThan(0)
-    expect(screen.getByText(/still due for december 2026/i)).toBeInTheDocument()
+    expect(screen.getByText('The worker has not checked the work details yet.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'You still need to pay ₹4,000 this month.' })).toBeInTheDocument()
+    expect(screen.getByText(/₹4,000 is still to be paid for december 2026/i)).toBeInTheDocument()
 
     await user.type(screen.getByLabelText('Amount (₹)'), '4000')
-    await user.click(screen.getByRole('button', { name: 'Save record' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(api.recordPayment).toHaveBeenCalledTimes(1))
     const [id, body] = api.recordPayment.mock.calls[0]
     expect(id).toBe('emp-1')
     expect(body).toMatchObject({ amount: '4000', period_month: '2026-12', payment_method: 'cash', notes: null })
     expect(body.client_reference).toMatch(UUID)
-    expect(await screen.findByText('Record saved.')).toBeInTheDocument()
+    expect(await screen.findByText('Saved. The worker will be asked to check it.')).toBeInTheDocument()
     // The page reloads its data after a successful record.
     await waitFor(() => expect(api.employment).toHaveBeenCalledTimes(2))
 
     await user.type(screen.getByLabelText('Amount (₹)'), '100')
-    await user.click(screen.getByRole('button', { name: 'Save record' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(api.recordPayment).toHaveBeenCalledTimes(2))
     expect(api.recordPayment.mock.calls[1][1].client_reference).not.toBe(body.client_reference)
+  })
+
+  it('still records the last salary after the work has ended, but agrees on nothing new', async () => {
+    const user = userEvent.setup()
+    const job = detail('employer')
+    api.employment.mockResolvedValue({ ...job, status: 'ended', end_date: '2026-12-10' })
+    api.recordPayment.mockResolvedValue(transaction)
+    renderDetail('employer')
+    const kinds = within(await screen.findByRole('group', { name: 'What do you want to record?' }))
+    expect(screen.getByText('The work has ended. You can still record what is left to pay.')).toBeInTheDocument()
+    expect(kinds.queryByRole('button', { name: 'Advance' })).not.toBeInTheDocument()
+    expect(kinds.queryByRole('button', { name: 'Monthly salary' })).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Amount (₹)'), '4000')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.recordPayment).toHaveBeenCalledWith('emp-1', expect.objectContaining({ amount: '4000' })))
   })
 
   it('keeps the same idempotency key when a payment fails, so a retry cannot record twice', async () => {
@@ -233,9 +280,9 @@ describe('employment detail: employer', () => {
     api.recordPayment.mockRejectedValueOnce(new ApiError(0, 'network_error', 'Could not reach the server.')).mockResolvedValueOnce(transaction)
     renderDetail('employer')
     await user.type(await screen.findByLabelText('Amount (₹)'), '4000')
-    await user.click(screen.getByRole('button', { name: 'Save record' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Could not reach the server.')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Save record' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(api.recordPayment).toHaveBeenCalledTimes(2))
     expect(api.recordPayment.mock.calls[1][1].client_reference).toBe(api.recordPayment.mock.calls[0][1].client_reference)
   })
@@ -244,8 +291,8 @@ describe('employment detail: employer', () => {
     const user = userEvent.setup()
     renderDetail('employer')
     await user.type(await screen.findByLabelText('Amount (₹)'), '0')
-    await user.click(screen.getByRole('button', { name: 'Save record' }))
-    expect(await screen.findByText('Enter an amount greater than 0.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Enter an amount above 0.')).toBeInTheDocument()
     expect(api.recordPayment).not.toHaveBeenCalled()
   })
 
@@ -253,14 +300,96 @@ describe('employment detail: employer', () => {
     const user = userEvent.setup()
     api.voidTransaction.mockResolvedValue({ ...transaction, voided_at: '2026-12-06T10:00:00Z', void_reason: 'Typed wrong amount' })
     renderDetail('employer')
-    const records = within((await screen.findByRole('heading', { name: 'Records' })).closest('section')!)
-    await user.click(records.getByRole('button', { name: 'Cancel record' }))
-    await user.click(records.getAllByRole('button', { name: 'Cancel record' })[0])
-    expect(await records.findByText(/enter a reason/i)).toBeInTheDocument()
+    const records = within((await screen.findByRole('heading', { name: 'Payments' })).closest('section')!)
+    await user.click(records.getByRole('button', { name: 'Cancel this record' }))
+    await user.click(records.getAllByRole('button', { name: 'Cancel this record' })[0])
+    expect(await records.findByText('Write a short reason.')).toBeInTheDocument()
     expect(api.voidTransaction).not.toHaveBeenCalled()
-    await user.type(records.getByLabelText(/why are you cancelling/i), 'Typed wrong amount')
-    await user.click(records.getAllByRole('button', { name: 'Cancel record' })[0])
+    await user.type(records.getByLabelText('Why do you want to cancel it?'), 'Typed wrong amount')
+    await user.click(records.getAllByRole('button', { name: 'Cancel this record' })[0])
     expect(api.voidTransaction).toHaveBeenCalledWith('emp-1', 'txn-1', 'Typed wrong amount')
+  })
+})
+
+describe('employer: extra hours and working times', () => {
+  beforeEach(() => {
+    api.employment.mockResolvedValue(detail('employer'))
+    api.employmentSalary.mockResolvedValue(overview('employer'))
+  })
+
+  it('shows the sum for extra hours before saving, and sends hours and rate', async () => {
+    const user = userEvent.setup()
+    api.recordOvertime.mockResolvedValue({ ...transaction, transaction_type: 'overtime' })
+    renderDetail('employer')
+    await user.click(await screen.findByRole('button', { name: 'Extra hours' }))
+    expect(screen.getByText('The normal pay is about ₹153.85 for one hour.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Enter the hours, for example 2 or 1.5.')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('How many extra hours?'), '1,5')
+    await user.type(screen.getByLabelText('Money for one hour (₹)'), '200')
+    expect(screen.getByText('1.5 hours × ₹200 = ₹300')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.recordOvertime).toHaveBeenCalledTimes(1))
+    expect(api.recordOvertime.mock.calls[0][1]).toMatchObject({ hours: '1.5', hourly_rate: '200', period_month: '2026-12', reason: null })
+  })
+
+  it('changes the working times from a chosen day', async () => {
+    const user = userEvent.setup()
+    api.setSchedule.mockResolvedValue(detail('employer'))
+    renderDetail('employer')
+    expect(await screen.findByText(/Mon – Sat, 8:00 am – 11:00 am/i)).toBeInTheDocument()
+    expect(screen.getByText('18 hours a week')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Change working days and times' }))
+    await user.click(screen.getByRole('button', { name: 'Add another time' }))
+    const [, secondFrom] = screen.getAllByLabelText('From')
+    const [, secondUntil] = screen.getAllByLabelText('Until')
+    fireEvent.change(secondFrom, { target: { value: '18:00' } })
+    fireEvent.change(secondUntil, { target: { value: '19:00' } })
+    const form = secondFrom.closest('form')!
+    await user.selectOptions(within(form).getByLabelText('When is it late?'), 'More than 30 minutes after the agreed time')
+    await user.click(within(form).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(api.setSchedule).toHaveBeenCalledWith('emp-1', {
+        effective_from: '2026-12-15',
+        slots: [
+          { weekdays: [1, 2, 3, 4, 5, 6], start_time: '08:00', end_time: '11:00' },
+          { weekdays: [1, 2, 3, 4, 5, 6], start_time: '18:00', end_time: '19:00' },
+        ],
+        grace_minutes: 30,
+      }),
+    )
+  })
+
+  it('switches messages about late arrivals off for one worker', async () => {
+    const user = userEvent.setup()
+    api.setArrivalAlerts.mockResolvedValue(detail('employer', { arrival_alerts: false }))
+    renderDetail('employer')
+    const choice = await screen.findByRole('checkbox', { name: /tell me when lakshmi is late/i })
+    expect(choice).toBeChecked()
+    api.employment.mockResolvedValue(detail('employer', { arrival_alerts: false }))
+    await user.click(choice)
+    expect(api.setArrivalAlerts).toHaveBeenCalledWith('emp-1', false)
+    await waitFor(() => expect(choice).not.toBeChecked())
+    expect(screen.getByRole('link', { name: /work days/i })).toHaveAttribute('href', '/employer/workers/emp-1/days')
+  })
+
+  it('cannot watch arrivals before working times are agreed', async () => {
+    api.employment.mockResolvedValue(detail('employer', { schedule: null }))
+    renderDetail('employer')
+    expect(await screen.findByRole('checkbox', { name: /tell me when lakshmi is late/i })).toBeDisabled()
+    expect(screen.getByText('First add the working days and times.')).toBeInTheDocument()
+  })
+
+  it('shows from which salaries an advance was taken back', async () => {
+    const deduction = { ...transaction, id: 'txn-2', transaction_type: 'advance_deduction', amount: '1000.00', payment_method: null, advance_id: 'adv-1' }
+    const cancelled = { ...deduction, id: 'txn-3', amount: '555.00', voided_at: '2026-12-06T10:00:00Z', void_reason: 'Wrong' }
+    api.employmentSalary.mockResolvedValue({ ...overview('employer'), transactions: [transaction, deduction, cancelled] })
+    renderDetail('employer')
+    const advances = within((await screen.findByRole('heading', { name: 'Advances' })).closest('section')!)
+    expect(advances.getByText('₹1,000 from the salary for December 2026')).toBeInTheDocument()
+    expect(advances.queryByText(/₹555/)).not.toBeInTheDocument()
+    expect(advances.getByText('₹2,000 left to pay back')).toBeInTheDocument()
   })
 })
 
@@ -275,10 +404,10 @@ describe('employment detail: worker', () => {
     api.acknowledgeEmployment.mockResolvedValue(detail('worker', { worker_acknowledged_at: '2026-12-02T10:00:00Z' }))
     renderDetail('worker')
     expect(await screen.findByRole('heading', { name: 'Kumar family' })).toBeInTheDocument()
-    expect(screen.queryByText('Add a record')).not.toBeInTheDocument()
+    expect(screen.queryByText('What do you want to record?')).not.toBeInTheDocument()
     expect(screen.queryByText('Change work details')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Cancel record' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'The details are correct' }))
+    expect(screen.queryByRole('button', { name: 'Cancel this record' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Yes, this is correct' }))
     expect(api.acknowledgeEmployment).toHaveBeenCalledWith('emp-1')
   })
 
@@ -286,21 +415,41 @@ describe('employment detail: worker', () => {
     const user = userEvent.setup()
     api.respondToRecord.mockResolvedValue({ id: 'txn-1', worker_status: 'disputed' })
     renderDetail('worker')
-    const records = within((await screen.findByRole('heading', { name: 'Records' })).closest('section')!)
-    await user.click(records.getByRole('button', { name: 'Not correct' }))
+    const records = within((await screen.findByRole('heading', { name: 'Payments' })).closest('section')!)
+    await user.click(records.getByRole('button', { name: 'No, not correct' }))
     await user.type(records.getByLabelText('What is wrong?'), 'I got 6000 only')
-    await user.click(records.getByRole('button', { name: 'Send to employer' }))
+    await user.click(records.getByRole('button', { name: 'Send' }))
     expect(api.respondToRecord).toHaveBeenCalledWith('transactions', 'txn-1', { response: 'disputed', note: 'I got 6000 only' })
   })
 })
 
 describe('worker earnings', () => {
+  beforeEach(() => api.workerEmployments.mockResolvedValue([employmentSummary]))
+
+  it('compares the pay for one hour, best first, and shows how it is counted', async () => {
+    api.workerEarnings.mockResolvedValue(consolidatedMonth)
+    const hours = (perWeek: string, perMonth: string) => ({ ...employmentSummary.schedule, hours_per_week: perWeek, hours_per_month: perMonth })
+    api.workerEmployments.mockResolvedValue([
+      { ...employmentSummary, id: 'b', employer: { ...employmentSummary.employer, household_name: 'House B' }, current_salary: '5000.00', hourly_pay: '38.46', schedule: hours('30.00', '130.00') },
+      { ...employmentSummary, id: 'a', employer: { ...employmentSummary.employer, household_name: 'House A' }, current_salary: '6000.00', hourly_pay: '76.92', schedule: hours('18.00', '78.00') },
+      { ...employmentSummary, id: 'c', employer: { ...employmentSummary.employer, household_name: 'House C' }, hourly_pay: null, schedule: null },
+    ])
+    renderWithProviders(<EarningsPage />, { auth: signedInAs('worker') })
+    const section = within((await screen.findByRole('heading', { name: 'Pay for one hour' })).closest('section')!)
+    expect(section.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      'House A₹76.92 for one hour₹6,000 a month ÷ 78 hours a month',
+      'House B₹38.46 for one hour₹5,000 a month ÷ 130 hours a month',
+      'House CYour working days and times are not added yet. Ask the family to add them.',
+    ])
+  })
+
   it('shows totals and a row per household, and reloads for another month', async () => {
     const user = userEvent.setup()
     api.workerEarnings.mockResolvedValue(consolidatedMonth)
     renderWithProviders(<EarningsPage />, { auth: signedInAs('worker') })
     expect(await screen.findByRole('link', { name: /kumar family/i })).toHaveAttribute('href', '/worker/work/emp-1')
-    expect(screen.getAllByText('₹12,000').length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: 'You will get ₹4,000 more this month.' })).toBeInTheDocument()
+    expect(screen.getByText('₹4,000 of ₹12,000 is still to come.')).toBeInTheDocument()
     const firstMonth = api.workerEarnings.mock.calls[0][0] as string
     expect(firstMonth).toMatch(/^\d{4}-\d{2}$/)
     const select = screen.getByRole('combobox', { name: 'Month' })
@@ -341,8 +490,8 @@ describe('salary statement document', () => {
     expect(await screen.findByText(/BS-SAL-ABCD1234-2026-12/)).toBeInTheDocument()
     expect(api.salaryStatement).toHaveBeenCalledWith('emp-1', '2026-12')
     expect(screen.getByRole('heading', { name: /salary statement · december 2026/i })).toBeInTheDocument()
-    expect(screen.getByRole('cell', { name: /salary payment/i })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Download CSV' }))
+    expect(screen.getByRole('cell', { name: 'Salary (Cash)' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Download as spreadsheet' }))
     expect(api.downloadStatementCsv).toHaveBeenCalledWith('emp-1', '2026-12')
   })
 })

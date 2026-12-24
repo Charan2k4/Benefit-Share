@@ -12,13 +12,13 @@ import { api } from '@/services/api'
 import { ApiError, setUnauthorizedHandler } from '@/services/apiClient'
 import * as authService from '@/services/authService'
 import { supabase } from '@/services/supabaseClient'
-import type { MeResponse, Profile, Role } from '@/types/api'
+import type { MeResponse, OrganisationApplication, Profile, RecoveryRequest, Role } from '@/types/api'
 
 export type AuthStatus =
   | 'loading' // checking the stored session
   | 'unconfigured' // Supabase environment variables missing
   | 'signed-out'
-  | 'needs-onboarding' // signed in and verified, but no profile yet
+  | 'needs-onboarding' // signed in, but no profile yet (or waiting for approval)
   | 'ready' // signed in with a profile
   | 'error' // could not load the profile (network, inactive account...)
 
@@ -29,6 +29,12 @@ export interface AuthContextValue {
   session: Session | null
   profile: Profile | null
   role: Role | null
+  /** The login's own email and mobile number, once confirmed (from the backend). */
+  confirmed: { email: string | null; phone: string | null }
+  /** A society or agency that asked to join and waits for approval. */
+  application: OrganisationApplication | null
+  /** A worker who asked for the account of an old number. */
+  recovery: RecoveryRequest | null
   /** Hints captured at sign-up, used ONLY to pre-fill the onboarding form. */
   signupHints: Record<string, unknown>
   error: ApiError | null
@@ -72,8 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const apiError = err instanceof ApiError ? err : new ApiError(0, 'unknown', 'Unexpected error')
       if (apiError.status === 401) {
         // Token rejected by the backend even after a refresh: start over.
-        await authService.signOut()
         setNotice('session_expired')
+        await authService.signOut()
         resetToSignedOut()
         return
       }
@@ -84,8 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(
     async (reason: AuthNotice = 'signed_out') => {
-      await authService.signOut()
+      // The notice comes first: Supabase reports SIGNED_OUT while signOut() is
+      // still running, and the login page opens at that moment.
       setNotice(reason)
+      await authService.signOut()
       resetToSignedOut()
     },
     [resetToSignedOut],
@@ -121,6 +129,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       profile: me?.profile ?? null,
       role: me?.profile?.role ?? null,
+      confirmed: { email: me?.email ?? null, phone: me?.phone ?? null },
+      application: me?.application ?? null,
+      recovery: me?.recovery ?? null,
       signupHints: (session?.user.user_metadata as Record<string, unknown>) ?? {},
       error,
       notice,

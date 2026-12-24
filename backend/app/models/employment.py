@@ -7,7 +7,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
-    JSON,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -19,12 +19,9 @@ from sqlalchemy import (
     Uuid,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, TimestampMixin, utcnow, uuid_pk
-
-JsonType = JSON().with_variant(JSONB(), "postgresql")
+from app.models.base import Base, JsonType, TimestampMixin, utcnow, uuid_pk
 
 
 class ConnectionRequest(TimestampMixin, Base):
@@ -63,6 +60,7 @@ class Employment(TimestampMixin, Base):
     __tablename__ = "employments"
     __table_args__ = (
         UniqueConstraint("connection_request_id", name="uq_employments_connection_request_id"),
+        UniqueConstraint("id", "employer_id", name="uq_employments_id_employer"),
         CheckConstraint("status IN ('active', 'ended')", name="status_valid"),
         CheckConstraint("end_date IS NULL OR end_date >= start_date", name="end_after_start"),
         CheckConstraint("(status = 'ended') = (end_date IS NOT NULL)", name="end_date_matches_status"),
@@ -107,6 +105,8 @@ class Employment(TimestampMixin, Base):
         comment="When the worker confirmed the details. Reset whenever the employer changes the terms.",
     )
     ended_reason: Mapped[str | None] = mapped_column(Text)
+    # Tell the household when the worker has not checked in on time.
+    arrival_alerts: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
 class Notification(Base):
@@ -114,6 +114,15 @@ class Notification(Base):
     __table_args__ = (
         CheckConstraint("code ~ '^[a-z_]{3,60}$'", name="code_format").ddl_if(dialect="postgresql"),
         Index("ix_notifications_user_created", "user_id", text("created_at DESC")),
+        # A reminder is created once, however often the job runs.
+        Index(
+            "uq_notifications_dedupe",
+            "user_id",
+            "dedupe_key",
+            unique=True,
+            postgresql_where=text("dedupe_key IS NOT NULL"),
+            sqlite_where=text("dedupe_key IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -121,5 +130,6 @@ class Notification(Base):
     code: Mapped[str] = mapped_column(Text, nullable=False)
     params: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
     link: Mapped[str | None] = mapped_column(Text)
+    dedupe_key: Mapped[str | None] = mapped_column(Text)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

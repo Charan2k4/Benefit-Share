@@ -3,7 +3,10 @@
 Run locally with:  uvicorn app.main:app --reload
 """
 
+import asyncio
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,8 +16,23 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.middleware.error_handlers import register_error_handlers
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.services import jobs
 
 API_PREFIX = "/api/v1"
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    if settings.whatsapp_mode == "live" and settings.whatsapp_missing:
+        logger.error("WHATSAPP_MODE is live, but these are missing: %s", ", ".join(settings.whatsapp_missing))
+    task = asyncio.create_task(jobs.loop()) if settings.background_jobs else None
+    yield
+    if task is not None:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 def create_app() -> FastAPI:
@@ -27,13 +45,14 @@ def create_app() -> FastAPI:
         docs_url=None if settings.is_production else "/docs",
         redoc_url=None,
         openapi_url=None if settings.is_production else "/openapi.json",
+        lifespan=lifespan,
     )
     app.add_middleware(SecurityHeadersMiddleware, hsts=settings.is_production)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_credentials=False,  # auth uses the Authorization header, not cookies
-        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
         max_age=600,
     )

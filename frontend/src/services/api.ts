@@ -1,6 +1,12 @@
 /** Typed functions for every backend endpoint the frontend uses. */
 import { apiDownload, apiRequest } from '@/services/apiClient'
+import { assistanceApi } from '@/services/assistanceApi'
+import { helpApi } from '@/services/helpApi'
+import { societyApi } from '@/services/societyApi'
+import { workdaysApi } from '@/services/workdaysApi'
 import type {
+  AgencyDashboardData,
+  AgencyDetails,
   ApprovalInput,
   ConnectionRequest,
   ConnectionStatus,
@@ -20,22 +26,68 @@ import type {
   EmployerDashboardData,
   EmployerDetails,
   HealthResponse,
+  HistoryEntry,
   InvitationCheck,
   MeResponse,
+  MessagePreferences,
+  MessageTopic,
+  OrganisationApplication,
+  OrganisationKind,
   PendingInvitation,
+  Placement,
   Profile,
   PublicRole,
+  RecoveryRequest,
+  ReplacementRequest,
+  RosterWorker,
   Society,
   SocietyDashboardData,
   SocietySummary,
   WorkerDashboardData,
   WorkerDetails,
+  WorkerOrganisation,
+  WorkSlot,
 } from '@/types/api'
 
 export interface AccountDetailsInput {
   full_name: string
   phone: string | null
   preferred_language: string
+}
+
+export interface OnboardingInput {
+  account_type: PublicRole
+  full_name: string
+  preferred_language: string
+  /** Employers only. A worker's number is the one confirmed with the SMS code. */
+  phone?: string | null
+  /** Workers only. */
+  general_location?: string | null
+  profile_information?: string | null
+}
+
+export interface ApplicationInput {
+  kind: OrganisationKind
+  applicant_name: string
+  contact_phone: string
+  preferred_language: string
+  organisation_name: string
+  address: string | null
+  city: string
+  state: string | null
+  service_areas: string[]
+  gst_number: string | null
+  message: string | null
+}
+
+export interface PlacementInput {
+  roster_id: string
+  household_code: string
+  work_description: string
+  work_schedule: string | null
+  start_date: string | null
+  message: string | null
+  replacement_request_id: string | null
 }
 
 export const api = {
@@ -45,8 +97,11 @@ export const api = {
   updateAccount: (body: Partial<AccountDetailsInput>) =>
     apiRequest<Profile>('/me/profile', { method: 'PATCH', body }),
 
-  onboard: (body: AccountDetailsInput & { account_type: PublicRole }) =>
-    apiRequest<Profile>('/onboarding', { method: 'POST', body }),
+  onboard: (body: OnboardingInput) => apiRequest<Profile>('/onboarding', { method: 'POST', body }),
+  applyToJoin: (body: ApplicationInput) => apiRequest<OrganisationApplication>('/onboarding/application', { method: 'POST', body }),
+  withdrawApplication: () => apiRequest<void>('/onboarding/application/withdraw', { method: 'POST' }),
+  askForOldAccount: (body: { full_name: string; old_phone: string; details: string | null }) =>
+    apiRequest<RecoveryRequest>('/onboarding/recovery', { method: 'POST', body }),
   onboardSocietyAdmin: (body: AccountDetailsInput & { invitation_token: string }) =>
     apiRequest<Profile>('/onboarding/society-admin', { method: 'POST', body }),
   checkInvitation: (token: string) =>
@@ -65,8 +120,11 @@ export const api = {
     household_address?: string | null
     additional_information?: string | null
     society_id?: string | null
+    /** Building and flat, for the society. */
+    society_unit?: string | null
   }) => apiRequest<EmployerDetails>('/employer/profile', { method: 'PATCH', body }),
-  regenerateConnectionCode: () => apiRequest<EmployerDetails>('/employer/profile/connection-code', { method: 'POST' }),
+  newHouseholdCode: () => apiRequest<EmployerDetails>('/employer/household-code', { method: 'POST' }),
+  stopHouseholdCode: () => apiRequest<EmployerDetails>('/employer/household-code/stop', { method: 'POST' }),
   societyDirectory: () => apiRequest<SocietySummary[]>('/employer/societies'),
 
   societyDashboard: () => apiRequest<SocietyDashboardData>('/society/dashboard'),
@@ -103,11 +161,12 @@ export const api = {
     body: {
       work_description?: string
       start_date?: string
-      work_schedule?: string | null
       payment_day?: number | null
       confirm_details: true
     },
   ) => apiRequest<EmploymentDetail>(`/employer/employments/${id}`, { method: 'PATCH', body }),
+  setSchedule: (id: string, body: { effective_from: string; slots: WorkSlot[]; grace_minutes: number }) =>
+    apiRequest<EmploymentDetail>(`/employer/employments/${id}/schedule`, { method: 'POST', body }),
   employerSalaryOverview: (month: string) => apiRequest<ConsolidatedMonth>(`/employer/salary-overview?month=${month}`),
 
   // ---------------------------------------------------------------- shared by both parties
@@ -144,11 +203,63 @@ export const api = {
   ) => apiRequest<SalaryTransaction>(`/employer/employments/${id}/bonuses`, { method: 'POST', body }),
   recordAdjustment: (id: string, body: { amount: string; period_month: string; reason: string; notes: string | null; client_reference: string }) =>
     apiRequest<SalaryTransaction>(`/employer/employments/${id}/adjustments`, { method: 'POST', body }),
+  recordOvertime: (
+    id: string,
+    body: { hours: string; hourly_rate: string; period_month: string; reason: string | null; notes: string | null; client_reference: string },
+  ) => apiRequest<SalaryTransaction>(`/employer/employments/${id}/overtime`, { method: 'POST', body }),
   voidTransaction: (id: string, transactionId: string, reason: string) =>
     apiRequest<SalaryTransaction>(`/employer/employments/${id}/transactions/${transactionId}/void`, { method: 'POST', body: { reason } }),
 
+  // ---------------------------------------------------------------- agencies and societies (worker, employer)
+  workerOrganisations: () => apiRequest<WorkerOrganisation[]>('/worker/organisations'),
+  answerOrganisation: (id: string, accept: boolean) =>
+    apiRequest<WorkerOrganisation>(`/worker/organisations/${id}/${accept ? 'accept' : 'decline'}`, { method: 'POST' }),
+  leaveOrganisation: (id: string, reason: string | null) =>
+    apiRequest<WorkerOrganisation>(`/worker/organisations/${id}/leave`, { method: 'POST', body: { reason } }),
+  workerPlacements: () => apiRequest<Placement[]>('/worker/placements'),
+  acceptPlacement: (id: string) => apiRequest<Placement>(`/worker/placements/${id}/accept`, { method: 'POST' }),
+  declinePlacement: (id: string, reason: string | null) =>
+    apiRequest<Placement>(`/worker/placements/${id}/decline`, { method: 'POST', body: { reason } }),
+  employerPlacements: () => apiRequest<Placement[]>('/employer/placements'),
+  askForReplacement: (id: string, body: { reason: string; needed_from: string | null }) =>
+    apiRequest<ReplacementRequest>(`/employer/placements/${id}/replacement`, { method: 'POST', body }),
+  cancelReplacement: (id: string) => apiRequest<void>(`/employer/placements/${id}/replacement/cancel`, { method: 'POST' }),
+
+  // ---------------------------------------------------------------- staffing agency
+  agencyDashboard: () => apiRequest<AgencyDashboardData>('/agency/dashboard'),
+  agencyProfile: () => apiRequest<AgencyDetails>('/agency/profile'),
+  updateAgencyProfile: (body: Partial<Omit<AgencyDetails, 'account_status' | 'updated_at'>>) =>
+    apiRequest<AgencyDetails>('/agency/profile', { method: 'PATCH', body }),
+  agencyWorkers: () => apiRequest<RosterWorker[]>('/agency/workers'),
+  inviteAgencyWorker: (body: { name: string; phone: string; note: string | null }) =>
+    apiRequest<RosterWorker>('/agency/workers', { method: 'POST', body }),
+  removeAgencyWorker: (id: string, reason: string | null) =>
+    apiRequest<RosterWorker>(`/agency/workers/${id}/end`, { method: 'POST', body: { reason } }),
+  agencyPreviewHousehold: (code: string) =>
+    apiRequest<HouseholdPreview>('/agency/households/preview', { method: 'POST', body: { code } }),
+  agencyPlacements: () => apiRequest<Placement[]>('/agency/placements'),
+  proposePlacement: (body: PlacementInput) => apiRequest<Placement>('/agency/placements', { method: 'POST', body }),
+  placementLeave: (id: string, body: { leave_from: string; leave_until: string | null }) =>
+    apiRequest<Placement>(`/agency/placements/${id}/leave`, { method: 'POST', body }),
+  placementBack: (id: string) => apiRequest<Placement>(`/agency/placements/${id}/back`, { method: 'POST' }),
+  endPlacement: (id: string, reason: string | null) =>
+    apiRequest<Placement>(`/agency/placements/${id}/end`, { method: 'POST', body: { reason } }),
+  agencyReplacements: () => apiRequest<ReplacementRequest[]>('/agency/replacement-requests'),
+  refuseReplacement: (id: string, reason: string | null) =>
+    apiRequest<ReplacementRequest>(`/agency/replacement-requests/${id}/refuse`, { method: 'POST', body: { reason } }),
+  agencyHistory: (offset = 0) => apiRequest<HistoryEntry[]>(`/agency/history?offset=${offset}`),
+
   // ---------------------------------------------------------------- notifications
-  notifications: () => apiRequest<NotificationList>('/notifications'),
+  notifications: (limit = 20, offset = 0) => apiRequest<NotificationList>(`/notifications?limit=${limit}&offset=${offset}`),
+  unreadCount: () => apiRequest<{ unread: number }>('/notifications/unread-count'),
   markNotificationRead: (id: string) => apiRequest<void>(`/notifications/${id}/read`, { method: 'POST' }),
   markAllNotificationsRead: () => apiRequest<void>('/notifications/read-all', { method: 'POST' }),
+  messagePreferences: () => apiRequest<MessagePreferences>('/notifications/preferences'),
+  updateMessagePreferences: (body: { whatsapp_on: boolean } & Record<MessageTopic, boolean>) =>
+    apiRequest<MessagePreferences>('/notifications/preferences', { method: 'PUT', body }),
+
+  ...workdaysApi,
+  ...helpApi,
+  ...assistanceApi,
+  ...societyApi,
 }

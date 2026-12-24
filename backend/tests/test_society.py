@@ -1,35 +1,23 @@
 """M3 - society admin dashboard: correct scope and restricted visibility."""
 
-from app.models import Society, SocietyMember
+from app.models import Society
 
 
 def test_dashboard_counts_only_own_society(client, db, society, society_admin, onboard):
+    """The figures of M9 are tested in test_society_management.py."""
     other = Society(society_name="Blue Ridge", address="Hitech City", city="Hyderabad", state="Telangana")
     db.add(other)
     db.commit()
-
-    mine = onboard("employer", full_name="Asha Rao", email="asha@example.com")
-    theirs = onboard("employer", full_name="Other Society Resident")
-    client.patch("/api/v1/employer/profile", json={"society_id": str(society.id)}, headers=mine.headers)
-    client.patch("/api/v1/employer/profile", json={"society_id": str(other.id)}, headers=theirs.headers)
-
-    worker = onboard("worker")
-    db.add(SocietyMember(society_id=society.id, user_id=worker.id, membership_role="worker", status="pending"))
-    db.commit()
+    for household, chosen in [("Rao family", society), ("Shah family", other)]:
+        home = onboard("employer")
+        body = {"household_name": household, "society_id": str(chosen.id)}
+        client.patch("/api/v1/employer/profile", json=body, headers=home.headers)
 
     body = client.get("/api/v1/society/dashboard", headers=society_admin.headers).json()
     assert body["society"]["id"] == str(society.id)
-    assert body["stats"] == {
-        "registered_workers": 1,
-        "active_workers": 0,
-        "pending_workers": 1,
-        "housekeeping_staff": 0,
-        "affiliated_households": 1,
-        "administrators": 1,
-        "workers_in_households": 0,
-        "active_employments": 0,
-    }
-    assert [h["full_name"] for h in body["affiliated_households"]] == ["Asha Rao"]
+    waiting = next(a for a in body["alerts"] if a["code"] == "society_homes_waiting")
+    assert waiting["params"] == {"count": 1}
+    assert "Shah family" not in str(body)
 
 
 def test_dashboard_never_exposes_private_contact_data(client, society, society_admin, onboard):

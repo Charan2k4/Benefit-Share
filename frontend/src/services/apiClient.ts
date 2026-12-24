@@ -1,3 +1,4 @@
+import { saveFile } from '@/phone/phoneApp'
 import { supabase } from '@/services/supabaseClient'
 import { env } from '@/utils/env'
 
@@ -41,7 +42,7 @@ async function getAccessToken(forceRefresh = false): Promise<string | null> {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
   /** Send the user's access token (default true). */
   auth?: boolean
@@ -94,7 +95,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   return (await response.json()) as T
 }
 
-/** Download a file from an authenticated endpoint and save it in the browser. */
+/** Download a file from an authenticated endpoint and save it on the phone or computer. */
 export async function apiDownload(path: string, fallbackName: string): Promise<void> {
   let response = await send(path, {}, await getAccessToken())
   if (response.status === 401) {
@@ -105,12 +106,5 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
   if (!response.ok) throw await toApiError(response)
   const blob = await response.blob()
   const match = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = match?.[1] ?? fallbackName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  await saveFile(blob, match?.[1] ?? fallbackName)
 }

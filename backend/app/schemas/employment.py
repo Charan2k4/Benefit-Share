@@ -1,7 +1,7 @@
 """Employment management (M4) request/response schemas.
 
 Response models list their fields explicitly. What each side sees:
-* Before approval, a worker previewing a household code sees only the
+* Before approval, a worker previewing a Household Code sees only the
   employer's name, the household name and the society/city. No address or phone.
 * After approval, both sides see each other's name and phone, and the worker
   sees the household address (needed to get to work).
@@ -17,18 +17,19 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.constants import MAX_AMOUNT
 from app.schemas.common import StrictModel, optional_text
+from app.schemas.schedule import ScheduleOut, ScheduleTimes
 
-ConnectionCode = Annotated[str, Field(min_length=6, max_length=20)]
+HouseholdCode = Annotated[str, Field(min_length=6, max_length=20)]
 PositiveAmount = Annotated[Decimal, Field(gt=0, le=MAX_AMOUNT, max_digits=12, decimal_places=2)]
 
 
 # --------------------------------------------------------------------------- requests
 class HouseholdLookupRequest(StrictModel):
-    code: ConnectionCode
+    code: HouseholdCode
 
 
 class ConnectionRequestCreate(StrictModel):
-    code: ConnectionCode
+    code: HouseholdCode
     message: optional_text(500) = None
 
 
@@ -38,6 +39,8 @@ class ConnectionApproval(StrictModel):
     work_description: Annotated[str, Field(min_length=2, max_length=300)]
     start_date: date
     work_schedule: optional_text(300) = None
+    # Optional: working days and times, from the first day of work.
+    schedule: ScheduleTimes | None = None
     payment_day: Annotated[int | None, Field(default=None, ge=1, le=31)] = None
     # Optional: set the first agreed monthly salary in the same step.
     monthly_salary: PositiveAmount | None = None
@@ -64,7 +67,7 @@ class EmploymentEnd(StrictModel):
 
 # --------------------------------------------------------------------------- responses
 class HouseholdPreview(BaseModel):
-    """What a worker sees after entering a household code (before any approval)."""
+    """What a worker sees after entering a Household Code (before any approval)."""
 
     employer_name: str
     household_name: str | None
@@ -90,6 +93,15 @@ class PartyEmployer(BaseModel):
     city: str | None
 
 
+class SuggestedTerms(BaseModel):
+    """What the agency and the worker already agreed; the employer can change it."""
+
+    agency_name: str
+    work_description: str
+    work_schedule: str | None
+    start_date: date | None
+
+
 class ConnectionRequestOut(BaseModel):
     id: uuid.UUID
     status: str
@@ -100,6 +112,8 @@ class ConnectionRequestOut(BaseModel):
     worker: PartyWorker | None = None  # filled for the employer
     household: HouseholdPreview | None = None  # filled for the worker
     employment_id: uuid.UUID | None = None
+    # Filled when the worker comes through a staffing agency.
+    suggested: SuggestedTerms | None = None
 
 
 class SalaryArrangementOut(BaseModel):
@@ -121,8 +135,12 @@ class EmploymentSummary(BaseModel):
     start_date: date
     end_date: date | None
     work_schedule: str | None
+    # Agreed days and times. `work_schedule` is a free text from before these existed.
+    schedule: ScheduleOut | None
     payment_day: int | None
     current_salary: Decimal | None
+    # Monthly salary / (hours per week x 52 / 12). Only for comparing households.
+    hourly_pay: Decimal | None
     worker: PartyWorker | None = None  # filled for the employer
     employer: PartyEmployer | None = None  # filled for the worker
 
@@ -135,6 +153,8 @@ class EmploymentDetail(EmploymentSummary):
     created_at: datetime
     salary_history: list[SalaryArrangementOut]
     letter_available: bool
+    # Only for the household: messages when this worker has not checked in on time. Null for the worker.
+    arrival_alerts: bool | None
 
 
 class EmploymentLetter(BaseModel):
@@ -151,6 +171,7 @@ class EmploymentLetter(BaseModel):
     city: str | None
     work_description: str
     work_schedule: str | None
+    schedule: ScheduleOut | None
     payment_day: int | None
     start_date: date
     end_date: date | None
@@ -158,19 +179,3 @@ class EmploymentLetter(BaseModel):
     salary_effective_from: date | None
     employer_confirmed_at: datetime
     worker_acknowledged_at: datetime | None
-
-
-class NotificationOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    code: str
-    params: dict
-    link: str | None
-    read_at: datetime | None
-    created_at: datetime
-
-
-class NotificationList(BaseModel):
-    unread: int
-    items: list[NotificationOut]

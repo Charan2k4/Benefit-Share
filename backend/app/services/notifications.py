@@ -13,25 +13,51 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.models import Notification
+from app.schemas.notification import NotificationList, NotificationOut
+from app.services import messaging
 
 
-def notify(db: Session, user_id: uuid.UUID, code: str, params: dict | None = None, link: str | None = None) -> None:
-    db.add(Notification(user_id=user_id, code=code, params=params or {}, link=link))
+def notify(
+    db: Session,
+    user_id: uuid.UUID,
+    code: str,
+    params: dict | None = None,
+    link: str | None = None,
+    *,
+    dedupe_key: str | None = None,
+) -> None:
+    """Add a message for the user (and queue it for WhatsApp if they asked for that).
+
+    `dedupe_key` is for reminders: the database accepts each key once per user.
+    """
+    notification = Notification(
+        id=uuid.uuid4(), user_id=user_id, code=code, params=params or {}, link=link, dedupe_key=dedupe_key
+    )
+    db.add(notification)
+    messaging.queue(db, notification)
 
 
-def list_for(db: Session, user_id: uuid.UUID, limit: int = 30) -> tuple[int, list[Notification]]:
-    unread = db.scalar(
+def unread_count(db: Session, user_id: uuid.UUID) -> int:
+    count = db.scalar(
         select(func.count())
         .select_from(Notification)
         .where(Notification.user_id == user_id, Notification.read_at.is_(None))
     )
+    return int(count or 0)
+
+
+def list_for(db: Session, user_id: uuid.UUID, limit: int = 20, offset: int = 0) -> NotificationList:
+    """The user's messages, newest first, plus how many are unread."""
     items = db.scalars(
         select(Notification)
         .where(Notification.user_id == user_id)
-        .order_by(Notification.created_at.desc())
+        .order_by(Notification.created_at.desc(), Notification.id)
         .limit(limit)
+        .offset(offset)
     )
-    return int(unread or 0), list(items)
+    return NotificationList(
+        unread=unread_count(db, user_id), items=[NotificationOut.model_validate(item) for item in items]
+    )
 
 
 def mark_read(db: Session, user_id: uuid.UUID, notification_id: uuid.UUID | None = None) -> None:

@@ -1,0 +1,37 @@
+# The backend on Render (https://render.com): New > Blueprint > this repository.
+# Render asks for every value marked "sync: false". Nothing secret belongs in this file.
+# See docs/deployment.md.
+services:
+  - type: web
+    name: benefitshare-api
+    runtime: python
+    region: singapore
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: ENVIRONMENT
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      # Only for projects that still use the legacy JWT secret; otherwise leave it empty.
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      # The website, and the two fixed addresses of the Android and iOS app, for example:
+      # https://app.example.com,https://localhost,capacitor://localhost
+      - key: CORS_ORIGINS
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      # Reminders every minute, as long as the server is awake. The free plan sleeps
+      # without visitors; docs/deployment.md explains the alternative.
+      - key: BACKGROUND_JOBS
+        value: "true"
+      - key: WHATSAPP_MODE
+        value: "off"

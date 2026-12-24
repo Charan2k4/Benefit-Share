@@ -1,6 +1,8 @@
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
+    agency,
+    assistance,
     employer,
     employments,
     health,
@@ -8,7 +10,13 @@ from app.api.v1.endpoints import (
     me,
     notifications,
     onboarding,
+    passport,
+    planning,
+    schemes,
     society,
+    volunteers,
+    webhooks,
+    workdays,
     worker,
 )
 
@@ -20,5 +28,19 @@ api_router.include_router(invitations.router)
 api_router.include_router(worker.router)
 api_router.include_router(employer.router)
 api_router.include_router(society.router)
+api_router.include_router(agency.router)
 api_router.include_router(employments.router)
+api_router.include_router(workdays.worker_router)
+api_router.include_router(workdays.employer_router)
+api_router.include_router(workdays.shared_router)
+api_router.include_router(schemes.router)
+api_router.include_router(schemes.worker_router)
+api_router.include_router(planning.router)
+api_router.include_router(passport.worker_router)
+api_router.include_router(passport.public_router)
+api_router.include_router(assistance.worker_router)
+api_router.include_router(assistance.employer_router)
+api_router.include_router(volunteers.worker_router)
+api_router.include_router(volunteers.router)
 api_router.include_router(notifications.router)
+api_router.include_router(webhooks.router)

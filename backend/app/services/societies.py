@@ -1,18 +1,22 @@
 """Society administrator features.
 
 A society admin can only reach data through their own active admin membership.
-They receive aggregate counts and display names, never other users' emails,
-phone numbers, addresses, salary, welfare or financial data.
+They receive names and counts, never a household's address or phone number, and
+nothing about salaries, payments, help, welfare or papers.
 """
+
+from collections import Counter
 
 from sqlalchemy.orm import Session
 
-from app.core.constants import MembershipRole, MembershipStatus
+from app.core.constants import CheckKind, RosterStatus, SocietyHomeStatus
+from app.core.dates import business_today
 from app.core.errors import PermissionDeniedError
 from app.models import Profile, Society
 from app.repositories.societies import SocietyRepository
-from app.schemas.dashboard import AffiliatedHousehold, DashboardAlert, SocietyStats
+from app.schemas.dashboard import DashboardAlert, SocietyStats
 from app.schemas.society import SocietyUpdate
+from app.services import audit, society_homes, society_links, society_reports, society_workers
 
 
 def get_admin_society(db: Session, profile: Profile) -> Society:
@@ -24,43 +28,49 @@ def get_admin_society(db: Session, profile: Profile) -> Society:
     return society
 
 
-def update_society(db: Session, society: Society, update: SocietyUpdate) -> Society:
+def update_society(db: Session, admin: Profile, society: Society, update: SocietyUpdate) -> Society:
     for field, value in update.model_dump(exclude_unset=True).items():
         if value is not None:
             setattr(society, field, value)
+    if db.is_modified(society):
+        audit.record(db, admin, "society_changed", "society", society.id, organisation_id=society.id)
     db.commit()
     db.refresh(society)
     return society
 
 
-def society_overview(
-    db: Session, society: Society
-) -> tuple[SocietyStats, list[AffiliatedHousehold], list[DashboardAlert]]:
+def society_overview(db: Session, society: Society) -> tuple[SocietyStats, list[DashboardAlert]]:
     repo = SocietyRepository(db)
-    counts = repo.member_counts(society.id)
-
-    def count(role: MembershipRole, status: MembershipStatus | None = None) -> int:
-        return sum(n for (r, s), n in counts.items() if r == role.value and (status is None or s == status.value))
-
-    households_total, households = repo.affiliated_households(society.id)
-    workers_in_households, active_employments = repo.employment_counts(society.id)
+    homes = Counter(home.status for home in society_homes.homes(db, society))
+    people = society_workers.workers(db, society)
+    active = [person for person in people if person.status == RosterStatus.ACTIVE.value]
+    staff = sum(person.relationship == society_workers.STAFF for person in active)
     stats = SocietyStats(
-        registered_workers=count(MembershipRole.WORKER),
-        active_workers=count(MembershipRole.WORKER, MembershipStatus.ACTIVE),
-        pending_workers=count(MembershipRole.WORKER, MembershipStatus.PENDING),
-        housekeeping_staff=count(MembershipRole.HOUSEKEEPING_STAFF, MembershipStatus.ACTIVE),
-        affiliated_households=households_total,
-        administrators=count(MembershipRole.ADMIN, MembershipStatus.ACTIVE),
-        workers_in_households=workers_in_households,
-        active_employments=active_employments,
+        homes=homes[SocietyHomeStatus.CONFIRMED.value],
+        workers=len(active) - staff,
+        staff=staff,
+        waiting_for_worker=sum(person.status == RosterStatus.INVITED.value for person in people),
+        workers_in_homes=repo.count_workers_in_homes(society.id),
+        administrators=repo.count_administrators(society.id),
     )
-    alerts: list[DashboardAlert] = []
-    if stats.pending_workers:
-        alerts.append(DashboardAlert(code="society_pending_workers", level="warning"))
-    if households_total == 0:
-        alerts.append(DashboardAlert(code="society_no_households", level="info"))
-    return (
-        stats,
-        [AffiliatedHousehold(full_name=n, affiliated_since=d, active_workers=c) for n, d, c in households],
-        alerts,
-    )
+    today = business_today()
+    unchecked = sum(society_reports.standing(person, CheckKind.IDENTITY) is None for person in active)
+    ending = sum(society_reports.police_state(person, today) in ("ends_soon", "expired") for person in active)
+    waiting = [
+        (
+            "society_homes_waiting",
+            "warning",
+            homes[SocietyHomeStatus.WAITING_SOCIETY.value],
+            society_homes.SOCIETY_PAGE,
+        ),
+        ("society_checks_ending", "warning", ending, society_links.SOCIETY_PAGE),
+        ("society_identity_missing", "info", unchecked, society_links.SOCIETY_PAGE),
+    ]
+    alerts = [
+        DashboardAlert(code=code, level=level, params={"count": count}, link=link)
+        for code, level, count, link in waiting
+        if count
+    ]
+    if not homes[SocietyHomeStatus.CONFIRMED.value]:
+        alerts.append(DashboardAlert(code="society_no_households", level="info", link=society_homes.SOCIETY_PAGE))
+    return stats, alerts

@@ -1,12 +1,13 @@
 import { useCallback, useState } from 'react'
-import { ApiError } from '@/services/apiClient'
+import { useI18n } from '@/contexts/I18nContext'
 
 /**
- * Tracks one form action: busy state and the server's error message. `run`
+ * Tracks one form action: busy state and the translated error message. `run`
  * resolves to the result, or undefined when the call failed (the error is
  * then in `error`), so callers never need their own try/catch.
  */
-export function useSubmit(fallbackMessage: string) {
+export function useSubmit() {
+  const { tError } = useI18n()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -17,13 +18,13 @@ export function useSubmit(fallbackMessage: string) {
       try {
         return await action()
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : fallbackMessage)
+        setError(tError(err))
         return undefined
       } finally {
         setBusy(false)
       }
     },
-    [fallbackMessage],
+    [tError],
   )
 
   return { busy, error, setError, run }

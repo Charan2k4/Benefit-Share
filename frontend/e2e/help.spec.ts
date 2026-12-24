@@ -1,0 +1,111 @@
+/** Schemes, papers, the money plan, savings and the Employment Passport of a working worker. */
+import { checkPage, checkPages } from './pages'
+import { agreeOnWork, expect, joinAsWorker, openHousehold, test } from './support'
+
+const HELP = ['', '/schemes', '/questions', '/papers', '/money', '/savings', '/passport', '/money-help', '/paper-help'].map((path) => `/worker/help${path}`)
+
+test('help pages before anything is filled in', async ({ device }) => {
+  const page = await device()
+  await joinAsWorker(page)
+  await page.getByRole('navigation', { name: 'Main menu' }).last().getByRole('link', { name: 'Help' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Help' })).toBeVisible()
+  await checkPages(page, 'help', HELP)
+})
+
+test('a worker finds schemes, plans money and shows the passport', async ({ device }) => {
+  const home = await device()
+  const phone = await device()
+
+  await test.step('there is confirmed work and a payment', async () => {
+    const code = await openHousehold(home)
+    await joinAsWorker(phone)
+    const job = await agreeOnWork(home, phone, code)
+    await home.goto(`/employer/workers/${job}`)
+    await home.getByRole('button', { name: 'Salary paid' }).click()
+    await home.getByLabel('Amount (₹)').fill('7000')
+    await home.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(home.getByText('Saved. The worker will be asked to check it.')).toBeVisible()
+  })
+
+  await test.step('a few answers are enough to see which schemes may suit', async () => {
+    await phone.goto('/worker/help/schemes')
+    await phone.getByRole('link', { name: 'Start the questions' }).click()
+    await phone.getByLabel('In years').fill('34')
+    await phone.getByRole('button', { name: 'Next' }).click()
+    await phone.getByRole('button', { name: 'Woman' }).click()
+    // The agreed salary is already filled in.
+    await expect(phone.getByLabel(/All homes together/)).toHaveValue('12000')
+    await phone.getByRole('button', { name: 'Next' }).click()
+    await phone.getByRole('button', { name: 'Yes' }).click() // bank account
+    await phone.getByRole('button', { name: 'No', exact: true }).click() // income tax
+    await phone.getByRole('button', { name: 'No', exact: true }).click() // PF or ESI
+    await phone.getByRole('button', { name: 'Yes' }).click() // e-Shram
+    await phone.getByRole('button', { name: 'Save and see the schemes' }).click()
+    await expect(phone.getByRole('heading', { name: 'May suit you' })).toBeVisible()
+    await expect(phone.getByText('You already have (2)')).toBeVisible()
+  })
+
+  const scheme = await test.step('the worker opens one, ticks a paper and writes down the application', async () => {
+    const section = phone.locator('section').filter({ has: phone.getByRole('heading', { name: 'May suit you' }) })
+    await section.getByRole('link').first().click()
+    await expect(phone.getByRole('heading', { name: 'What you get' })).toBeVisible()
+    await phone.getByRole('checkbox').first().click()
+    await expect(phone.getByRole('checkbox').first()).toBeChecked()
+    await phone.getByText('I have applied', { exact: true }).click()
+    await phone.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(phone.getByText('Saved.')).toBeVisible()
+    const path = new URL(phone.url()).pathname
+    await phone.goto('/worker/help/papers')
+    await expect(phone.getByRole('checkbox', { checked: true })).toHaveCount(1)
+    await phone.goto('/worker/help/schemes')
+    await expect(phone.getByText('You have applied.')).toBeVisible()
+    return path
+  })
+
+  await test.step('the money plan counts the payment and what the worker writes down', async () => {
+    await phone.goto('/worker/help/money')
+    await expect(phone.getByText('You have ₹7,000 left this month.')).toBeVisible()
+    await phone.getByRole('button', { name: 'I spent money' }).click()
+    await phone.getByText('Food', { exact: true }).click()
+    await phone.getByLabel('How much? (₹)').fill('2500')
+    await phone.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(phone.getByText('You have ₹4,500 left this month.')).toBeVisible()
+  })
+
+  await test.step('the worker saves for a goal', async () => {
+    await phone.goto('/worker/help/savings')
+    await phone.getByText('Add a goal').click()
+    await phone.getByLabel('What do you save for?').fill('School fees')
+    await phone.getByLabel('How much do you need? (₹)').fill('6000')
+    await phone.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(phone.getByText('₹0 of ₹6,000')).toBeVisible()
+    await phone.getByRole('button', { name: 'Put money aside' }).click()
+    await phone.getByLabel('How much? (₹)').fill('1500')
+    await phone.getByLabel('For what?').selectOption('School fees')
+    await phone.getByRole('button', { name: 'Save', exact: true }).first().click()
+    await expect(phone.getByText('You have put aside ₹1,500.')).toBeVisible()
+    await expect(phone.getByText('₹1,500 of ₹6,000')).toBeVisible()
+  })
+
+  await test.step('a new household opens the passport without an account, until the link is stopped', async () => {
+    await phone.goto('/worker/help/passport')
+    await phone.getByLabel(/Who is it for/).fill('Mrs. Rao')
+    await phone.getByRole('button', { name: 'Make a link' }).click()
+    const link = await phone.getByText(/^http.*\/passport\//).innerText()
+    const stranger = await device()
+    const path = new URL(link).pathname
+    await checkPage(stranger, path, 'passport-public-en')
+    await expect(stranger.getByText('Kumar family')).toBeVisible()
+    await expect(stranger.getByText(/12,000|7,000/)).toHaveCount(0)
+    const inHindi = await device('hi')
+    await checkPage(inHindi, path, 'passport-public-hi')
+
+    await phone.getByRole('button', { name: 'Stop this link' }).click()
+    await phone.getByRole('group', { name: 'Stop this link' }).getByRole('button', { name: 'Stop this link' }).click()
+    await expect(phone.getByText('Does not work any more.')).toBeVisible()
+    await stranger.reload()
+    await expect(stranger.getByText('Ask the worker for a new link.')).toBeVisible()
+  })
+
+  await test.step('every page with data fits on a narrow phone', () => checkPages(phone, 'help-busy', [...HELP, scheme]))
+})

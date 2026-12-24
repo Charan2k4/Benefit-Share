@@ -1,225 +1,171 @@
-# BenefitShare: Distributed HR & Portable Employment Benefits
+# BenefitShare
 
-A web application for part-time domestic workers who work across several
-households, the employers (households) they work for, and residential society
-administrators.
+Work and salary records for domestic workers and the homes they work in.
 
-**Implemented: M1 Project setup · M2 Authentication · M3 Profiles & dashboards ·
-M4 Employment management · M5 Salary management.** Attendance and leave (M6),
-welfare (M7) and later milestones are not built yet; the dashboards mark their
-places as "Coming soon".
+Workers join with their mobile number, connect with several households, and see their pay, working days, leave,
+savings and government schemes in one place, in English or Hindi. Households, housing societies and staffing
+agencies each get only what they need to see.
 
 | Part | Technology |
 |---|---|
-| Frontend | React 19, Vite 6, TypeScript, Tailwind CSS 4, React Router 7, React Hook Form, Zod, Lucide |
-| Backend | Python 3.11+, FastAPI, Pydantic 2, SQLAlchemy 2.0, Alembic, psycopg 3 |
-| Data & auth | Supabase PostgreSQL 17, Supabase Auth (email + password, email confirmation) |
-| Tests | Pytest (SQLite and PostgreSQL), Vitest, React Testing Library |
+| App | React 19, Vite 6, TypeScript, Tailwind CSS 4. Runs in the browser, installs on a phone, and is packaged for Android and iOS with Capacitor 8 |
+| Backend | Python 3.11+, FastAPI, SQLAlchemy 2, Alembic |
+| Data and login | Supabase: PostgreSQL 17 and Supabase Auth (SMS code for workers, email for everybody else) |
 
 ```
-Benefit Share Project/
-├── frontend/          React app (talks only to Supabase Auth and our API)
-├── backend/           FastAPI: token verification, roles, all business rules
-│   ├── app/           api/ core/ models/ schemas/ services/ repositories/ middleware/
-│   ├── migrations/    Alembic revisions (they run the SQL files in database/)
-│   └── tests/         Pytest suite
-├── database/
-│   ├── migrations/    0001_initial_schema.sql, 0003_employment.sql, 0004_salary.sql
-│   ├── policies/      0002_row_level_security.sql, 0005_employment_salary_rls.sql
-│   └── README.md      How to apply and verify the SQL
-└── docs/              architecture, security, milestone report
+frontend/   the app (src/), the Android and iOS projects (android/, ios/), browser tests (e2e/)
+backend/    the API (app/), migrations, tests, the operator's command line (app/cli.py)
+database/   the SQL files that make up the database
+docs/       guides and reports
 ```
 
-## What each role can do
+## Guides
 
-| Worker | Employer (household) | Society administrator |
-|---|---|---|
-| Register, verify email, profile, Hindi/English | Register, verify email, household details (name, size, address, society) | Invitation-only registration |
-| Send a connection request using the household's 8-character code | Share the household code, approve (confirming work terms) or decline requests | Society profile, invite co-administrators |
-| See every household they work for; confirm work details | Manage several workers; edit terms; end employment | Counts only: registered workers, workers in member households, active work arrangements |
-| Earnings for any month, across all households | Set salary (with history), record payments, advances, deductions, bonuses, adjustments; cancel (void) wrong records | **Never** sees salaries, payments, advances or private worker documents |
-| Confirm or question each salary record | See questioned records, consolidated monthly salary | |
-| Employment letter and monthly salary statement (print / save as PDF, CSV) | Same documents | |
+| I want to … | Read |
+|---|---|
+| run the project on a MacBook | this page |
+| understand logins, SMS codes and roles | [docs/authentication.md](docs/authentication.md) |
+| update or check the database | [database/README.md](database/README.md) |
+| test it, by hand or automatically | [docs/testing-guide.md](docs/testing-guide.md) |
+| put it online | [docs/deployment.md](docs/deployment.md) |
+| build the Android or iOS app | [docs/mobile-app.md](docs/mobile-app.md) |
+| send WhatsApp messages | [docs/whatsapp-setup.md](docs/whatsapp-setup.md) |
+| know what is still missing | [docs/remaining-setup.md](docs/remaining-setup.md) |
+| see what was built and tested (M1 to M10) | [docs/implementation-report.md](docs/implementation-report.md), [docs/bug-fix-report.md](docs/bug-fix-report.md) |
+| understand the code and its security | [docs/architecture.md](docs/architecture.md), [docs/security.md](docs/security.md) |
 
-Salary formulas (also shown in the app):
+# Set up on a MacBook
 
-* **Salary due** = agreed monthly salary + adjustments
-* **Outstanding** = salary due − payments − advance deductions (never below zero)
-* Bonuses and advances given are shown separately and never reduce what is due.
-* A payment can never exceed what is still due for that month (extra money is a bonus).
-* Records are never edited or deleted: a wrong record is *cancelled* with a reason and stays visible.
+Open the **Terminal** app. Every block below can be copied as it is.
 
-## 1. Prerequisites (macOS)
+## 1. Install the tools (once)
 
-| Tool | Version | Install / check |
-|---|---|---|
-| Homebrew | any | <https://brew.sh> |
-| Node.js | 20.19+ or 22.x | `brew install node@22` · `node -v` |
-| Python | 3.11+ | `brew install python@3.12` · `python3 --version` |
-| Git | any | `git --version` (installs the Xcode command line tools if missing) |
-| Supabase project | free tier is fine | <https://supabase.com> |
+```bash
+# Homebrew, if "brew" is not found: see https://brew.sh
+brew install git node@22 python@3.12
+echo 'export PATH="$(brew --prefix node@22)/bin:$PATH"' >> ~/.zprofile && source ~/.zprofile
+node -v              # v22.13 or newer
+python3.12 --version # Python 3.12.x
+```
 
-## 2. Configure Supabase (one time)
+Do not use the Mac's own `python3`. It is version 3.9, and the backend stops with
+`ImportError: cannot import name 'UTC' from 'datetime'`.
 
-1. **Create a project** at supabase.com. Save the database password somewhere safe.
-2. **Authentication settings** (*Authentication* section of the dashboard):
-   * *Sign In / Providers → Email*: provider **enabled**, **Confirm email ON**, minimum password length **8**.
-   * *URL Configuration*: **Site URL** `http://localhost:5173`; add
-     `http://localhost:5173/verify-email` to **Redirect URLs**.
-   * *Emails / SMTP*: Supabase's built-in email service only delivers to
-     addresses of your project's team members and is rate limited. To register
-     other people, set up **custom SMTP** (e.g. Resend, Brevo, SendGrid). For a
-     quick test, invite your test email addresses to the Supabase organisation.
-3. **Collect the values** for the `.env` files:
-   * *Project Settings → API*: **Project URL** and the **publishable** (or legacy anon) key.
-   * *Connect* button (top bar) → **Session pooler** connection string.
-   * *Project Settings → JWT Keys*: only projects still on the **legacy JWT
-     secret** (HS256) need to copy it. Projects on the newer asymmetric signing keys leave it empty.
+## 2. Get the project
 
-> The `service_role` / secret key is **not needed** and must never be placed in
-> any frontend file. The frontend refuses to start with one.
+```bash
+git clone https://github.com/Charan2k4/Benefit-Share.git
+cd Benefit-Share
+```
+
+If you cloned it before, run `git pull` instead and then repeat steps 3 and 4: both parts need new packages.
 
 ## 3. Backend
 
 ```bash
 cd backend
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp .env.example .env
+cp -n .env.example .env
+open -e .env
 ```
 
-Edit `backend/.env` (see the comments in `.env.example`):
+Fill in `.env` (each line has a comment that says where to find the value) and save it:
 
-```ini
-SUPABASE_URL=https://<your-ref>.supabase.co
-SUPABASE_JWT_SECRET=                       # only for legacy HS256 projects
-DATABASE_URL=postgresql+psycopg://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
-```
+* `SUPABASE_URL`: Supabase dashboard > Project Settings > API
+* `DATABASE_URL`: the **Connect** button at the top > Session pooler. Write special characters of the password
+  URL-encoded: `@` becomes `%40`, `#` becomes `%23`.
+* `SUPABASE_JWT_SECRET`: only if the project still uses the legacy JWT secret. Otherwise leave it empty.
 
-URL-encode special characters in the password (`@` → `%40`, `#` → `%23`). A
-plain `postgresql://` prefix also works: it is switched to the psycopg 3 driver automatically.
-
-**Create the database schema** (tables, constraints, triggers, Row Level Security):
+Create or update the database. This only adds what is missing and never deletes records. If the project already
+contains real data, first make a backup as described in [database/README.md](database/README.md).
 
 ```bash
-alembic upgrade head        # safe to run again: it only applies what is missing
+alembic upgrade head
+alembic current                     # 0010_society_management (head)
+python -m app.cli load-schemes      # "12 schemes are in the app now."
 ```
 
-> Already ran the SQL files by hand in the Supabase SQL editor? Then record that
-> instead of re-running them: `alembic stamp head`. See [database/README.md](database/README.md).
-
-Start the API:
+Start the backend and leave this window open:
 
 ```bash
-uvicorn app.main:app --reload          # http://127.0.0.1:8000
+uvicorn app.main:app --reload
 ```
 
-Check it: <http://127.0.0.1:8000/api/v1/health> → `{"status":"ok",...}` and
-<http://127.0.0.1:8000/api/v1/health/ready> → `"database":"ok","auth":"configured"`.
-Interactive API docs (development only): <http://127.0.0.1:8000/docs>.
+<http://127.0.0.1:8000/api/v1/health/ready> must show `"database":"ok"` and `"auth":"configured"`.
 
-## 4. Frontend
+## 4. App
 
-In a second terminal:
+In a **second** Terminal window (Command + N):
 
 ```bash
-cd frontend
+cd Benefit-Share/frontend
 npm install
-cp .env.example .env.local
+cp -n .env.example .env.local
+open -e .env.local
 ```
 
-Edit `frontend/.env.local`:
-
-```ini
-VITE_SUPABASE_URL=https://<your-ref>.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=<publishable key>   # VITE_SUPABASE_ANON_KEY also works
-VITE_API_BASE_URL=/api/v1                         # recommended: uses the dev proxy
-```
+Fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Supabase dashboard > Project Settings > API Keys >
+Publishable key). Leave the rest as it is. Then:
 
 ```bash
-npm run dev                    # http://localhost:5173 (proxies /api to the backend)
+npm run dev
 ```
 
-The login page footer shows **"Service online"** when the frontend can reach the backend.
+Open <http://localhost:5173>. Use `localhost`, not `127.0.0.1`: login emails lead back to `localhost`.
 
-## 5. Create the first society administrator
+## 5. Settings in the Supabase dashboard (once)
 
-Society admins cannot sign up publicly. A platform operator (anyone holding the
-backend's `DATABASE_URL`) creates the society and a single-use invitation:
+1. **Authentication > URL Configuration.** Site URL `http://localhost:5173`. Redirect URLs:
+   `http://localhost:5173/verify-email` and `http://localhost:5173/reset-password`.
+2. **Authentication > Sign In / Providers > Email.** Enabled, *Confirm email* on, minimum password length 8.
+3. **Authentication > Sign In / Providers > Phone.** Needed for workers. How to enable it with free test numbers is in
+   [docs/authentication.md](docs/authentication.md#test-numbers-for-development).
+
+Supabase's own email service is only for trying things out: it sends to members of your Supabase organisation and only
+a few emails per hour. For everybody else, set up your own SMTP server under *Authentication > Emails*.
+
+## 6. Log in for the first time
+
+| Role | How |
+|---|---|
+| Worker | *I work in homes* > mobile number > SMS code (a test number during development) |
+| Household | *Someone works in my home* > *Create an account* > open the link in the email |
+| Staffing agency | *I manage a society or a staffing agency* > *Create an account* > fill in the form. The operator approves it. |
+| Society administrator | The same way, or by opening an invitation link |
+
+"The operator" is whoever runs the backend. In `backend/`, with the virtual environment active:
 
 ```bash
-cd backend && source .venv/bin/activate
-python -m app.cli create-society --name "Green Meadows" --address "Plot 12, MG Road" --city Hyderabad --state Telangana
-python -m app.cli invite-admin --society-id <id printed above> --email admin@example.com
+python -m app.cli list-applications
+python -m app.cli approve-application --id <id from the list>
 ```
 
-The command prints a link like `http://localhost:5173/register/society?token=…`
-**once**. Send it privately. It expires after 72 hours (`INVITATION_TTL_HOURS`),
-works once, and only for that email. A signed-in society admin can invite
-co-admins for their own society from *Society → Invite a co-administrator*.
+The person presses *Check again* in the app and can start. `python -m app.cli --help` lists every command.
 
-## 6. Quality checks
+Sample accounts with work, salaries and leave can be added to a **development** project with
+`python -m app.cli seed-demo --confirm` (needs `SUPABASE_SECRET_KEY` in `backend/.env`).
+
+## 7. Every day
 
 ```bash
-# Backend (from backend/, virtualenv active)
-ruff check .
-pytest                          # SQLite: 155 pass, 38 PostgreSQL-only tests skipped
-# Full suite against a disposable LOCAL Postgres (never against Supabase):
-#   brew install postgresql@16 && brew services start postgresql@16
-#   createdb dhr_test
-#   TEST_DATABASE_URL=postgresql+psycopg://$(whoami)@localhost:5432/dhr_test pytest   → 193 pass
-alembic check                   # models and migrations agree
-
-# Frontend (from frontend/)
-npm run lint
-npm run typecheck
-npm test                        # 80 tests
-npm run build
+# window 1
+cd Benefit-Share/backend && source .venv/bin/activate && uvicorn app.main:app --reload
+# window 2
+cd Benefit-Share/frontend && npm run dev
 ```
 
-## 7. Manual end-to-end check
+After a `git pull`: `pip install -r requirements-dev.txt && alembic upgrade head && python -m app.cli load-schemes` in
+`backend/`, and `npm install` in `frontend/`.
 
-Use three browser profiles (or one normal and two private windows), one per role.
+## If something does not work
 
-**M2–M3: accounts and dashboards**
-
-1. **Worker:** */register → I am a worker →* fill in → open the email link →
-   *Finish setting up → Continue* → `/worker/dashboard`.
-2. Edit the profile, switch to हिन्दी, refresh: still logged in, changes kept, UI in Hindi.
-3. As the worker, type `/employer/dashboard` in the address bar → *"This page is not for your account"*.
-4. **Employer:** register → *Household* page → add household name and size, pick the society → save. Note the **household code** shown at the top.
-5. **Society admin:** open the invitation link from section 5 → register with the invited email → `/society/dashboard` shows the household.
-
-**M4: employment**
-
-6. Worker → *Work* → type the household code → *Check code* → the household's name appears → *Send request*.
-7. Employer → *Requests* → *Approve* → fill in the work, start date (e.g. the 1st of last month), salary 12000 → tick the confirmation → *Approve*.
-8. Worker → *Work* → open the household → *The details are correct*. Employer's worker page now says the worker confirmed.
-9. Open *Employment letter* → *Print or save as PDF*.
-10. Repeat 6–8 with a second employer account: the worker now sees two households.
-
-**M5: salary**
-
-11. Employer → *Workers* → the worker → *Add a record*:
-    * *Payment* 7000 for last month (cash) → saved; *Outstanding* for that month shows ₹5,000.
-    * Try a payment of 6000 for the same month → refused ("more than the salary still due").
-    * *Advance* 3000 (dated today) → in *Advances*, *Deduct from salary* 1000 for **this** month
-      (an advance can only be deducted from the month it was given or later) → this month's
-      outstanding becomes ₹11,000 and the advance shows ₹2,000 left to recover.
-    * *Bonus* 500 (Diwali) → shown separately; outstanding unchanged.
-    * *Adjustment* −400 (unpaid leave) for last month → last month's salary due becomes ₹11,600 and outstanding ₹4,600.
-    * *Cancel record* on the bonus with a reason → it stays listed, crossed out.
-12. Worker → household page → each record has *Correct* / *Not correct*. Mark one *Not correct* with a note → the employer dashboard shows the questioned record.
-13. Worker → *Earnings* → choose last month: totals across both households and one row each.
-14. Either party → household page → *Salary statement* → pick last month → *Open statement* → *Download CSV* and *Print or save as PDF*.
-15. Society admin dashboard → counts only, no amounts anywhere.
-16. Employer → *End this work* → the worker sees it as ended; no new records can be added; history remains.
-17. Resize to phone width: the sidebar becomes a bottom navigation bar.
-
-## More documentation
-
-* [docs/architecture.md](docs/architecture.md): how the pieces fit, request flow, M4/M5 design
-* [docs/security.md](docs/security.md): registration, roles, authorization, RLS, known limits
-* [docs/milestone-report.md](docs/milestone-report.md): checkpoint-by-checkpoint report with test evidence
-* [database/README.md](database/README.md): applying and verifying the SQL
+| You see | Do this |
+|---|---|
+| `cannot import name 'UTC' from 'datetime'` | Delete `backend/.venv` and repeat step 3 with `python3.12` |
+| `Unable to create process` or `bad interpreter` | A virtual environment cannot be moved or copied. Delete `backend/.venv` and repeat step 3 |
+| *Login by SMS is not switched on yet* | The Phone provider is off, see step 5 |
+| The email link opens a page that says *log in* | It was opened in a different browser. The email is confirmed, so just log in |
+| *BenefitShare cannot be reached right now* | The backend is not running, or `VITE_API_BASE_URL` is wrong |
+| `Can't locate revision` | The code is older than the database: `git pull` |

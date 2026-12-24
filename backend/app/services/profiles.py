@@ -3,11 +3,13 @@ because every function receives the caller's own Profile from the auth layer."""
 
 from sqlalchemy.orm import Session
 
+from app.core.constants import Role
 from app.core.errors import NotFoundError, ValidationFailedError
 from app.models import EmployerProfile, Profile, WorkerProfile
 from app.repositories.profiles import ProfileRepository
 from app.repositories.societies import SocietyRepository
 from app.schemas.profile import EmployerProfileUpdate, ProfileUpdate, WorkerProfileUpdate
+from app.services import society_homes
 
 # Columns that must never be set to NULL even if the client sends null.
 _REQUIRED = {"full_name", "preferred_language"}
@@ -21,7 +23,14 @@ def _apply(target: object, changes: dict) -> None:
 
 
 def update_account(db: Session, profile: Profile, update: ProfileUpdate) -> Profile:
-    _apply(profile, update.model_dump(exclude_unset=True))
+    changes = update.model_dump(exclude_unset=True)
+    phone_is_login = profile.role == Role.WORKER.value or profile.phone_verified
+    if "phone" in changes and changes["phone"] != profile.phone and phone_is_login:
+        raise ValidationFailedError(
+            "Your mobile number changes only after you enter the code we send to the new number.",
+            code="phone_needs_code",
+        )
+    _apply(profile, changes)
     db.commit()
     db.refresh(profile)
     return profile
@@ -52,9 +61,13 @@ def get_employer_details(db: Session, profile: Profile) -> EmployerProfile:
 def update_employer(db: Session, profile: Profile, update: EmployerProfileUpdate) -> EmployerProfile:
     employer = get_employer_details(db, profile)
     changes = update.model_dump(exclude_unset=True)
-    society_id = changes.get("society_id")
-    if society_id is not None and SocietyRepository(db).get(society_id) is None:
-        raise ValidationFailedError("Choose a society from the list.")
+    place = {"unit": changes.pop("society_unit")} if "society_unit" in changes else {}
+    if "society_id" in changes or place:
+        society_id = changes.pop("society_id", employer.society_id)
+        society = SocietyRepository(db).get(society_id) if society_id else None
+        if society_id is not None and society is None:
+            raise ValidationFailedError("Choose a society from the list.")
+        society_homes.choose_society(db, profile, employer, society, place)
     _apply(employer, changes)
     db.commit()
     db.refresh(employer)

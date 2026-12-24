@@ -6,7 +6,7 @@ so a missing credential fails loudly instead of silently using a fake one.
 
 from functools import lru_cache
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "BenefitShare API"
-    app_version: str = "0.2.0"
+    app_version: str = "1.0.0"
     # ENVIRONMENT (APP_ENV is accepted as an alias).
     environment: str = Field(
         default="development",
@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     # Only for projects still on the legacy shared HS256 JWT secret. Leave empty for
     # projects using asymmetric JWT signing keys (verified via the public JWKS).
     supabase_jwt_secret: str = ""
+    # OPTIONAL and backend only: lets the operator move an account to a new phone
+    # number (python -m app.cli approve-recovery). Nothing else uses it.
+    supabase_secret_key: SecretStr = SecretStr("")
 
     # --- Database -----------------------------------------------------------------
     # SQLAlchemy URL for the Supabase Postgres database, for example:
@@ -49,6 +52,27 @@ class Settings(BaseSettings):
 
     # --- Invitations ----------------------------------------------------------------
     invitation_ttl_hours: int = Field(default=72, ge=1, le=24 * 14)
+    # A new Household Code (also inside the QR code and WhatsApp link) works this
+    # many days. 0: it works until the household makes a new one.
+    household_code_days: int = Field(default=30, ge=0, le=365)
+
+    # --- WhatsApp (Meta WhatsApp Business Platform, Cloud API) ------------------------
+    # off:     no WhatsApp messages, the option is hidden in the app.
+    # dry-run: for development. Messages are prepared and marked "simulated"; nothing is sent.
+    # live:    really sends. Needs the values below and approved message templates.
+    whatsapp_mode: str = Field(default="off", pattern="^(off|dry-run|live)$")
+    whatsapp_phone_number_id: str = ""
+    whatsapp_access_token: SecretStr = SecretStr("")
+    # Checks that delivery reports really come from Meta (App Dashboard > App secret).
+    whatsapp_app_secret: SecretStr = SecretStr("")
+    # A text you choose yourself and also enter in the App Dashboard for the webhook.
+    whatsapp_verify_token: SecretStr = SecretStr("")
+    whatsapp_api_version: str = Field(default="v27.0", pattern=r"^v\d+\.\d+$")
+
+    # --- Reminders ------------------------------------------------------------------
+    # true: this process also creates reminders and sends queued messages every minute.
+    # false: run `python -m app.cli run-jobs` from a scheduler instead.
+    background_jobs: bool = False
 
     @field_validator("supabase_url", "frontend_url")
     @classmethod
@@ -81,6 +105,17 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def whatsapp_missing(self) -> list[str]:
+        """Names of the settings that live WhatsApp sending still needs."""
+        required = {
+            "WHATSAPP_PHONE_NUMBER_ID": self.whatsapp_phone_number_id,
+            "WHATSAPP_ACCESS_TOKEN": self.whatsapp_access_token.get_secret_value(),
+            "WHATSAPP_APP_SECRET": self.whatsapp_app_secret.get_secret_value(),
+            "WHATSAPP_VERIFY_TOKEN": self.whatsapp_verify_token.get_secret_value(),
+        }
+        return [name for name, value in required.items() if not value]
 
 
 @lru_cache

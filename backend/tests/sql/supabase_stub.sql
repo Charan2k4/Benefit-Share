@@ -20,8 +20,10 @@ create schema if not exists auth;
 
 create table if not exists auth.users (
   id                 uuid primary key,
-  email              text,
-  email_confirmed_at timestamptz
+  email              text unique,
+  email_confirmed_at timestamptz,
+  phone              text unique,
+  phone_confirmed_at timestamptz
 );
 
 -- Supabase's auth.uid(): the "sub" claim of the request's JWT.

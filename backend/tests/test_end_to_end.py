@@ -16,8 +16,8 @@ MONTH = month_param(this_month())
 
 
 def test_m1_to_m5_end_to_end(client, make_user, db, society):
-    # 1. Worker registers (verified email) and logs in -> onboarding as worker.
-    worker = make_user("lakshmi@example.com")
+    # 1. Worker signs in with an SMS code (no email needed) -> onboarding as worker.
+    worker = make_user(phone="+919812345678")
     r = client.post(
         f"{API}/onboarding",
         json={**PROFILE_DEFAULTS, "account_type": "worker", "full_name": "Lakshmi Devi"},
@@ -67,7 +67,7 @@ def test_m1_to_m5_end_to_end(client, make_user, db, society):
         json={"household_name": "Kumar residence", "society_id": str(society.id)},
         headers=employer.headers,
     )
-    code = client.get(f"{API}/employer/profile", headers=employer.headers).json()["employer"]["connection_code"]
+    code = client.get(f"{API}/employer/profile", headers=employer.headers).json()["employer"]["household_code"]
     request = client.post(f"{API}/worker/connection-requests", json={"code": code}, headers=worker.headers).json()
     assert request["status"] == "pending"
 
@@ -91,7 +91,7 @@ def test_m1_to_m5_end_to_end(client, make_user, db, society):
     assert client.get(f"{API}/employments/{job1}/letter", headers=worker.headers).status_code == 200
 
     # 8. The worker connects with a second household.
-    code2 = client.get(f"{API}/employer/profile", headers=employer2.headers).json()["employer"]["connection_code"]
+    code2 = client.get(f"{API}/employer/profile", headers=employer2.headers).json()["employer"]["household_code"]
     request2 = client.post(f"{API}/worker/connection-requests", json={"code": code2}, headers=worker.headers).json()
     job2 = client.post(
         f"{API}/employer/connection-requests/{request2['id']}/approve",
@@ -160,8 +160,10 @@ def test_m1_to_m5_end_to_end(client, make_user, db, society):
     # 16. The society admin cannot access private salary information.
     for path in [f"/employments/{job1}/salary", f"/employments/{job1}/statement", "/worker/earnings"]:
         assert client.get(f"{API}{path}", headers=admin.headers).status_code == 403
+    home = client.get(f"{API}/society/households", headers=admin.headers).json()[0]
+    client.post(f"{API}/society/households/{home['id']}/answer", json={"accept": True}, headers=admin.headers)
     society_view = client.get(f"{API}/society/dashboard", headers=admin.headers).json()
-    assert society_view["stats"]["active_employments"] == 1  # a count, nothing more
+    assert society_view["stats"]["workers_in_homes"] == 1  # a count, nothing more
     assert "amount" not in str(society_view) and "Lakshmi" not in str(society_view)
 
     # 17. Unauthenticated users cannot access protected APIs.

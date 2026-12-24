@@ -1,10 +1,11 @@
-"""Salary management (M5). Mirrors database/migrations/0004_salary.sql.
+"""Salary management (M5) and working times.
+Mirrors database/migrations/0004_salary.sql and 0007_household_links_schedules_messages.sql.
 
 Amounts are Numeric(12, 2) and handled as Decimal in Python, never float.
 """
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -15,12 +16,14 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Numeric,
+    SmallInteger,
     Text,
+    Time,
     UniqueConstraint,
     Uuid,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, utcnow, uuid_pk
 
@@ -62,6 +65,50 @@ class SalaryArrangement(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class WorkSchedule(Base):
+    """Agreed working days and times from `effective_from`. Append-only history."""
+
+    __tablename__ = "work_schedules"
+    __table_args__ = (
+        CheckConstraint("grace_minutes BETWEEN 0 AND 120", name="grace_range"),
+        Index("ix_work_schedules_employment", "employment_id", text("effective_from DESC"), text("created_at DESC")),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    employment_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("employments.id", ondelete="CASCADE"), nullable=False
+    )
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    grace_minutes: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=15)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("profiles.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    slots: Mapped[list["WorkScheduleSlot"]] = relationship(
+        order_by="WorkScheduleSlot.start_time", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class WorkScheduleSlot(Base):
+    """One visit: for example every Monday to Saturday from 8:00 to 11:00."""
+
+    __tablename__ = "work_schedule_slots"
+    __table_args__ = (
+        UniqueConstraint("schedule_id", "weekdays", "start_time", name="uq_work_schedule_slots_start"),
+        CheckConstraint("weekdays BETWEEN 1 AND 127", name="weekdays_range"),
+        CheckConstraint("start_time <> end_time", name="times_differ"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    schedule_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("work_schedules.id", ondelete="CASCADE"), nullable=False
+    )
+    # Bit mask: Monday 1, Tuesday 2, Wednesday 4, Thursday 8, Friday 16, Saturday 32, Sunday 64.
+    weekdays: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    start_time: Mapped[time] = mapped_column(Time, nullable=False)
+    # Earlier than start_time: the visit ends on the next day.
+    end_time: Mapped[time] = mapped_column(Time, nullable=False)
+
+
 class SalaryAdvance(WorkerResponseMixin, TimestampMixin, Base):
     __tablename__ = "salary_advances"
     __table_args__ = (
@@ -97,7 +144,8 @@ class SalaryTransaction(WorkerResponseMixin, TimestampMixin, Base):
             name="fk_salary_transactions_advance",
         ),
         CheckConstraint(
-            "transaction_type IN ('salary_payment', 'advance_deduction', 'bonus', 'adjustment')", name="type_valid"
+            "transaction_type IN ('salary_payment', 'advance_deduction', 'bonus', 'adjustment', 'overtime')",
+            name="type_valid",
         ),
         CheckConstraint(
             "(transaction_type = 'salary_payment' AND amount > 0 AND payment_method IS NOT NULL"
@@ -106,9 +154,20 @@ class SalaryTransaction(WorkerResponseMixin, TimestampMixin, Base):
             " AND advance_id IS NOT NULL)"
             " OR (transaction_type = 'bonus' AND amount > 0 AND advance_id IS NULL AND reason IS NOT NULL)"
             " OR (transaction_type = 'adjustment' AND amount <> 0 AND payment_method IS NULL"
-            " AND advance_id IS NULL AND reason IS NOT NULL)",
+            " AND advance_id IS NULL AND reason IS NOT NULL)"
+            " OR (transaction_type = 'overtime' AND amount > 0 AND payment_method IS NULL AND advance_id IS NULL)",
             name="type_rules",
         ),
+        CheckConstraint(
+            "(transaction_type = 'overtime') = (hours IS NOT NULL AND hourly_rate IS NOT NULL)"
+            " AND (hours IS NULL) = (hourly_rate IS NULL)",
+            name="overtime_fields",
+        ),
+        CheckConstraint(
+            "hours IS NULL OR (hours > 0 AND hours <= 300 AND hourly_rate > 0"
+            " AND amount = round(hours * hourly_rate, 2))",
+            name="overtime_amount",
+        ).ddl_if(dialect="postgresql"),
         CheckConstraint("(voided_at IS NULL) = (void_reason IS NULL)", name="void_consistency"),
         # An advance can be deducted at most once per salary month.
         Index(
@@ -133,6 +192,9 @@ class SalaryTransaction(WorkerResponseMixin, TimestampMixin, Base):
     transaction_date: Mapped[date] = mapped_column(Date, nullable=False)
     payment_method: Mapped[str | None] = mapped_column(Text)
     advance_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # Overtime only: amount = hours x hourly_rate.
+    hours: Mapped[Decimal | None] = mapped_column(Numeric(5, 2, asdecimal=True))
+    hourly_rate: Mapped[Decimal | None] = mapped_column(Money)
     reason: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
     client_reference: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)

@@ -1,23 +1,102 @@
 """Import every model so Base.metadata knows about all tables (used by Alembic)."""
 
+from app.models.attendance import AttendanceChange, AttendanceRecord, HouseholdHoliday, LeaveRequest
 from app.models.base import Base
 from app.models.employment import ConnectionRequest, Employment, Notification
+from app.models.help import (
+    AssistanceContribution,
+    AssistancePledge,
+    AssistanceRecipient,
+    AssistanceRequest,
+    PaperHelpRequest,
+    VolunteerArea,
+    VolunteerMatch,
+    VolunteerProfile,
+    VolunteerSkill,
+)
+from app.models.organisation import (
+    AgencyProfile,
+    AgencyServiceArea,
+    OrganisationApplication,
+    OrganisationWorker,
+    Placement,
+    ReplacementRequest,
+)
+from app.models.platform import AccountRecoveryRequest, AuditLog, MessageDelivery, NotificationPreference, RateLimit
 from app.models.profile import EmployerProfile, Profile, WorkerProfile
-from app.models.salary import SalaryAdvance, SalaryArrangement, SalaryTransaction
-from app.models.society import Society, SocietyInvitation, SocietyMember
+from app.models.salary import SalaryAdvance, SalaryArrangement, SalaryTransaction, WorkSchedule, WorkScheduleSlot
+from app.models.society import (
+    Society,
+    SocietyBuilding,
+    SocietyHomeWorker,
+    SocietyHousehold,
+    SocietyInvitation,
+    SocietyMember,
+    WorkerCheck,
+)
+from app.models.welfare import (
+    EligibilityAnswers,
+    MoneyEntry,
+    PassportShare,
+    SavingsEntry,
+    SavingsGoal,
+    WelfareApplication,
+    WelfareScheme,
+    WelfareSchemeText,
+    WorkerDocument,
+)
 
 __all__ = [
+    "AccountRecoveryRequest",
+    "AgencyProfile",
+    "AgencyServiceArea",
+    "AssistanceContribution",
+    "AssistancePledge",
+    "AssistanceRecipient",
+    "AssistanceRequest",
+    "AttendanceChange",
+    "AttendanceRecord",
+    "AuditLog",
     "Base",
     "ConnectionRequest",
+    "EligibilityAnswers",
     "EmployerProfile",
     "Employment",
+    "HouseholdHoliday",
+    "LeaveRequest",
+    "MessageDelivery",
+    "MoneyEntry",
     "Notification",
+    "NotificationPreference",
+    "OrganisationApplication",
+    "OrganisationWorker",
+    "PaperHelpRequest",
+    "PassportShare",
+    "Placement",
     "Profile",
+    "RateLimit",
+    "ReplacementRequest",
     "SalaryAdvance",
     "SalaryArrangement",
     "SalaryTransaction",
+    "SavingsEntry",
+    "SavingsGoal",
     "Society",
+    "SocietyBuilding",
+    "SocietyHomeWorker",
+    "SocietyHousehold",
     "SocietyInvitation",
     "SocietyMember",
+    "VolunteerArea",
+    "VolunteerMatch",
+    "VolunteerProfile",
+    "VolunteerSkill",
+    "WelfareApplication",
+    "WelfareScheme",
+    "WelfareSchemeText",
+    "WorkSchedule",
+    "WorkScheduleSlot",
+    "WorkerCheck",
+    "WorkerDocument",
     "WorkerProfile",
 ]

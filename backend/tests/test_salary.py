@@ -393,8 +393,10 @@ def test_worker_dashboard_shows_real_earnings(client, job):
     assert dashboard["this_month"]["totals"]["payments"] == "2000.00"
     assert dashboard["this_month"]["totals"]["outstanding"] == "3000.00"
     assert dashboard["households"][0]["employer"]["full_name"] == "Ravi Kumar"
-    assert dashboard["recent_records"][0]["transaction"]["amount"] == "2000.00"
     assert dashboard["pending_acknowledgements"] == 1
+    to_check = next(a for a in dashboard["alerts"] if a["code"] == "worker_records_to_check")
+    assert to_check["params"] == {"count": 1}
+    assert to_check["link"] == f"/worker/work/{employment_id}"
 
 
 # --------------------------------------------------------------------------- M5.7 statement
@@ -417,6 +419,20 @@ def test_monthly_statement_json_and_csv(client, job):
     assert "attachment" in csv_response.headers["content-disposition"]
     text = csv_response.text
     assert "Outstanding salary,2000.00" in text and "Lakshmi Devi" in text
+
+
+def test_the_last_salary_can_be_paid_after_the_work_has_ended(client, job):
+    worker, employer, employment_id = job
+    last_month = add_months(this_month(), -1)
+    end = {"end_date": this_month().isoformat()}
+    assert client.post(f"{API}/employments/{employment_id}/end", json=end, headers=employer.headers).status_code == 200
+
+    assert pay(client, employer, employment_id, 5000, last_month).status_code == 201
+    assert pay(client, employer, employment_id, 1, last_month).status_code != 201  # nothing is left
+    earnings = client.get(f"{API}/worker/earnings?month={month_param(last_month)}", headers=worker.headers).json()
+    assert earnings["totals"]["outstanding"] == "0.00"
+    advance = give_advance(client, employer, employment_id, 100)
+    assert (advance.status_code, advance.json()["error"]["code"]) == (409, "employment_ended")
 
 
 def test_invalid_month_is_rejected(client, job):

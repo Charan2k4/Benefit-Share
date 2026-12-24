@@ -3,7 +3,6 @@
  * (no overpayment, no future months, employment active); the checks here only
  * give quicker, friendlier feedback.
  */
-import { PlusCircle } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
@@ -16,12 +15,10 @@ import { api } from '@/services/api'
 import type { EmploymentDetail, EmploymentSalaryOverview, PaymentMethod } from '@/types/api'
 import { newClientReference } from '@/utils/clientRef'
 import { cn } from '@/utils/cn'
-import { currentMonth, employmentMonths, formatMoney, formatMonth, parseAmount, recentMonths, todayIso, toMonthParam } from '@/utils/money'
+import { currentMonth, employmentMonths, formatMoney, formatMonth, parseAmount, parseHours, PAYMENT_METHODS, recentMonths, todayIso, toMonthParam } from '@/utils/money'
 import { blankToNull } from '@/utils/validation'
 
-type Tab = 'salary' | 'payment' | 'advance' | 'bonus' | 'adjustment'
-
-const METHODS: PaymentMethod[] = ['cash', 'upi', 'bank_transfer', 'cheque', 'other']
+type Tab = 'salary' | 'payment' | 'advance' | 'overtime' | 'bonus' | 'adjustment'
 
 interface FormProps {
   employment: EmploymentDetail
@@ -31,8 +28,7 @@ interface FormProps {
 
 /** Shared submit plumbing: one idempotency key per form, renewed after each success. */
 function useRecordForm(onSaved: () => void) {
-  const { t } = useI18n()
-  const submit = useSubmit(t('errors.generic'))
+  const submit = useSubmit()
   const [reference, setReference] = useState(newClientReference)
   const [saved, setSaved] = useState(false)
   const save = async (action: (clientReference: string) => Promise<unknown>) => {
@@ -61,7 +57,7 @@ function FormFooter({ busy, error, saved, label }: { busy: boolean; error: strin
 }
 
 function Hint({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted">{children}</p>
+  return <p className="text-muted">{children}</p>
 }
 
 function SalaryForm({ employment, onSaved }: FormProps) {
@@ -134,7 +130,7 @@ function PaymentForm({ employment, overview, onSaved }: FormProps) {
         label={t('salary.method')}
         value={method}
         onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-        options={METHODS.map((m) => ({ value: m, label: t(`method.${m}`) }))}
+        options={PAYMENT_METHODS.map((m) => ({ value: m, label: t(`method.${m}`) }))}
       />
       <TextField label={t('common.notes')} optional maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
       <FormFooter busy={form.busy} error={form.error} saved={form.saved} label={t('salary.save')} />
@@ -168,6 +164,55 @@ function AdvanceForm({ employment, onSaved }: FormProps) {
       <TextField label={t('salary.amount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={fieldError ?? undefined} />
       <TextField label={t('salary.givenOn')} type="date" min={employment.start_date} max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} />
       <TextField label={t('common.reason')} optional maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+      <FormFooter busy={form.busy} error={form.error} saved={form.saved} label={t('salary.save')} />
+    </form>
+  )
+}
+
+function OvertimeForm({ employment, onSaved }: FormProps) {
+  const { t, language } = useI18n()
+  const form = useRecordForm(onSaved)
+  const months = employmentMonths(employment.start_date, employment.end_date)
+  const [month, setMonth] = useState(months[0])
+  const [hours, setHours] = useState('')
+  const [rate, setRate] = useState('')
+  const [reason, setReason] = useState('')
+  const [errors, setErrors] = useState<{ hours?: string; rate?: string }>({})
+  const cleanHours = parseHours(hours)
+  const cleanRate = parseAmount(rate)
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    setErrors({ hours: cleanHours ? undefined : t('salary.invalidHours'), rate: cleanRate ? undefined : t('salary.invalidAmount') })
+    if (!cleanHours || !cleanRate) return
+    const ok = await form.save((ref) =>
+      api.recordOvertime(employment.id, { hours: cleanHours, hourly_rate: cleanRate, period_month: month, reason: blankToNull(reason), notes: null, client_reference: ref }),
+    )
+    if (ok) {
+      setHours('')
+      setReason('')
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <Hint>{t('salary.overtimeHint')}</Hint>
+      <MonthSelect label={t('salary.forMonth')} value={month} months={months} onChange={setMonth} />
+      <TextField label={t('salary.hours')} inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} error={errors.hours} />
+      <TextField
+        label={t('salary.hourlyRate')}
+        hint={employment.hourly_pay ? t('salary.normalRate', { amount: formatMoney(employment.hourly_pay, language) }) : undefined}
+        inputMode="decimal"
+        value={rate}
+        onChange={(e) => setRate(e.target.value)}
+        error={errors.rate}
+      />
+      {cleanHours && cleanRate && (
+        <p className="font-semibold" aria-live="polite">
+          {t('salary.overtimeSum', { hours: Number(cleanHours), rate: formatMoney(cleanRate, language), amount: formatMoney(Number(cleanHours) * Number(cleanRate), language) })}
+        </p>
+      )}
+      <TextField label={t('common.reason')} optional maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       <FormFooter busy={form.busy} error={form.error} saved={form.saved} label={t('salary.save')} />
     </form>
   )
@@ -208,7 +253,7 @@ function BonusForm({ employment, onSaved }: FormProps) {
         optional
         value={method}
         onChange={(e) => setMethod(e.target.value as PaymentMethod | '')}
-        options={[...METHODS.map((m) => ({ value: m, label: t(`method.${m}`) })), { value: '', label: t('method.none') }]}
+        options={[...PAYMENT_METHODS.map((m) => ({ value: m, label: t(`method.${m}`) })), { value: '', label: t('method.none') }]}
       />
       <FormFooter busy={form.busy} error={form.error} saved={form.saved} label={t('salary.save')} />
     </form>
@@ -260,28 +305,33 @@ function nextMonths(month: string, n: number): string {
 export function SalaryActions(props: FormProps) {
   const { t } = useI18n()
   const hasSalary = props.overview.current_salary !== null || props.employment.salary_history.length > 0
-  const [tab, setTab] = useState<Tab>(hasSalary ? 'payment' : 'salary')
+  const active = props.employment.status === 'active'
+  const [tab, setTab] = useState<Tab>(active && !hasSalary ? 'salary' : 'payment')
   const tabs: { id: Tab; label: string }[] = [
     { id: 'payment', label: t('salary.payment') },
     { id: 'advance', label: t('salary.advance') },
+    { id: 'overtime', label: t('salary.overtime') },
     { id: 'bonus', label: t('salary.bonus') },
     { id: 'adjustment', label: t('salary.adjustment') },
     { id: 'salary', label: t('salary.setSalary') },
   ]
-  const Form = { salary: SalaryForm, payment: PaymentForm, advance: AdvanceForm, bonus: BonusForm, adjustment: AdjustmentForm }[tab]
+  // After the work has ended, the final salary can still be settled, but no
+  // new salary or advance can be agreed.
+  const available = active ? tabs : tabs.filter((item) => item.id !== 'advance' && item.id !== 'salary')
+  const Form = { salary: SalaryForm, payment: PaymentForm, advance: AdvanceForm, overtime: OvertimeForm, bonus: BonusForm, adjustment: AdjustmentForm }[tab]
 
   return (
     <Card>
-      <SectionHeader title={t('salary.addRecord')} icon={<PlusCircle className="size-5" aria-hidden />} />
+      <SectionHeader title={t('salary.addRecord')} description={active ? undefined : t('salary.endedSettle')} />
       <div role="group" aria-label={t('salary.addRecord')} className="mb-5 flex flex-wrap gap-2">
-        {tabs.map((item) => (
+        {available.map((item) => (
           <button
             key={item.id}
             type="button"
             aria-pressed={tab === item.id}
             onClick={() => setTab(item.id)}
             className={cn(
-              'min-h-11 rounded-full border px-4 text-sm font-semibold',
+              'min-h-12 rounded-xl border px-4 text-sm font-semibold',
               tab === item.id ? 'border-brand-700 bg-brand-700 text-white' : 'border-sand-300 bg-white text-ink hover:bg-sand-100',
             )}
           >

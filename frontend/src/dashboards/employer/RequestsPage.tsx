@@ -1,30 +1,37 @@
-import { Check, Inbox, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { MoneyHelpRequests } from '@/assistance/MoneyHelpRequests'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, SectionHeader } from '@/components/ui/Card'
+import { RowList, Section } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { TextField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'
+import { TextLink } from '@/components/ui/TextLink'
 import { useI18n } from '@/contexts/I18nContext'
-import { ConnectionCodeCard } from '@/dashboards/employer/ConnectionCodeCard'
+import { HouseholdCodeCard } from '@/dashboards/employer/HouseholdCodeCard'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
-import { ConfirmCheckbox, ConnectionBadge } from '@/employment/ui'
+import { newSlot, readSlots, type SlotDraft } from '@/employment/schedule'
+import { ScheduleEditor } from '@/employment/ScheduleEditor'
+import { ConfirmCheckbox, ConnectionStatusText } from '@/employment/ui'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
-import type { ConnectionRequest } from '@/types/api'
-import { formatDate, parseAmount, todayIso } from '@/utils/money'
+import { SocietyQuestions } from '@/society/MySociety'
+import type { ConnectionRequest, SharedAid } from '@/types/api'
+import { formatDate, isPositive, parseAmount, todayIso } from '@/utils/money'
+import { formatPhone } from '@/utils/phone'
 import { blankToNull } from '@/utils/validation'
+import { LeaveRequests, WaitingDays } from '@/workdays/EmployerAnswers'
 
 /** The employer confirms the work terms (and optionally the salary) before approving. */
 function ApproveForm({ request, onDone, onCancel }: { request: ConnectionRequest; onDone: (updated: ConnectionRequest) => void; onCancel: () => void }) {
   const { t } = useI18n()
-  const { busy, error, run } = useSubmit(t('errors.generic'))
-  const [work, setWork] = useState('')
-  const [start, setStart] = useState(todayIso())
-  const [schedule, setSchedule] = useState('')
+  const { busy, error, run } = useSubmit()
+  const suggested = request.suggested
+  const [work, setWork] = useState(suggested?.work_description ?? '')
+  const [start, setStart] = useState(suggested?.start_date ?? todayIso())
+  const [times, setTimes] = useState<SlotDraft[]>(() => [newSlot()])
   const [payDay, setPayDay] = useState('')
   const [salary, setSalary] = useState('')
   const [confirmed, setConfirmed] = useState(false)
@@ -34,20 +41,22 @@ function ApproveForm({ request, onDone, onCancel }: { request: ConnectionRequest
     event.preventDefault()
     const day = payDay.trim() === '' ? null : Number(payDay)
     const amount = salary.trim() === '' ? null : parseAmount(salary)
+    const schedule = readSlots(times)
     const next = {
       work: work.trim().length >= 2 ? undefined : t('validation.required'),
       start: start ? undefined : t('salary.dateRequired'),
-      payDay: day === null || (Number.isInteger(day) && day >= 1 && day <= 31) ? undefined : t('employment.paymentDay'),
+      times: schedule && 'error' in schedule ? t(schedule.error) : undefined,
+      payDay: day === null || (Number.isInteger(day) && day >= 1 && day <= 31) ? undefined : t('employment.paymentDayInvalid'),
       salary: salary.trim() === '' || amount ? undefined : t('salary.invalidAmount'),
       confirm: confirmed ? undefined : t('employment.confirmRequired'),
     }
     setErrors(next)
-    if (Object.values(next).some(Boolean)) return
+    if (Object.values(next).some(Boolean) || (schedule && 'error' in schedule)) return
     const employment = await run(() =>
       api.approveRequest(request.id, {
         work_description: work.trim(),
         start_date: start,
-        work_schedule: blankToNull(schedule),
+        schedule,
         payment_day: day,
         monthly_salary: amount,
         confirm_details: true,
@@ -61,7 +70,10 @@ function ApproveForm({ request, onDone, onCancel }: { request: ConnectionRequest
       <p className="font-bold">{t('requests.approveTitle')}</p>
       <TextField label={t('employment.work')} hint={t('fields.aboutWorkHint')} maxLength={300} value={work} onChange={(e) => setWork(e.target.value)} error={errors.work} />
       <TextField label={t('employment.startDate')} type="date" value={start} onChange={(e) => setStart(e.target.value)} error={errors.start} />
-      <TextField label={t('employment.schedule')} optional maxLength={300} value={schedule} onChange={(e) => setSchedule(e.target.value)} />
+      <div className="space-y-2">
+        <ScheduleEditor value={times} onChange={setTimes} optional error={errors.times} />
+        {suggested?.work_schedule && <p className="text-sm text-muted">{t('schedule.agencyNote', { text: suggested.work_schedule })}</p>}
+      </div>
       <TextField label={t('employment.paymentDay')} optional inputMode="numeric" value={payDay} onChange={(e) => setPayDay(e.target.value)} error={errors.payDay} />
       <TextField
         label={t('salary.monthlyAmount')}
@@ -75,7 +87,7 @@ function ApproveForm({ request, onDone, onCancel }: { request: ConnectionRequest
       <ConfirmCheckbox checked={confirmed} onChange={setConfirmed} label={t('employment.confirmDetails')} error={errors.confirm} />
       {error && <Alert tone="error">{error}</Alert>}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" loading={busy} icon={<Check className="size-5" aria-hidden />}>
+        <Button type="submit" loading={busy}>
           {t('requests.approve')}
         </Button>
         <Button variant="secondary" onClick={onCancel} disabled={busy}>
@@ -88,7 +100,7 @@ function ApproveForm({ request, onDone, onCancel }: { request: ConnectionRequest
 
 function RejectForm({ request, onDone, onCancel }: { request: ConnectionRequest; onDone: (updated: ConnectionRequest) => void; onCancel: () => void }) {
   const { t } = useI18n()
-  const { busy, error, run } = useSubmit(t('errors.generic'))
+  const { busy, error, run } = useSubmit()
   const [note, setNote] = useState('')
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -121,28 +133,25 @@ function RequestCard({ request, onChange }: { request: ConnectionRequest; onChan
   }
   return (
     <li className="space-y-3 py-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="text-lg font-bold">{worker?.full_name}</p>
-          <p className="text-sm text-muted">
-            {[worker?.phone, worker?.general_location].filter(Boolean).join(' · ')}
-          </p>
-          <p className="text-sm text-muted">{t('requests.receivedOn', { date: formatDate(request.created_at, language) })}</p>
-        </div>
-        <ConnectionBadge status={request.status} />
+      <div>
+        <p className="text-lg font-bold">{worker?.full_name}</p>
+        <ConnectionStatusText status={request.status} viewer="employer" />
+        <p className="text-sm text-muted">{[formatPhone(worker?.phone), worker?.general_location].filter(Boolean).join(' · ')}</p>
+        {request.suggested && <p className="text-sm text-muted">{t('requests.fromAgency', { agency: request.suggested.agency_name })}</p>}
+        <p className="text-sm text-muted">{t('requests.receivedOn', { date: formatDate(request.created_at, language) })}</p>
       </div>
-      {request.message && <p className="rounded-xl bg-sand-50 p-3 text-sm">{t('requests.workerMessage', { message: request.message })}</p>}
+      {request.message && <p className="rounded-xl bg-sand-50 p-3">{t('requests.workerMessage', { message: request.message })}</p>}
       {request.status === 'approved' && request.employment_id && (
-        <Link to={`/employer/workers/${request.employment_id}`} className="inline-block font-semibold text-brand-700 hover:underline">
-          {t('common.view')}
-        </Link>
+        <TextLink to={`/employer/workers/${request.employment_id}`}>
+          {t('requests.openWorker')}
+        </TextLink>
       )}
       {request.status === 'pending' && mode === null && (
         <div className="flex flex-wrap gap-3">
-          <Button onClick={() => setMode('approve')} icon={<Check className="size-5" aria-hidden />}>
+          <Button onClick={() => setMode('approve')}>
             {t('requests.approve')}
           </Button>
-          <Button variant="secondary" onClick={() => setMode('reject')} icon={<X className="size-5" aria-hidden />}>
+          <Button variant="secondary" onClick={() => setMode('reject')}>
             {t('requests.reject')}
           </Button>
         </div>
@@ -153,27 +162,32 @@ function RequestCard({ request, onChange }: { request: ConnectionRequest; onChan
   )
 }
 
-const loadRequests = () => Promise.all([api.employerRequests(), api.employerProfile()])
+/** A request for help with money that this household has not answered yet. */
+const needsAnswer = (aid: SharedAid) => aid.open && !aid.declined && !isPositive(aid.promised) && !isPositive(aid.given)
 
-/** Employer: share the household code and answer worker requests. */
+const loadRequests = () => Promise.all([api.employerRequests(), api.employerProfile(), api.employerLeave('pending'), api.waitingAttendance(), api.sharedMoneyHelp(), api.mySociety()])
+
+/** Employer: everything that needs an answer, and the code to add another worker. */
 export function RequestsPage() {
   const { t } = useI18n()
   const { data, error, loading, reload, setData } = useAsync(loadRequests)
   const [approvedName, setApprovedName] = useState<string | null>(null)
   if (loading && !data) return <Spinner />
   if (error || !data) return <LoadError error={error!} onRetry={reload} />
-  const [requests, { employer }] = data
+  const [requests, { employer }, leaves, waitingDays, moneyHelp, society] = data
   const pending = requests.filter((r) => r.status === 'pending')
   const recentlyDecided = requests.filter((r) => r.status !== 'pending')
+  const societyAsks = society.status === 'waiting_household' || society.workers.some((link) => link.status === 'waiting_household')
+  const nothingToAnswer = pending.length === 0 && leaves.length === 0 && waitingDays.length === 0 && !moneyHelp.some(needsAnswer) && !societyAsks
 
   const update = (updated: ConnectionRequest) => {
     setApprovedName(updated.status === 'approved' ? (updated.worker?.full_name ?? '') : null)
-    setData([requests.map((r) => (r.id === updated.id ? updated : r)), data[1]])
+    setData([requests.map((r) => (r.id === updated.id ? updated : r)), data[1], leaves, waitingDays, moneyHelp, society])
   }
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <PageTitle title={t('requests.title')} subtitle={t('requests.subtitle')} />
+    <div className="max-w-3xl space-y-8">
+      <PageTitle title={t('requests.title')} />
       {approvedName !== null && (
         <Alert tone="success">
           {t('requests.approved', { name: approvedName })}{' '}
@@ -182,28 +196,29 @@ export function RequestsPage() {
           </Link>
         </Alert>
       )}
-      <ConnectionCodeCard code={employer.connection_code} />
-      <Card>
-        <SectionHeader title={t('requests.pending')} icon={<Inbox className="size-5" aria-hidden />} />
-        {pending.length === 0 ? (
-          <EmptyState icon={<Inbox className="size-6" aria-hidden />} title={t('requests.none')} description={t('requests.noneHint')} />
-        ) : (
-          <ul className="divide-y divide-sand-200">
+      {nothingToAnswer && <EmptyState title={t('requests.none')} description={t('requests.noneHint')} />}
+      {pending.length > 0 && (
+        <Section title={t('requests.pending')}>
+          <RowList>
             {pending.map((request) => (
               <RequestCard key={request.id} request={request} onChange={update} />
             ))}
-          </ul>
-        )}
-      </Card>
+          </RowList>
+        </Section>
+      )}
+      <SocietyQuestions view={society} onChanged={reload} />
+      <LeaveRequests leaves={leaves} onAnswered={reload} />
+      <WaitingDays groups={waitingDays} onAnswered={reload} />
+      <MoneyHelpRequests requests={moneyHelp} onChanged={reload} />
+      <HouseholdCodeCard employer={employer} />
       {recentlyDecided.length > 0 && (
-        <Card>
-          <SectionHeader title={t('requests.past')} />
-          <ul className="divide-y divide-sand-200">
+        <Section title={t('requests.past')}>
+          <RowList>
             {recentlyDecided.map((request) => (
               <RequestCard key={request.id} request={request} onChange={update} />
             ))}
-          </ul>
-        </Card>
+          </RowList>
+        </Section>
       )}
     </div>
   )

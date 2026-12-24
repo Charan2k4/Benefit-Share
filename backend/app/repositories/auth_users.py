@@ -1,22 +1,45 @@
 """Read-only access to Supabase's auth.users table.
 
-The backend's database role can read auth.users. We only ever read the email
-confirmation timestamp, which cannot be forged by the user (unlike the
-`email_verified` flag inside user-editable user_metadata).
+Only confirmed contact details are returned: an email whose link was opened and
+a phone number whose SMS code was entered. A user cannot forge these, unlike
+user_metadata or anything in a request body.
 """
 
 import uuid
+from dataclasses import dataclass
 
-from sqlalchemy import text
+from sqlalchemy import Uuid, bindparam, text
 from sqlalchemy.orm import Session
+
+_CONFIRMED_CONTACT = text(
+    """
+    SELECT CASE WHEN email_confirmed_at IS NOT NULL THEN email END,
+           CASE WHEN phone_confirmed_at IS NOT NULL THEN phone END
+    FROM auth.users
+    WHERE id = :id
+    """
+).bindparams(bindparam("id", type_=Uuid))
+
+
+@dataclass(frozen=True)
+class AuthContact:
+    """What Supabase Auth has confirmed about a login. Unconfirmed values are None."""
+
+    email: str | None = None
+    phone: str | None = None
 
 
 class AuthUserRepository:
     def __init__(self, db: Session) -> None:
         self._db = db
 
-    def is_email_confirmed(self, user_id: uuid.UUID) -> bool:
-        row = self._db.execute(
-            text("SELECT email_confirmed_at IS NOT NULL FROM auth.users WHERE id = :id"), {"id": user_id}
-        ).first()
-        return bool(row and row[0])
+    def confirmed_contact(self, user_id: uuid.UUID) -> AuthContact:
+        row = self._db.execute(_CONFIRMED_CONTACT, {"id": user_id}).first()
+        if row is None:
+            return AuthContact()
+        email, phone = row
+        return AuthContact(
+            email=email.strip().lower() if email else None,
+            # Supabase stores numbers without the leading "+".
+            phone="+" + phone.lstrip("+") if phone else None,
+        )

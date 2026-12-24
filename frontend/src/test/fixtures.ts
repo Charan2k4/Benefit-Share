@@ -1,11 +1,14 @@
-import type { Profile, Role } from '@/types/api'
+import type { AgencyDashboardData, Attendance, CalendarData, HouseholdSociety, Leave, Placement, Profile, Role, RosterWorker, TodayWork, WorkMonth } from '@/types/api'
+
+const NAMES: Record<Role, string> = { worker: 'Lakshmi Devi', employer: 'Ravi Kumar', society_admin: 'Anita Shah', staffing_agency: 'Meera Joshi' }
 
 export function makeProfile(role: Role, overrides: Partial<Profile> = {}): Profile {
   return {
     id: `${role}-id`,
-    full_name: role === 'worker' ? 'Lakshmi Devi' : role === 'employer' ? 'Ravi Kumar' : 'Anita Shah',
-    email: `${role}@example.com`,
+    full_name: NAMES[role],
+    email: role === 'worker' ? null : `${role}@example.com`,
     phone: '+919876543210',
+    phone_verified: role === 'worker',
     preferred_language: 'en',
     role,
     account_status: 'active',
@@ -21,6 +24,7 @@ const zeroMonth = (month: string) => ({
   salary_set: true,
   agreed_salary: '12000.00',
   adjustments: '0.00',
+  overtime: '0.00',
   due: '12000.00',
   payments: '7000.00',
   advance_deductions: '1000.00',
@@ -60,9 +64,17 @@ export const employmentSummary = {
   work_description: 'Cooking and cleaning',
   start_date: '2026-11-01',
   end_date: null,
-  work_schedule: 'Mon–Sat, 8–11 am',
+  work_schedule: null,
+  schedule: {
+    effective_from: '2026-11-01',
+    grace_minutes: 15,
+    slots: [{ weekdays: [1, 2, 3, 4, 5, 6], start_time: '08:00', end_time: '11:00' }],
+    hours_per_week: '18.00',
+    hours_per_month: '78.00',
+  },
   payment_day: 5,
   current_salary: '12000.00',
+  hourly_pay: '153.85',
   worker: partyWorker,
   employer: partyEmployer,
 }
@@ -76,6 +88,8 @@ export const transaction = {
   transaction_date: '2026-12-05',
   payment_method: 'cash' as const,
   advance_id: null,
+  hours: null,
+  hourly_rate: null,
   reason: null,
   notes: null,
   worker_status: 'pending' as const,
@@ -124,6 +138,7 @@ export const emptyMonth = {
   totals: {
     agreed_salary: '0.00',
     adjustments: '0.00',
+    overtime: '0.00',
     due: '0.00',
     payments: '0.00',
     advance_deductions: '0.00',
@@ -152,10 +167,10 @@ export const notifications = {
 export const workerDashboard = {
   profile: makeProfile('worker'),
   worker: { general_location: 'Madhapur, Hyderabad', profile_information: null, verification_status: 'unverified' as const, updated_at: '2026-12-01T10:00:00Z' },
-  alerts: [{ code: 'worker_not_verified', level: 'info' as const }],
+  alerts: [{ code: 'worker_add_location', level: 'info' as const, params: {}, link: '/worker/profile' }],
   households: [],
+  today: [],
   this_month: emptyMonth,
-  recent_records: [],
   pending_requests: 0,
   pending_acknowledgements: 0,
   notifications: { unread: 0, items: [] },
@@ -167,17 +182,19 @@ export const employer = {
   household_address: null,
   additional_information: null,
   society: null,
-  connection_code: 'ABCD2345',
+  household_code: 'ABCD2345',
+  household_code_works: true,
+  household_code_expires_at: '2027-01-14T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
 }
 
 export const employerDashboard = {
   profile: makeProfile('employer'),
   employer,
-  alerts: [{ code: 'employer_no_society', level: 'info' as const }],
+  alerts: [],
   connected_workers: [],
+  today: [],
   this_month: emptyMonth,
-  recent_records: [],
   pending_requests: 0,
   open_disputes: 0,
   notifications: { unread: 0, items: [] },
@@ -195,16 +212,138 @@ export const society = {
 export const societyDashboard = {
   profile: makeProfile('society_admin'),
   society,
-  stats: {
-    registered_workers: 0,
-    active_workers: 0,
-    pending_workers: 0,
-    housekeeping_staff: 0,
-    affiliated_households: 1,
-    administrators: 1,
-    workers_in_households: 1,
-    active_employments: 1,
-  },
-  affiliated_households: [{ full_name: 'Ravi Kumar', affiliated_since: '2026-12-02T10:00:00Z', active_workers: 1 }],
+  stats: { homes: 3, workers: 4, staff: 2, waiting_for_worker: 1, workers_in_homes: 5, administrators: 1 },
   alerts: [],
+  notifications: { unread: 0, items: [] },
 }
+
+export const household = { employer_name: 'Ravi Kumar', household_name: 'Kumar family', society_name: 'Green Meadows', city: 'Hyderabad' }
+
+export const rosterWorker: RosterWorker = {
+  id: 'roster-1',
+  name: 'Lakshmi Devi',
+  phone: '+919876543210',
+  status: 'active',
+  note: null,
+  invited_at: '2026-12-01T10:00:00Z',
+  responded_at: '2026-12-02T10:00:00Z',
+  ended_at: null,
+  ended_by: null,
+  end_reason: null,
+  general_location: 'Madhapur, Hyderabad',
+  verification_status: 'unverified',
+}
+
+export const placement: Placement = {
+  id: 'placement-1',
+  status: 'active',
+  agency_name: 'Helping Hands',
+  agency_phone: '+919812300000',
+  worker_name: 'Lakshmi Devi',
+  household,
+  work_description: 'Cooking',
+  work_schedule: 'Mornings',
+  start_date: '2026-12-05',
+  message: null,
+  leave_from: null,
+  leave_until: null,
+  created_at: '2026-12-01T10:00:00Z',
+  activated_at: '2026-12-05T10:00:00Z',
+  closed_at: null,
+  close_reason: null,
+  open_replacement: false,
+  employment_id: null,
+  roster_id: 'roster-1',
+}
+
+export const agencyDashboard: AgencyDashboardData = {
+  profile: makeProfile('staffing_agency'),
+  agency: {
+    company_name: 'Helping Hands',
+    contact_person: 'Meera Joshi',
+    contact_phone: '+919812300000',
+    city: 'Hyderabad',
+    service_areas: ['Madhapur'],
+    gst_number: null,
+    account_status: 'active',
+    updated_at: '2026-12-01T10:00:00Z',
+  },
+  stats: { workers_on_list: 1, waiting_for_worker: 0, placed: 1, on_leave: 0, waiting_for_household: 0, open_replacements: 0 },
+  households: [{ household, placements: [placement] }],
+  alerts: [],
+  notifications: { unread: 0, items: [] },
+}
+
+// ---------------------------------------------------------------------------- work days, leave
+/** Tuesday 15 December 2026, 8:02 to 11:05. */
+export const attendance: Attendance = {
+  id: 'att-1',
+  employment_id: 'emp-1',
+  work_date: '2026-12-15',
+  check_in_at: '2026-12-15T08:02:00+05:30',
+  check_out_at: '2026-12-15T11:05:00+05:30',
+  minutes: 183,
+  source: 'check_in',
+  status: 'pending',
+  worker_note: null,
+  employer_note: null,
+  late_minutes: 0,
+  end_time_needed: false,
+  updated_at: '2026-12-15T11:05:01.123456+05:30',
+  changes: [],
+}
+
+/** Still at work since 8:02. */
+export const openAttendance: Attendance = { ...attendance, check_out_at: null, minutes: null }
+
+export const todayWork: TodayWork = {
+  employment_id: 'emp-1',
+  name: 'Kumar family',
+  visits: [{ start_time: '08:00', end_time: '11:00' }],
+  holiday: null,
+  leave: null,
+  records: [],
+  has_times: true,
+  open_record: null,
+}
+
+export const workMonth: WorkMonth = {
+  planned_days: 26,
+  worked_days: 1,
+  worked_minutes: 183,
+  leave_days: 0,
+  holiday_days: 0,
+  late_days: 0,
+  days_without_record: 0,
+  waiting: 1,
+  disputed: 0,
+}
+
+export const calendar: CalendarData = {
+  month: '2026-12',
+  today: '2026-12-15',
+  jobs: [{ employment_id: 'emp-1', name: 'Kumar family', active: true, summary: workMonth, open_record: null }],
+  days: [
+    { day: '2026-12-14', entries: [{ employment_id: 'emp-1', visits: todayWork.visits, holiday: null, leave: null, records: [] }] },
+    { day: '2026-12-15', entries: [{ employment_id: 'emp-1', visits: todayWork.visits, holiday: null, leave: null, records: [attendance] }] },
+    { day: '2026-12-16', entries: [{ employment_id: 'emp-1', visits: todayWork.visits, holiday: null, leave: null, records: [] }] },
+    { day: '2026-12-25', entries: [{ employment_id: 'emp-1', visits: todayWork.visits, holiday: 'Christmas', leave: null, records: [] }] },
+  ],
+}
+
+export const leave: Leave = {
+  id: 'leave-1',
+  employment_id: 'emp-1',
+  name: 'Kumar family',
+  start_date: '2026-12-21',
+  end_date: '2026-12-23',
+  reason: 'A wedding in my village',
+  status: 'pending',
+  response_note: null,
+  can_cancel: true,
+  created_at: '2026-12-15T06:00:00Z',
+  decided_at: null,
+}
+
+/** A household that belongs to no society and has no question to answer. */
+export const noSociety: HouseholdSociety = { society: null, status: null, place: null, unit: null, workers: [] }

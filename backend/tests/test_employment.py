@@ -11,7 +11,7 @@ API = "/api/v1"
 
 
 def code_of(client, employer) -> str:
-    return client.get(f"{API}/employer/profile", headers=employer.headers).json()["employer"]["connection_code"]
+    return client.get(f"{API}/employer/profile", headers=employer.headers).json()["employer"]["household_code"]
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def people(onboard):
 def test_employer_gets_a_household_code_and_can_manage_household(client, people):
     employer = people["employer"]
     profile = client.get(f"{API}/employer/profile", headers=employer.headers).json()["employer"]
-    assert len(profile["connection_code"]) == 8 and profile["connection_code"].isalnum()
+    assert len(profile["household_code"]) == 8 and profile["household_code"].isalnum()
 
     update = {"household_name": "Kumar residence", "household_size": 4, "household_address": "Flat 12B, Lake View"}
     response = client.patch(f"{API}/employer/profile", json=update, headers=employer.headers)
@@ -39,7 +39,7 @@ def test_employer_gets_a_household_code_and_can_manage_household(client, people)
 def test_regenerating_the_code_invalidates_the_old_one(client, people):
     employer, worker = people["employer"], people["worker"]
     old = code_of(client, employer)
-    new = client.post(f"{API}/employer/profile/connection-code", headers=employer.headers).json()["connection_code"]
+    new = client.post(f"{API}/employer/household-code", headers=employer.headers).json()["household_code"]
     assert new != old
     assert (
         client.post(f"{API}/worker/households/preview", json={"code": old}, headers=worker.headers).status_code == 404
@@ -364,10 +364,10 @@ def test_society_dashboard_shows_counts_only(client, people, connect, society, s
         },
         headers=employer.headers,
     )
+    home = client.get(f"{API}/society/households", headers=society_admin.headers).json()[0]
+    client.post(f"{API}/society/households/{home['id']}/answer", json={"accept": True}, headers=society_admin.headers)
     body = client.get(f"{API}/society/dashboard", headers=society_admin.headers).json()
-    assert body["stats"]["workers_in_households"] == 1
-    assert body["stats"]["active_employments"] == 1
-    assert body["affiliated_households"][0]["active_workers"] == 1
+    assert body["stats"]["workers_in_homes"] == 1
     text = str(body)
     for private in ("Lakshmi", "cash", "salary", "payment", "amount"):
         assert private not in text

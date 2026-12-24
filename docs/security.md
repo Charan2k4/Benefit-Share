@@ -10,12 +10,12 @@
 | Expired session | `exp` required; frontend refreshes once, then signs out | `security.py`, `apiClient.ts` | backend + `apiClient.test.ts` |
 | anon / service_role key used as a user session | `role` claim must be `authenticated`; anonymous users rejected | `core/security.py` | same |
 | Role escalation through `user_metadata` | Role never read from token metadata; tests embed a hostile `user_metadata.role` | `api/deps.py` | `test_user_metadata_role_in_token_is_ignored` |
-| Choosing "society_admin" at sign-up | Public onboarding accepts only `worker`/`employer` | `schemas/onboarding.py` | `test_society_admin_cannot_be_chosen…` |
+| Choosing "society_admin" or "staffing_agency" at sign-up | Public onboarding accepts only `worker`/`employer`; the others need an invitation or the operator's approval | `schemas/onboarding.py` | `test_society_admin_cannot_be_chosen…` |
 | Sending `role`, `account_status`, `email`, `verification_status` in updates | Strict schemas reject unknown fields (422) | `schemas/common.py` | `test_profiles.py` |
 | Worker becoming employer by registering again | One profile per user (PK + 409) | `services/onboarding.py` | `test_duplicate_onboarding_is_rejected` |
-| Opening another role's page or API | `require_roles` on every role endpoint; route guards in UI | `api/deps.py`, `guards.tsx` | `test_authorization.py`, `guards.test.tsx` |
+| Opening another role's page or API | `require_roles` on every role endpoint; route guards in UI | `api/deps.py`, `guards.tsx` | `test_authorization.py` tries every route with no login and every wrong role |
 | Reading another user's data | No endpoint takes a user id; everything is scoped to the caller | all endpoints | `test_users_only_ever_see_their_own_profile` |
-| Society admin seeing private data | Dashboard returns counts and display names only, for own society only | `services/societies.py` | `test_society.py` |
+| Society admin seeing private data | Own society only: homes, and workers who agreed, never an amount of money or a private paper | `services/societies.py`, `society_*.py` | `test_society.py`, `test_society_management.py` |
 | Calling Supabase REST directly with the anon key | RLS on every table, privileges revoked, column-level grants, protection triggers | `database/policies/0002…` | `test_row_level_security.py` (PostgreSQL) |
 | Invitation guessing / reuse / forwarding | 256-bit random token, SHA-256 hash stored, single-use (atomic update), expiry, revocation, bound to email | `services/invitations.py` | `test_invitations.py` |
 | Creating invitations without authority | CLI needs server DB credentials; API only for existing society admins, own society | `cli.py`, `endpoints/society.py` | `test_workers_and_employers_cannot_create_invitations` |
@@ -31,16 +31,27 @@
 | Rewriting financial history | Records immutable (DB trigger), corrections only by void with reason, arrangements append-only | `migrations/0004_salary.sql` | `test_row_level_security_m4m5.py` |
 | Double submission / replay of a payment | `client_reference` unique per employment; same reference returns the original record | `services/salary.py` | `test_salary.py` |
 | Overpayment or impossible amounts | Server rejects payments above amount due, zero/negative where not allowed, > ₹1 crore, future months | `services/salary.py`, `schemas/salary.py` | `test_salary.py`, `test_salary_calc.py` |
-| Guessing a household code to spy on a family | Preview shows only household name, society and city; codes are 8 chars from a 31-char alphabet (~8.5×10¹¹) and can be regenerated | `services/employment.py` | `test_employment.py` |
+| Guessing a Household Code to spy on a family | 20 tries in 10 minutes per account; a code has 8 characters of 31 (~8.5×10¹¹), can expire and be switched off; the preview shows only household, society and city | `services/employment.py`, `rate_limits.py` | `test_agencies.py`, `test_schedules.py` |
+| Claiming someone else's phone number | A number counts only after its SMS code; it is read from Supabase, never from a form. One verified account per number | `services/contacts.py` | `test_accounts.py` |
+| Taking over an account as "I lost my number" | Only the operator can move an account, after confirming that the identity was checked | `services/recovery.py` | `test_accounts.py` |
+| Agency forcing a worker into a job, or reading private data | Every placement needs the yes of worker and household; agencies get no salary, other homes or passport | `services/placements.py` | `test_agencies.py` |
+| Employer or society reading savings, expenses, schemes, papers | No address returns them to anybody but the worker; the tables have no access from the app's key at all | `services/planning.py` … | `test_planning.py`, `test_database_access.py` |
+| Shared passport found or kept for ever | 256-bit link, only its hash is stored, end date, stop button, `noindex` | `services/passport.py`, `vercel.json` | `test_passport.py` |
+| Volunteer misusing contacts | Approval by the operator; names and numbers only while the worker accepts the help | `services/volunteers.py` | `test_volunteers.py` |
+| Forged WhatsApp reports | Signature of every report is checked | `integrations/whatsapp.py` | `test_messages.py` |
+| Formulas in downloaded spreadsheets | Cells that begin like a formula are written as text | `services/spreadsheet.py` | `test_society_management.py` |
+| Foreign scripts in a page | Content Security Policy: only the app's own scripts | `frontend/vercel.json` | browser tests fail on any violation |
+| Private data left on a phone | The service worker keeps only the app's files; the Android app makes no backups; shared files are deleted at the next start | `public/sw.js`, `AndroidManifest.xml`, `phoneApp.ts` | `e2e/install.spec.ts`, `phone.test.tsx` |
 | Privileged Supabase key placed in the frontend | The app refuses to start with an `sb_secret_` key or a `service_role` JWT | `utils/env.ts` | `env.test.ts` |
 
 ## Roles
 
 | Role | How it is obtained |
 |---|---|
-| `worker` | Public sign-up → verified email → onboarding |
-| `employer` | Public sign-up → verified email → onboarding |
-| `society_admin` | Only with a valid invitation, created by the platform operator (CLI) or an existing admin of the same society |
+| `worker` | Public: confirmed mobile number |
+| `employer` | Public: confirmed email |
+| `society_admin` | Invitation (from the operator or an administrator of the same society), or an approved application |
+| `staffing_agency` | Approved application |
 
 Within an employment, permissions come from the employment row, not the role
 alone: only *its* employer may record money or change terms; only *its* worker
@@ -50,30 +61,23 @@ The role lives in `profiles.role`. No API changes it, the database rejects
 changes from browser roles, and a composite foreign key keeps role-specific rows
 consistent.
 
-## Known limitations (accepted for this cycle)
+## Known limitations
 
-1. **Logged-out tokens stay valid until they expire.** JWTs are stateless; after
-   logout, a copied access token works until its `exp` (Supabase default: 1 hour).
-   Mitigation: lower *JWT expiry* in Supabase (for example 15 minutes), or
-   later check `session_id` against `auth.sessions`.
-2. **No API rate limiting yet.** Supabase Auth rate-limits sign-ups, logins and
-   emails. The public invitation check cannot be brute-forced (256-bit tokens),
-   but per-IP rate limiting should be added at deployment (M10).
-3. **Email changes** are not offered in the UI. If added later, `profiles.email`
-   must be synced from the verified token.
-4. **Self-chosen society affiliation.** An employer can pick any listed society;
-   the admin then sees their name. Admin approval of affiliations belongs to M9.
-5. **Hindi translation** should be reviewed by a native speaker before production.
-6. **Household code lookups are not rate limited.** A determined attacker could try
-   codes to learn household names. Add per-IP/per-user rate limiting at deployment
-   (M10); employers can regenerate their code at any time.
-7. **Documents are not digitally signed.** The letter and statement carry a
-   reference and generation date and state that they come from user-entered records.
-8. **Notifications are in-app only.** Email/WhatsApp delivery belongs to later milestones.
+1. **A copied access token works until it expires**, also after logging out (Supabase's default: one hour). A shorter time can be
+   set in Supabase.
+2. **The operator is trusted.** Whoever has `DATABASE_URL` can read everything. Give it to as few people as possible.
+3. **The login is stored in the browser** (local storage), as supabase-js does. The Content Security Policy keeps foreign scripts out.
+4. **No CAPTCHA** for SMS codes. Supabase's own limits protect until one is added.
+5. **Limits count per account, not per internet address.** Pages without a login (invitation, shared passport) are protected by links
+   that cannot be guessed.
+6. **Documents are not digitally signed.** They say that they come from entries of the users.
+7. **Accounts cannot be deleted in the app yet**, see [remaining-setup.md](remaining-setup.md).
+8. **An outside security test** has not been done.
 
 ## Operational rules
 
 * Never put the `service_role` key or `DATABASE_URL` in the frontend or in git.
 * Rotate the database password if `backend/.env` is ever shared.
 * Invitation links are secrets: send them privately and only to the invitee.
-* Run the RLS tests (`TEST_DATABASE_URL=…`) whenever policies change.
+* Use `SUPABASE_SECRET_KEY` only on the operator's computer, and only for `approve-recovery` and `seed-demo`.
+* Run the PostgreSQL tests ([testing-guide.md](testing-guide.md)) whenever a table or policy changes.
