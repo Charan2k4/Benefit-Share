@@ -10,6 +10,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
@@ -23,7 +24,14 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.config import get_settings
-from app.core.constants import SUPPORTED_LANGUAGES, AccountStatus, Role, VerificationStatus, in_list
+from app.core.constants import (
+    SUPPORTED_LANGUAGES,
+    TERMS_VERSION,
+    AccountStatus,
+    Role,
+    VerificationStatus,
+    in_list,
+)
 from app.models.base import Base, TimestampMixin, utcnow
 
 # Unambiguous characters only (no 0/O, 1/I/L), so codes are easy to read aloud.
@@ -48,7 +56,11 @@ class Profile(TimestampMixin, Base):
         CheckConstraint(in_list("preferred_language", SUPPORTED_LANGUAGES), name="preferred_language_valid"),
         CheckConstraint("length(full_name) BETWEEN 2 AND 100", name="full_name_length"),
         # Every account can be reached: by email, or by a number confirmed with an SMS code.
-        CheckConstraint("email IS NOT NULL OR phone_verified_at IS NOT NULL", name="contact_present"),
+        CheckConstraint(
+            "email IS NOT NULL OR phone_verified_at IS NOT NULL OR closed_at IS NOT NULL", name="contact_present"
+        ),
+        CheckConstraint("(terms_version IS NULL) = (terms_accepted_at IS NULL)", name="terms_consistency"),
+        CheckConstraint("closed_at IS NULL OR account_status = 'deactivated'", name="closed_is_inactive"),
         # Lets worker_profiles / employer_profiles reference (id, role) so the
         # database itself guarantees a worker profile belongs to a worker.
         UniqueConstraint("id", "role", name="uq_profiles_id_role"),
@@ -66,7 +78,7 @@ class Profile(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     full_name: Mapped[str] = mapped_column(Text, nullable=False)
-    # Workers may have only a phone number; every other role has a confirmed email.
+    # Somebody who logs in with a mobile number may have no email.
     email: Mapped[str | None] = mapped_column(Text)
     phone: Mapped[str | None] = mapped_column(Text)
     phone_verified_at: Mapped[datetime | None] = mapped_column(
@@ -76,10 +88,20 @@ class Profile(TimestampMixin, Base):
     preferred_language: Mapped[str] = mapped_column(Text, nullable=False, default="en")
     role: Mapped[str] = mapped_column(Text, nullable=False)
     account_status: Mapped[str] = mapped_column(Text, nullable=False, default=AccountStatus.ACTIVE.value)
+    # Which version of the terms and the privacy policy this person agreed to.
+    terms_version: Mapped[str | None] = mapped_column(Text)
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The person closed the account: name, email and phone were removed.
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     @property
     def phone_verified(self) -> bool:
         return self.phone_verified_at is not None
+
+    @property
+    def needs_terms(self) -> bool:
+        """Not agreed yet, or agreed to an older text."""
+        return self.terms_version != TERMS_VERSION
 
     worker_profile: Mapped["WorkerProfile | None"] = relationship(back_populates="profile", uselist=False)
     employer_profile: Mapped["EmployerProfile | None"] = relationship(back_populates="profile", uselist=False)
@@ -100,6 +122,9 @@ class WorkerProfile(TimestampMixin, Base):
     general_location: Mapped[str | None] = mapped_column(Text)
     profile_information: Mapped[str | None] = mapped_column(Text)
     verification_status: Mapped[str] = mapped_column(Text, nullable=False, default=VerificationStatus.UNVERIFIED.value)
+    # Privacy choices of the worker.
+    share_location: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    allow_invitations: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     profile: Mapped[Profile] = relationship(back_populates="worker_profile")
 

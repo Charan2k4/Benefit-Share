@@ -10,7 +10,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { startPath } from '@/utils/roles'
 
-/** One question: who are you? The answer opens the right way to log in or join. */
+/** One question: who are you? Everybody then continues with the mobile number. */
 export function LandingPage() {
   const { t } = useI18n()
   const { status, role } = useAuth()
@@ -21,31 +21,29 @@ export function LandingPage() {
 
   return (
     <div className="flex min-h-dvh flex-col pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
+      <BackendStatus />
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
         <Logo />
         <LanguageSwitcher />
       </header>
       <main className="mx-auto w-full max-w-xl flex-1 px-4 pb-10 pt-6 sm:pt-14">
-        <h1 className="text-2xl font-bold leading-snug tracking-tight text-ink sm:text-3xl">{t('landing.title')}</h1>
-        <h2 className="mt-8 text-xl font-bold">{t('landing.who')}</h2>
-        <div className="mt-4 space-y-4">
-          <ChoiceLink to="/login?with=phone" main icon={<UserRound className="size-8" aria-hidden />} title={t('landing.worker')} hint={t('landing.workerHint')} />
-          <ChoiceLink to="/login?with=email" icon={<House className="size-8" aria-hidden />} title={t('landing.employer')} hint={t('landing.employerHint')} />
-          <ChoiceLink
-            to="/login?with=email&for=organisation"
-            icon={<Building2 className="size-8" aria-hidden />}
-            title={t('landing.organisation')}
-            hint={t('landing.organisationHint')}
-          />
+        <h1 className="text-2xl font-semibold leading-snug tracking-tight sm:text-3xl">{t('landing.title')}</h1>
+        <h2 className="mt-8 text-xl font-semibold">{t('landing.who')}</h2>
+        <p className="mb-4 mt-1 text-muted">{t('landing.how')}</p>
+        <ChoiceLink to="/login?for=worker" main icon={<UserRound className="size-8" aria-hidden />} title={t('landing.worker')} />
+        <div className="mt-5">
+          <ChoiceLink to="/login?for=employer" icon={<House className="size-8" aria-hidden />} title={t('landing.employer')} />
+          <ChoiceLink to="/login?for=organisation" icon={<Building2 className="size-8" aria-hidden />} title={t('landing.organisation')} />
         </div>
         <TextLink to="/volunteer" className="mt-4">
           {t('landing.volunteer')}
         </TextLink>
         <p className="mt-4 text-sm text-muted">{t('landing.privacy')}</p>
+        <p className="flex flex-wrap gap-x-6">
+          <TextLink to="/privacy">{t('legal.privacy')}</TextLink>
+          <TextLink to="/terms">{t('legal.terms')}</TextLink>
+        </p>
       </main>
-      <footer className="pb-6">
-        <BackendStatus />
-      </footer>
     </div>
   )
 }

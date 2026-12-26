@@ -28,7 +28,7 @@ export function ScheduleEditor({ value, onChange, optional, error }: ScheduleEdi
         {optional && <span className="ml-1 font-normal text-muted">({t('common.optional')})</span>}
       </legend>
       {value.map((slot, index) => (
-        <div key={index} className="space-y-3 rounded-xl border border-sand-200 bg-white p-4">
+        <div key={index} className="space-y-3 rounded-lg border border-sand-200 bg-white p-4">
           <div role="group" aria-label={t('schedule.days')} className="flex flex-wrap gap-2">
             {WEEKDAYS.map((day) => {
               const on = slot.weekdays.includes(day)
@@ -40,8 +40,8 @@ export function ScheduleEditor({ value, onChange, optional, error }: ScheduleEdi
                   aria-label={weekdayName(day, language, 'long')}
                   onClick={() => toggleDay(index, day)}
                   className={cn(
-                    'min-h-12 min-w-14 rounded-xl border px-3 font-semibold',
-                    on ? 'border-brand-700 bg-brand-700 text-white' : 'border-sand-300 bg-white text-ink hover:bg-sand-100',
+                    'min-h-12 min-w-14 rounded-lg border px-3 font-semibold',
+                    on ? 'border-brand-700 bg-brand-700 text-white' : 'border-edge bg-white text-brand-700 hover:bg-brand-50',
                   )}
                 >
                   {weekdayName(day, language)}
@@ -64,7 +64,7 @@ export function ScheduleEditor({ value, onChange, optional, error }: ScheduleEdi
         {t('schedule.addAnother')}
       </Button>
       {error && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger-700">
           {error}
         </p>
       )}

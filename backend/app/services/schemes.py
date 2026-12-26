@@ -4,12 +4,20 @@ Everybody may read the schemes. Answers, applications and papers belong to the
 worker alone: no other role has an endpoint that reads them.
 """
 
+import uuid
 from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.constants import DocumentKind, EmploymentStatus, Role, WelfareStatus
+from app.core.constants import (
+    SCHEME_GROUPS,
+    DocumentKind,
+    EmploymentStatus,
+    Role,
+    SchemeCategory,
+    WelfareStatus,
+)
 from app.core.dates import business_today
 from app.core.errors import NotFoundError, ValidationFailedError
 from app.models import (
@@ -103,6 +111,7 @@ def _summary(
             )
     return SchemeSummary(
         slug=scheme.slug,
+        group=SCHEME_GROUPS[SchemeCategory(scheme.category)],
         category=scheme.category,
         name=text.name,
         official_name=text.official_name,
@@ -175,6 +184,7 @@ def scheme_detail(db: Session, profile: Profile, slug: str, language: str) -> Sc
         phones=scheme.phones,
         official_url=scheme.official_url,
         apply_url=scheme.apply_url,
+        apply_at=scheme.apply_at,
         sources=scheme.sources,
     )
 
@@ -185,6 +195,9 @@ def save_application(db: Session, worker: Profile, slug: str, data: ApplicationS
     planned = data.status is WelfareStatus.PLANNED
     if data.applied_on and data.applied_on > business_today() + timedelta(days=1):
         raise ValidationFailedError("The date cannot be in the future.", code="future_date")
+    today = business_today()
+    if data.follow_up_on and not today < data.follow_up_on <= today + timedelta(days=366):
+        raise ValidationFailedError("Choose a day after today, within the next 12 months.", code="reminder_day_invalid")
     application = _application(db, worker, scheme)
     if application is None:
         application = WelfareApplication(worker_id=worker.id, scheme_id=scheme.id)
@@ -192,9 +205,32 @@ def save_application(db: Session, worker: Profile, slug: str, data: ApplicationS
     application.status = data.status.value
     application.applied_on = None if planned else data.applied_on
     application.note = data.note
+    # Nothing to ask about any more once there is a decision.
+    decided = data.status in (WelfareStatus.APPROVED, WelfareStatus.REJECTED)
+    application.follow_up_on = None if decided else data.follow_up_on
     db.commit()
     db.refresh(application)
     return _note(application)
+
+
+def follow_ups(
+    db: Session, today: date, language: str | None = None, worker_id: uuid.UUID | None = None
+) -> list[tuple[WelfareApplication, str, str]]:
+    """Applications whose reminder day has come: the application, the name of the scheme and its slug.
+    `language`: of the reader. Left out: the language of each worker."""
+    statement = (
+        select(WelfareApplication, WelfareScheme, Profile.preferred_language)
+        .join(WelfareScheme, WelfareScheme.id == WelfareApplication.scheme_id)
+        .join(Profile, Profile.id == WelfareApplication.worker_id)
+        .where(WelfareApplication.follow_up_on <= today, Profile.closed_at.is_(None))
+        .order_by(WelfareApplication.follow_up_on)
+    )
+    if worker_id is not None:
+        statement = statement.where(WelfareApplication.worker_id == worker_id)
+    return [
+        (application, _text(scheme, language or own).name, scheme.slug)
+        for application, scheme, own in db.execute(statement)
+    ]
 
 
 def delete_application(db: Session, worker: Profile, slug: str) -> None:

@@ -5,7 +5,7 @@ import { PhoneCodeForm } from '@/account/PhoneCodeForm'
 import { useAuthAction } from '@/account/useAuthAction'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, SectionHeader } from '@/components/ui/Card'
+import { Block, SectionHeader } from '@/components/ui/Section'
 import { TextField } from '@/components/ui/Field'
 import { StatusText } from '@/components/ui/Status'
 import { TextLink } from '@/components/ui/TextLink'
@@ -58,7 +58,7 @@ export function LoginDetailsCard({ profile }: { profile: Profile }) {
   }
 
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('login.detailsTitle')} />
 
       <div className="space-y-2">
@@ -111,6 +111,6 @@ export function LoginDetailsCard({ profile }: { profile: Profile }) {
           </div>
         )}
       </div>
-    </Card>
+    </Block>
   )
 }

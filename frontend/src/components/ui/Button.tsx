@@ -7,13 +7,13 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 type Size = 'md' | 'lg'
 
 const base =
-  'inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60'
+  'inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60'
 
 const variants: Record<Variant, string> = {
   primary: 'bg-brand-700 text-white hover:bg-brand-800 active:bg-brand-900',
-  secondary: 'border border-sand-300 bg-white text-ink hover:bg-sand-100',
+  secondary: 'border border-edge bg-white text-brand-700 hover:bg-brand-50',
   ghost: 'text-brand-700 hover:bg-brand-50',
-  danger: 'bg-red-700 text-white hover:bg-red-800',
+  danger: 'bg-danger-700 text-white hover:bg-danger-800',
 }
 
 // Minimum 48px tall: comfortable touch targets on phones.

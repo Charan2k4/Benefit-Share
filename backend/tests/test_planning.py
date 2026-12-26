@@ -34,6 +34,17 @@ def plan(client, user, month="2026-12"):
     return response.json()
 
 
+def confirm_all(client, worker, employment_id):
+    """The worker says yes to every record of money that still waits."""
+    overview = client.get(f"{API}/employments/{employment_id}/salary", headers=worker.headers).json()
+    for kind in ("transactions", "advances"):
+        for record in overview[kind]:
+            if record["worker_status"] == "pending" and not record["voided_at"]:
+                url = f"{API}/worker/salary-records/{kind}/{record['id']}/respond"
+                answer = client.post(url, json={"response": "acknowledged"}, headers=worker.headers)
+                assert answer.status_code == 200, answer.text
+
+
 def write(client, user, amount, category="food", kind="expense", day=TODAY, **extra):
     body = {
         "kind": kind,
@@ -83,7 +94,14 @@ def test_money_from_households_counts_on_the_day_it_was_paid(client, job, onboar
     url = f"{API}/employer/employments/{employment_id}/bonuses"
     assert client.post(url, json=bonus, headers=employer.headers).status_code == 201
 
+    # What a household wrote down is not money in the hand: the worker has to say so first.
     income = plan(client, worker)["income"]
+    assert (income["total"], income["waiting"], income["households"]) == ("0.00", "6700.00", [])
+    for one in (employment_id, second):
+        confirm_all(client, worker, one)
+
+    income = plan(client, worker)["income"]
+    assert income["waiting"] == "0.00"
     by_name = {h["name"]: h["amount"] for h in income["households"]}
     assert by_name["Kumar family"] == "5500.00" and "1200.00" in by_name.values()
     assert income["total"] == "6700.00" and income["other"] == "0.00"
@@ -93,10 +111,12 @@ def test_money_from_households_counts_on_the_day_it_was_paid(client, job, onboar
 def test_an_advance_counts_once_when_it_is_given(client, job):
     worker, employer, employment_id = job
     advance = give_advance(client, employer, employment_id, 2000, given_on=date(2026, 12, 3)).json()
+    confirm_all(client, worker, employment_id)
     assert plan(client, worker)["income"]["total"] == "2000.00"
     # Taking it back from the salary is not new money, and paying it back moves no money.
     assert deduct(client, employer, employment_id, advance["id"], 800).status_code == 201
     pay(client, employer, employment_id, 4200)
+    confirm_all(client, worker, employment_id)
     assert plan(client, worker)["income"]["total"] == "6200.00"
 
 
@@ -104,6 +124,7 @@ def test_voided_and_disputed_records_do_not_count(client, job):
     worker, employer, employment_id = job
     wrong = pay(client, employer, employment_id, 1000).json()
     pay(client, employer, employment_id, 700)
+    confirm_all(client, worker, employment_id)
     url = f"{API}/employer/employments/{employment_id}/transactions/{wrong['id']}/void"
     assert client.post(url, json={"reason": "Entered twice"}, headers=employer.headers).status_code == 200
     never_arrived = pay(client, employer, employment_id, 300).json()
@@ -118,6 +139,7 @@ def test_voided_and_disputed_records_do_not_count(client, job):
 def test_expenses_and_other_income(client, job):
     worker, employer, employment_id = job
     pay(client, employer, employment_id, 5000)
+    confirm_all(client, worker, employment_id)
     for amount, category in [(1500, "rent"), ("820.50", "food"), (300, "food")]:
         assert write(client, worker, amount, category).status_code == 201
     write(client, worker, 600, "other_work", kind="income", note="Helped at a wedding")
@@ -141,6 +163,7 @@ def test_spending_more_than_came_in_is_shown_as_it_is(client, job):
 def test_six_months_side_by_side(client, job):
     worker, employer, employment_id = job
     pay(client, employer, employment_id, 5000, month=OCTOBER)
+    confirm_all(client, worker, employment_id)
     write(client, worker, 3000, day=date(2026, 10, 20))
     write(client, worker, 900, day=date(2026, 7, 31))
     write(client, worker, 111, day=date(2026, 6, 30))  # before the six months
@@ -323,6 +346,7 @@ def test_suggestions_use_the_last_complete_months(client, job):
     for month, spent in [(OCTOBER, 3000), (NOVEMBER, 4000)]:
         pay(client, employer, employment_id, 5000, month=month)
         write(client, worker, spent, day=month)
+    confirm_all(client, worker, employment_id)
     save(client, worker, 200)
     # Average: 5,000 came in, 3,500 went out.
     assert suggested(client, worker) == {
@@ -338,6 +362,7 @@ def test_suggestions_use_the_last_complete_months(client, job):
 def test_suggestion_when_more_goes_out_than_comes_in(client, job):
     worker, employer, employment_id = job
     pay(client, employer, employment_id, 5000, month=NOVEMBER)
+    confirm_all(client, worker, employment_id)
     write(client, worker, "5614.20", day=NOVEMBER)
     assert suggested(client, worker)["spent_more"] == {"amount": "610.00"}
 

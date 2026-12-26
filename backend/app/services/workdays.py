@@ -40,6 +40,8 @@ from app.schemas.workdays import (
     CalendarOut,
     DayEntry,
     MonthSummary,
+    NextVisit,
+    NextWorkday,
     TodayWork,
     VisitOut,
 )
@@ -49,6 +51,8 @@ from app.services.placement_events import household_label
 ONE_DAY = timedelta(days=1)
 # After this time somebody who is still "at work" simply forgot to check out.
 LONGEST_VISIT = timedelta(hours=16)
+# How far the home page looks for the next day of work.
+LOOK_AHEAD_DAYS = 14
 
 
 # --------------------------------------------------------------------------- rules
@@ -341,10 +345,60 @@ def other_name(db: Session, employment: Employment, viewer: Role) -> str:
     return household_label(db, employment.employer_id)
 
 
+def _mark_overlaps(entries: list[DayEntry], names: dict[uuid.UUID, str], day: date, histories: dict) -> None:
+    """Two homes expect the worker at the same time. Only for the worker: a home never learns about other homes."""
+    planned = [
+        (entry, shown, visit)
+        for entry in entries
+        if not histories[entry.employment_id].is_off(day)
+        for shown, visit in zip(entry.visits, histories[entry.employment_id].visits(day), strict=True)
+    ]
+    for entry, shown, visit in planned:
+        shown.overlaps = sorted(
+            {
+                names[other.employment_id]
+                for other, _, theirs in planned
+                if other is not entry and visit.start < theirs.end and theirs.start < visit.end
+            }
+        )
+
+
+def next_workday(db: Session, employments: list[Employment]) -> NextWorkday | None:
+    """The next day with agreed times that have not passed yet, without holidays and approved leave."""
+    now = business_now()
+    today = now.date()
+    histories = load(db, employments, today, today + ONE_DAY * LOOK_AHEAD_DAYS, now)
+    for day in (today + ONE_DAY * n for n in range(LOOK_AHEAD_DAYS + 1)):
+        visits = [
+            (visit, employment)
+            for employment in employments
+            if not histories[employment.id].is_off(day)
+            for visit in histories[employment.id].visits(day)
+            if visit.end > now
+        ]
+        if visits:
+            visits.sort(key=lambda found: found[0].start)
+            return NextWorkday(
+                day=day,
+                visits=[
+                    NextVisit(
+                        employment_id=employment.id,
+                        name=other_name(db, employment, Role.WORKER),
+                        start_time=f"{visit.start:%H:%M}",
+                        end_time=f"{visit.end:%H:%M}",
+                    )
+                    for visit, employment in visits
+                ],
+            )
+    return None
+
+
 def today_for(db: Session, employments: list[Employment], viewer: Role) -> list[TodayWork]:
     today = business_now().date()
     histories = load(db, employments, today, today)
     items = [histories[e.id].today_work(other_name(db, e, viewer)) for e in employments]
+    if viewer is Role.WORKER:
+        _mark_overlaps(items, {i.employment_id: i.name for i in items}, today, histories)
     # People at work first, then in the order of the day.
     return sorted(
         items,
@@ -362,10 +416,13 @@ def calendar(db: Session, employments: list[Employment], viewer: Role, month: da
     jobs = list(_during(employments, month))
     last = month_end(month)
     histories = load(db, jobs, month, last)
+    names = {e.id: other_name(db, e, viewer) for e in jobs}
     days = []
     for day in (month + ONE_DAY * n for n in range(last.day)):
         entries = [entry for e in jobs if (entry := histories[e.id].entry(day))]
         if entries:
+            if viewer is Role.WORKER:
+                _mark_overlaps(entries, names, day, histories)
             entries.sort(key=lambda i: i.visits[0].start_time if i.visits else "99")
             days.append(CalendarDay(day=day, entries=entries))
     return CalendarOut(
@@ -374,7 +431,7 @@ def calendar(db: Session, employments: list[Employment], viewer: Role, month: da
         jobs=[
             CalendarJob(
                 employment_id=e.id,
-                name=other_name(db, e, viewer),
+                name=names[e.id],
                 active=e.status == EmploymentStatus.ACTIVE.value,
                 summary=histories[e.id].summary(month),
                 open_record=histories[e.id].open_record(),

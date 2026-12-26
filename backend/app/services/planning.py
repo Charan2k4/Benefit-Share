@@ -1,8 +1,9 @@
 """The worker's money plan: what came in, what went out, what is put aside.
 
 * Money from households comes from the salary records and is never typed again.
-  It counts on the day it was paid. Voided records do not count, and neither
-  do records the worker disputes: only the worker knows what really arrived.
+  It counts on the day it was paid, and only as much as the worker confirmed:
+  a payment written down by a household is not proof that the money arrived.
+  What waits for the worker's answer is shown apart.
 * Voluntary help from households (assistance.py) counts too, on its own line.
 * Expenses and other income are written down by the worker.
 * Nothing here is visible to employers, societies or agencies.
@@ -21,7 +22,17 @@ from sqlalchemy.orm import Session
 from app.core.constants import TransactionType, WorkerResponse
 from app.core.dates import add_months, business_today, format_month, month_end, month_start
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
-from app.models import Employment, MoneyEntry, Profile, SavingsEntry, SavingsGoal, WorkerProfile
+from app.models import (
+    AssistanceContribution,
+    Employment,
+    MoneyEntry,
+    Profile,
+    SalaryAdvance,
+    SalaryTransaction,
+    SavingsEntry,
+    SavingsGoal,
+    WorkerProfile,
+)
 from app.models.base import utcnow
 from app.repositories.employment import EmploymentRepository
 from app.repositories.salary import SalaryRepository
@@ -45,7 +56,7 @@ from app.schemas.planning import (
 from app.services import assistance
 from app.services.placement_events import household_label
 from app.services.records import require_recent, save_once
-from app.services.salary_calc import ZERO, money
+from app.services.salary_calc import ZERO, money, received_by_worker
 
 TREND_MONTHS = 6
 NEWEST_ENTRIES = 10
@@ -63,8 +74,18 @@ class _Month:
     households: dict[uuid.UUID, Decimal] = field(default_factory=lambda: defaultdict(lambda: ZERO))
     help: Decimal = ZERO
     other: Decimal = ZERO
+    waiting: Decimal = ZERO
     disputed: Decimal = ZERO
     expenses: dict[str, Decimal] = field(default_factory=lambda: defaultdict(lambda: ZERO))
+
+    def arrived(self, record: SalaryTransaction | SalaryAdvance | AssistanceContribution) -> Decimal:
+        """What the worker confirmed. Notes the rest as waiting for an answer, or as not agreed."""
+        confirmed = received_by_worker(record)
+        if record.worker_status == WorkerResponse.PENDING.value:
+            self.waiting += money(record.amount)
+        else:
+            self.disputed += money(record.amount) - confirmed
+        return confirmed
 
     @property
     def income(self) -> Decimal:
@@ -93,19 +114,14 @@ def _months(
         target = months.get(month_start(day))
         if target is None or record.voided_at is not None:
             continue
-        if record.worker_status == WorkerResponse.DISPUTED.value:
-            target.disputed += money(record.amount)
-        else:
-            target.households[record.employment_id] += money(record.amount)
+        if arrived := target.arrived(record):
+            target.households[record.employment_id] += arrived
 
     for gift in assistance.received(db, worker.id):
         target = months.get(month_start(gift.given_on))
         if target is None:
             continue
-        if gift.worker_status == WorkerResponse.DISPUTED.value:
-            target.disputed += money(gift.amount)
-        else:
-            target.help += money(gift.amount)
+        target.help += target.arrived(gift)
 
     for entry in entries:
         target = months.get(month_start(entry.entry_date))
@@ -238,6 +254,7 @@ def plan(db: Session, worker: Profile, month: date) -> MoneyPlan:
             help=chosen.help,
             other=chosen.other,
             total=chosen.income,
+            waiting=chosen.waiting,
             disputed=chosen.disputed,
         ),
         expenses=ExpensesOut(

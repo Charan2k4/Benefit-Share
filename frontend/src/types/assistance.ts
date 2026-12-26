@@ -1,6 +1,9 @@
 /** Help with money from households, help with papers from volunteers (backend/app/schemas/help.py). */
+import type { SharedFile } from './account'
 import type { PaymentMethod, WorkerResponse } from './api'
 
+/** `gift`: nothing to pay back, `loan`: money to pay back, `other`: help that is not money. */
+export type AidKind = 'gift' | 'loan' | 'other'
 export type AidPurpose = 'health' | 'school' | 'rent' | 'family' | 'insurance' | 'pension' | 'other'
 
 /** Money a household says it gave. Never part of the salary. */
@@ -12,6 +15,9 @@ export interface Contribution {
   note: string | null
   worker_status: WorkerResponse
   worker_note: string | null
+  /** What the worker says they got. */
+  worker_amount: string | null
+  employer_reply: string | null
   voided_at: string | null
   void_reason: string | null
   created_at: string
@@ -20,12 +26,21 @@ export interface Contribution {
 interface HouseholdPart {
   id: string
   declined: boolean
+  /** There is an open promise, with or without an amount. */
+  offered: boolean
   /** Promised, but not given yet. */
   promised: string
   promise_note: string | null
+  /** Written down by the household. */
   given: string
+  /** Confirmed by the worker. */
+  received: string
   contributions: Contribution[]
+  /** Copies of papers the worker shared with this household. */
+  files: SharedFile[]
 }
+
+export type AidState = 'draft' | 'shared' | 'offered' | 'partly' | 'received' | 'closed'
 
 export interface AskedHousehold extends HouseholdPart {
   employer_id: string
@@ -37,29 +52,39 @@ export interface AskedHousehold extends HouseholdPart {
 /** The worker's own request. */
 export interface AidRequest {
   id: string
+  state: AidState
+  kind: AidKind
   purpose: AidPurpose
-  amount: string
+  amount: string | null
+  repay_plan: string | null
   message: string | null
   needed_by: string | null
   open: boolean
   created_at: string
+  shared_at: string | null
   closed_at: string | null
   given: string
+  received: string
   promised: string
-  still_needed: string
+  /** Null: no amount was asked for. */
+  still_needed: string | null
   households: AskedHousehold[]
+  /** The jobs a draft is meant for. Those households cannot see it. */
+  draft_homes: string[]
 }
 
 /** What a household sees. `id` is its own part of the request. */
 export interface SharedAid extends HouseholdPart {
   worker_name: string
+  kind: AidKind
   purpose: AidPurpose
-  amount: string
+  amount: string | null
+  repay_plan: string | null
   message: string | null
   needed_by: string | null
   open: boolean
   created_at: string
-  still_needed: string
+  still_needed: string | null
 }
 
 export type HelpKind = 'identity_papers' | 'bank' | 'ration_card' | 'scheme' | 'health_papers' | 'school_papers' | 'letters' | 'other'
@@ -69,7 +94,6 @@ export type MatchStatus = 'offered' | 'accepted' | 'declined' | 'withdrawn' | 'e
 interface PaperHelp {
   id: string
   kind: HelpKind
-  details: string | null
   city: string
   area: string | null
   /** Empty: any time. */
@@ -92,6 +116,7 @@ export interface VolunteerOffer {
 }
 
 export interface PaperHelpRequest extends PaperHelp {
+  details: string | null
   status: 'open' | 'matched' | 'done' | 'cancelled'
   closed_at: string | null
   offers: VolunteerOffer[]
@@ -103,7 +128,7 @@ export interface PaperHelpHome {
   suggested_area: string | null
 }
 
-/** A request as volunteers see it: without a name or a number. */
+/** A request as volunteers see it: without a name, a number or the worker's own words. */
 export interface OpenPaperHelp extends PaperHelp {
   near: boolean
 }
@@ -112,7 +137,10 @@ export interface OpenPaperHelp extends PaperHelp {
 export interface VolunteerMatch extends PaperHelp {
   status: MatchStatus
   message: string | null
+  /** Only while the worker has said yes, like the two below. */
   worker: { name: string; phone: string | null } | null
+  details: string | null
+  files: SharedFile[]
 }
 
 export interface VolunteerDetails {

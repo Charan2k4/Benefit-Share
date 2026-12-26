@@ -23,16 +23,16 @@ export function Disclosure({
     <details
       open={open}
       onToggle={onOpen && ((event) => event.currentTarget.open && onOpen())}
-      className="group rounded-2xl border border-sand-200 bg-white shadow-sm"
+      className="group border-t border-sand-300 last:border-b"
     >
-      <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-5 py-3 hover:bg-sand-50 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-3 py-3 hover:bg-sand-100 [&::-webkit-details-marker]:hidden">
         <span>
-          <span className="block text-lg font-bold text-ink">{title}</span>
+          <span className="block text-lg font-semibold text-brand-700">{title}</span>
           {summary && <span className="block text-sm text-muted">{summary}</span>}
         </span>
         <ChevronDown className="size-6 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
       </summary>
-      <div className="border-t border-sand-200 px-5 py-5">{children}</div>
+      <div className="pb-6 pt-1">{children}</div>
     </details>
   )
 }

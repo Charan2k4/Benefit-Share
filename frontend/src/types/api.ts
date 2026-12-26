@@ -1,9 +1,12 @@
 /** Types mirroring the FastAPI response schemas (backend/app/schemas). */
-import type { TodayWork } from './workdays'
+import type { Agreement, Clash, ClosingSummary, RecordStep, ScheduleChange, WorkQuestion } from './records'
+import type { NextWorkday, TodayWork } from './workdays'
 
+export * from './account'
 export * from './assistance'
 export * from './passport'
 export * from './planning'
+export * from './records'
 export * from './welfare'
 export * from './workdays'
 
@@ -22,6 +25,9 @@ export interface Profile {
   preferred_language: string
   role: Role
   account_status: string
+  /** The person still has to agree to the current terms and privacy policy. */
+  needs_terms: boolean
+  terms_accepted_at: string | null
   created_at: string
   updated_at: string
 }
@@ -54,6 +60,10 @@ export interface MeResponse {
   phone: string | null
   has_profile: boolean
   profile: Profile | null
+  /** The version of the terms and the privacy policy that counts now. */
+  terms_version: string
+  /** Set while the account waits to be closed. */
+  deletion_on: string | null
   application: OrganisationApplication | null
   recovery: RecoveryRequest | null
 }
@@ -62,6 +72,10 @@ export interface WorkerDetails {
   general_location: string | null
   profile_information: string | null
   verification_status: 'unverified' | 'pending' | 'verified' | 'rejected'
+  /** Households, agencies and societies may see the area. */
+  share_location: boolean
+  /** Agencies and societies may send invitations. */
+  allow_invitations: boolean
   updated_at: string
 }
 
@@ -111,6 +125,8 @@ export interface WorkerDashboardData {
   alerts: DashboardAlert[]
   households: EmploymentSummary[]
   today: TodayWork[]
+  /** Null: no agreed times in the next two weeks. */
+  next_workday: NextWorkday | null
   this_month: ConsolidatedMonth
   pending_requests: number
   pending_acknowledgements: number
@@ -126,6 +142,10 @@ export interface EmployerDashboardData {
   this_month: ConsolidatedMonth
   pending_requests: number
   open_disputes: number
+  leave_requests: number
+  letters_to_create: number
+  /** Days of work the household confirmed this month. */
+  days_confirmed: number
   notifications: NotificationList
 }
 
@@ -145,6 +165,8 @@ export interface SocietyDashboardData {
   society: Society
   stats: SocietyStats
   alerts: DashboardAlert[]
+  /** Police checks that end soon or have ended, the most urgent first. */
+  ending_checks: { worker_id: string; worker: string; valid_until: string; expired: boolean }[]
   notifications: NotificationList
 }
 
@@ -339,6 +361,7 @@ export interface EmploymentSummary {
   current_salary: Money | null
   /** Monthly salary ÷ hours per month. Only for comparing households. */
   hourly_pay: Money | null
+  agreement: Agreement
   worker: PartyWorker | null
   employer: PartyEmployer | null
 }
@@ -350,31 +373,20 @@ export interface EmploymentDetail extends EmploymentSummary {
   ended_reason: string | null
   created_at: string
   salary_history: SalaryArrangement[]
-  letter_available: boolean
+  /** The newest letter, and whether a detail changed since then. */
+  letter_issued_at: string | null
+  letter_is_current: boolean
+  /** Newest first. */
+  questions: WorkQuestion[]
+  /** New times that wait for an answer. */
+  schedule_change: ScheduleChange | null
+  /** Only for the worker. */
+  clashes: Clash[]
+  ended_by: 'worker' | 'employer' | null
+  end_confirmed_at: string | null
+  closing_summary: ClosingSummary | null
   /** Tell the employer when the worker is late. Null for the worker. */
   arrival_alerts: boolean | null
-}
-
-export interface EmploymentLetter {
-  reference: string
-  generated_at: string
-  status: EmploymentStatus
-  worker_name: string
-  employer_name: string
-  household_name: string | null
-  household_address: string | null
-  society_name: string | null
-  city: string | null
-  work_description: string
-  work_schedule: string | null
-  schedule: WorkSchedule | null
-  payment_day: number | null
-  start_date: string
-  end_date: string | null
-  monthly_salary: Money | null
-  salary_effective_from: string | null
-  employer_confirmed_at: string
-  worker_acknowledged_at: string | null
 }
 
 export interface ApprovalInput {
@@ -408,8 +420,11 @@ export interface MessagePreferences extends Record<MessageTopic, boolean> {
   whatsapp_available: boolean
   /** True: messages are only simulated, nothing is sent. */
   whatsapp_test_mode: boolean
+  sms_available: boolean
+  sms_test_mode: boolean
   phone_verified: boolean
   whatsapp_on: boolean
+  sms_on: boolean
 }
 
 // ---------------------------------------------------------------------------- M5: salary
@@ -418,7 +433,19 @@ export type PaymentMethod = 'cash' | 'upi' | 'bank_transfer' | 'cheque' | 'other
 export type WorkerResponse = 'pending' | 'acknowledged' | 'disputed'
 export type AdvanceStatusValue = 'outstanding' | 'partially_recovered' | 'recovered' | 'waived'
 
-export interface SalaryTransaction {
+/** What both sides said about a payment or an advance. */
+export interface RecordAnswers {
+  worker_status: WorkerResponse
+  worker_note: string | null
+  /** What the worker says they got. */
+  worker_amount: Money | null
+  worker_responded_at: string | null
+  employer_reply: string | null
+  employer_replied_at: string | null
+  history: RecordStep[]
+}
+
+export interface SalaryTransaction extends RecordAnswers {
   id: string
   employment_id: string
   transaction_type: TransactionType
@@ -432,15 +459,12 @@ export interface SalaryTransaction {
   hourly_rate: Money | null
   reason: string | null
   notes: string | null
-  worker_status: WorkerResponse
-  worker_note: string | null
-  worker_responded_at: string | null
   voided_at: string | null
   void_reason: string | null
   created_at: string
 }
 
-export interface SalaryAdvance {
+export interface SalaryAdvance extends RecordAnswers {
   id: string
   employment_id: string
   amount: Money
@@ -449,27 +473,37 @@ export interface SalaryAdvance {
   status: AdvanceStatusValue
   recovered: Money
   remaining: Money
-  worker_status: WorkerResponse
-  worker_note: string | null
   voided_at: string | null
   void_reason: string | null
   created_at: string
 }
 
-export interface MonthSummary {
-  month: string
-  active: boolean
-  salary_set: boolean
+/** The money of one month. A payment counts as received only after the worker confirmed it. */
+interface MonthFigures {
   agreed_salary: Money
   adjustments: Money
   overtime: Money
   due: Money
+  /** Salary payments the household recorded. */
   payments: Money
   advance_deductions: Money
+  /** Still to be paid, as the household recorded it. */
   outstanding: Money
   bonuses: Money
   advances_given: Money
   total_received: Money
+  /** Salary payments the worker confirmed. */
+  confirmed: Money
+  /** Salary payments the worker has not answered yet. */
+  waiting: Money
+  /** Still to come: due − confirmed − advance taken back. */
+  to_receive: Money
+}
+
+export interface MonthSummary extends MonthFigures {
+  month: string
+  active: boolean
+  salary_set: boolean
 }
 
 export interface EmploymentSalaryOverview {
@@ -477,6 +511,7 @@ export interface EmploymentSalaryOverview {
   viewer_role: 'worker' | 'employer'
   current_salary: Money | null
   total_outstanding: Money
+  total_to_receive: Money
   advance_balance: Money
   months: MonthSummary[]
   transactions: SalaryTransaction[]
@@ -491,20 +526,12 @@ export interface HouseholdMonthRow {
   work_description: string
   summary: MonthSummary
   total_outstanding: Money
+  total_to_receive: Money
 }
 
-export interface MonthTotals {
-  agreed_salary: Money
-  adjustments: Money
-  overtime: Money
-  due: Money
-  payments: Money
-  advance_deductions: Money
-  outstanding: Money
-  bonuses: Money
-  advances_given: Money
-  total_received: Money
+export interface MonthTotals extends MonthFigures {
   total_outstanding_all_months: Money
+  total_to_receive_all_months: Money
 }
 
 export interface ConsolidatedMonth {
@@ -549,7 +576,8 @@ export type RosterStatus = 'invited' | 'active' | 'declined' | 'ended'
 export interface RosterWorker {
   id: string
   name: string
-  phone: string
+  /** Null: the worker closed the account. */
+  phone: string | null
   status: RosterStatus
   note: string | null
   invited_at: string
@@ -598,11 +626,17 @@ export interface Placement {
   id: string
   status: PlacementStatus
   agency_name: string
-  agency_phone: string
+  agency_phone: string | null
   worker_name: string
   household: HouseholdPreview
   work_description: string
   work_schedule: string | null
+  /** The days as the agency planned them, 1 = Monday … 7 = Sunday. */
+  work_days: number[] | null
+  /** Comes only until somebody who is on leave is back. */
+  stand_in: boolean
+  stand_in_until: string | null
+  stands_in_for: string | null
   start_date: string | null
   message: string | null
   leave_from: string | null
@@ -622,12 +656,47 @@ export interface ReplacementRequest {
   id: string
   placement_id: string
   status: 'open' | 'filled' | 'cancelled' | 'closed'
+  requested_by: 'household' | 'agency'
+  /** Only until the worker is back from leave. */
+  stand_in: boolean
   reason: string
   needed_from: string | null
+  needed_until: string | null
   created_at: string
   closed_at: string | null
+  close_note: string | null
   worker_name: string
+  /** The worker who came instead. */
+  filled_by: string | null
+  /** Workers who were asked and have not said no. */
+  offered_to: string[]
   household: HouseholdPreview
+  work_description: string
+}
+
+/** Today according to the agency's plan. Nobody checked whether the worker arrived. */
+export interface PlannedPlacement {
+  state: 'planned' | 'day_off' | 'on_leave' | 'days_unknown' | 'not_started'
+  placement: Placement
+}
+
+/** For the agency's monthly bill: who was placed where, and for how long. No wages. */
+export interface MonthlyPlacements {
+  month: string
+  workers: number
+  households: number
+  started: number
+  ended: number
+  placements: {
+    placement_id: string
+    worker_name: string
+    household: string
+    first_day: string
+    /** Null: still placed. */
+    last_day: string | null
+    days: number
+    stand_in: boolean
+  }[]
 }
 
 export interface AgencyDashboardData {
@@ -640,6 +709,10 @@ export interface AgencyDashboardData {
     on_leave: number
     waiting_for_household: number
     open_replacements: number
+    /** Planned for today, not checked. */
+    working_today: number
+    /** Different workers who were placed for at least one day of this month. */
+    placed_this_month: number
   }
   households: { household: HouseholdPreview; placements: Placement[] }[]
   alerts: DashboardAlert[]

@@ -28,14 +28,19 @@ Update Supabase as described in [database/README.md](../database/README.md) and 
 
 3. Open `https://<your-service>.onrender.com/api/v1/health/ready`. It must show `"database":"ok"`.
 
-**Free plan.** The server sleeps after 15 minutes without visitors, and the next visitor waits about a minute. Reminders
-and WhatsApp messages also wait while it sleeps. For real use, choose a paid plan. `BACKGROUND_JOBS=true` then sends
+**Free plan.** The server sleeps after 15 minutes without visitors, and the next visitor waits about a minute. Reminders,
+WhatsApp messages, SMS and the closing of accounts also wait while it sleeps. For real use, choose a paid plan. `BACKGROUND_JOBS=true` then sends
 them every minute. (Alternative: set it to `false` and run `python -m app.cli run-jobs` from a scheduler.)
 
 **Operator commands** run on your own computer, with the project's `DATABASE_URL` in `backend/.env`. The free plan has no
 shell. Also set `FRONTEND_URL` there to the real address before you create invitation links.
 
-`SUPABASE_SECRET_KEY` is not needed on Render. Only two commands on your computer use it.
+`SUPABASE_SECRET_KEY` is optional on Render. It is needed where accounts are closed: that happens in `run-jobs`, 7 days after a
+person asked for it. Either set it on Render, or leave it out and run `python -m app.cli run-jobs` regularly on a computer that has it.
+Without it nothing is deleted, and `python -m app.cli list-deletions` shows who is waiting. The key opens everything, so
+never put it into the app or into Git.
+
+WhatsApp and SMS for news have their own values: [whatsapp-setup.md](whatsapp-setup.md).
 
 ## 3. App on Vercel
 
@@ -49,6 +54,11 @@ shell. Also set `FRONTEND_URL` there to the real address before you create invit
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | The publishable key. Never the secret key: the app refuses to use it |
 | `VITE_API_BASE_URL` | `https://<your-service>.onrender.com` |
 | `VITE_APP_URL` | The address of the app |
+| `VITE_OPERATOR_NAME`, `VITE_OPERATOR_ADDRESS` | Who runs BenefitShare. Shown in the privacy policy and the terms |
+| `VITE_GRIEVANCE_NAME`, `VITE_GRIEVANCE_CONTACT` | The person for complaints about personal data, and how to reach them |
+
+The last four are never invented: while one is empty, the page marks the gap and says that details are missing. The texts are in
+`frontend/src/legal/`. They describe what the app does, but nobody with legal training has read them yet.
 
 4. Deploy. After changing a variable, deploy again: the values are built into the files.
 
@@ -61,18 +71,44 @@ shell. Also set `FRONTEND_URL` there to the real address before you create invit
 ## 5. Check
 
 - [ ] Open the app, choose a language, open a page and reload it. It must not show "404".
-- [ ] Register a household with a real email address and open the link in the email.
-- [ ] Log in as a worker with a test number.
+- [ ] Log in as a worker and as a household with two test numbers.
+- [ ] Create a second household with a real email address and open the link in the email.
+- [ ] Open *Privacy policy* and *Terms of use* on the first page. No gap may be marked.
+- [ ] As the worker: *Help > Papers > Copies of my papers*, add a photo, open it, share it with the household, take it back.
 - [ ] Make a Household Code, open the QR code, scan it with another phone.
 - [ ] Open the browser's developer tools > Console: no message about "Content Security Policy" or "CORS".
 - [ ] Android, Chrome: *Profile > Put BenefitShare on my phone*. iPhone, Safari: Share > *Add to Home Screen*.
 - [ ] `curl -I https://<app>/connect/ABCD2345` shows `x-robots-tag: noindex, nofollow`.
 
-## What the installed website does without internet
+## What happens without internet or without the backend
 
-It opens and says that it cannot reach the server. Nothing can be read or recorded offline. The service worker
-([frontend/public/sw.js](../frontend/public/sw.js)) keeps only the app's own files. Personal, salary and login data are
-never stored by it; a browser test checks that. Installing needs https, which Vercel provides.
+* **A page that is open** stays readable. One line at the top says that BenefitShare cannot be reached and when the information
+  was loaded, and the app tries again by itself. What was loaded is kept only in the memory of the page.
+* **Saving** does not work and does not pretend to. The form stays as it was typed and says that nothing was saved. Long forms keep
+  what was typed when the page reloads (`sessionStorage`), marked as *not sent yet*, until they are sent or the person logs out.
+  Nothing is sent later on its own.
+* **After opening the app again** it opens and says that it cannot reach the server. The service worker
+  ([frontend/public/sw.js](../frontend/public/sw.js)) keeps only the app's own files. Personal, salary and login data are never
+  stored by it; a browser test checks that. Installing needs https, which Vercel provides.
+
+## A demo website
+
+Visitors choose *worker*, *household*, *society* or *agency* and look around in sample data, without a password. They can open
+everything and change nothing. Every page says that the people are invented.
+
+The demo is a second installation with **its own Supabase project**. It can never touch real data: the backend refuses to start with
+`DEMO_MODE=true` and `ENVIRONMENT=production` together, and `seed-demo` refuses to run in production.
+
+1. Create a new Supabase project. Fill `backend/.env` on your computer with **its** values, `ENVIRONMENT=development`,
+   `SUPABASE_SECRET_KEY` and `DEMO_MODE=true`. Look twice at `SUPABASE_URL`.
+2. ```bash
+   alembic upgrade head
+   python -m app.cli load-schemes
+   python -m app.cli seed-demo --confirm
+   ```
+3. Render: a second service with these values and `ENVIRONMENT=staging` (without the secret key). Vercel: a second project with
+   `VITE_DEMO_MODE=true` and the address of that service.
+4. Put the old values back into `backend/.env`.
 
 ## Before real people use it
 

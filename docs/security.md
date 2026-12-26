@@ -37,11 +37,17 @@
 | Agency forcing a worker into a job, or reading private data | Every placement needs the yes of worker and household; agencies get no salary, other homes or passport | `services/placements.py` | `test_agencies.py` |
 | Employer or society reading savings, expenses, schemes, papers | No address returns them to anybody but the worker; the tables have no access from the app's key at all | `services/planning.py` … | `test_planning.py`, `test_database_access.py` |
 | Shared passport found or kept for ever | 256-bit link, only its hash is stored, end date, stop button, `noindex` | `services/passport.py`, `vercel.json` | `test_passport.py` |
+| Copies of papers opened by somebody else | Private bucket, own folder for each worker, sharing with one named person for as long as the worker wants, every opening is written down | `migrations/0013…`, `services/files.py` | `test_files.py` |
+| A photo of a paper tells where it was taken | The app draws every photo again before uploading, which leaves the place out | `services/paperFiles.ts` | |
+| A one-sided entry passed off as agreed | Each record says who entered it and whether the other side confirmed; "confirmed" is never set by the side that entered it | `services/work_records.py` | `test_work_records.py` |
+| Closing somebody else's account | Login within the last 10 minutes, a clear yes, 7 days to change one's mind | `services/account_deletion.py` | `test_account_closing.py` |
+| The demo reaching real data | Own project; refuses to start in production; its sessions can only read | `services/demo_access.py`, `core/config.py` | `test_demo.py` |
+| A message on the locked screen tells too much | WhatsApp and SMS name no amounts, papers or reasons | `services/message_templates.py` | `test_messages.py` |
 | Volunteer misusing contacts | Approval by the operator; names and numbers only while the worker accepts the help | `services/volunteers.py` | `test_volunteers.py` |
 | Forged WhatsApp reports | Signature of every report is checked | `integrations/whatsapp.py` | `test_messages.py` |
 | Formulas in downloaded spreadsheets | Cells that begin like a formula are written as text | `services/spreadsheet.py` | `test_society_management.py` |
 | Foreign scripts in a page | Content Security Policy: only the app's own scripts | `frontend/vercel.json` | browser tests fail on any violation |
-| Private data left on a phone | The service worker keeps only the app's files; the Android app makes no backups; shared files are deleted at the next start | `public/sw.js`, `AndroidManifest.xml`, `phoneApp.ts` | `e2e/install.spec.ts`, `phone.test.tsx` |
+| Private data left on a phone | The service worker keeps only the app's files; the login of the phone app is in the Keystore or Keychain; no backups; shared files are deleted at the next start; unfinished forms end with the window or the login | `public/sw.js`, `secureSession.ts`, `AndroidManifest.xml`, `phoneApp.ts`, `drafts.ts` | `e2e/install.spec.ts`, `phone.test.tsx` |
 | Privileged Supabase key placed in the frontend | The app refuses to start with an `sb_secret_` key or a `service_role` JWT | `utils/env.ts` | `env.test.ts` |
 
 ## Roles
@@ -49,7 +55,7 @@
 | Role | How it is obtained |
 |---|---|
 | `worker` | Public: confirmed mobile number |
-| `employer` | Public: confirmed email |
+| `employer` | Public: confirmed mobile number or email |
 | `society_admin` | Invitation (from the operator or an administrator of the same society), or an approved application |
 | `staffing_agency` | Approved application |
 
@@ -66,12 +72,14 @@ consistent.
 1. **A copied access token works until it expires**, also after logging out (Supabase's default: one hour). A shorter time can be
    set in Supabase.
 2. **The operator is trusted.** Whoever has `DATABASE_URL` can read everything. Give it to as few people as possible.
-3. **The login is stored in the browser** (local storage), as supabase-js does. The Content Security Policy keeps foreign scripts out.
+3. **On the website, the login is stored in the browser** (local storage), as supabase-js does. The Content Security Policy keeps
+   foreign scripts out. The phone app uses the Keystore or Keychain.
 4. **No CAPTCHA** for SMS codes. Supabase's own limits protect until one is added.
 5. **Limits count per account, not per internet address.** Pages without a login (invitation, shared passport) are protected by links
    that cannot be guessed.
 6. **Documents are not digitally signed.** They say that they come from entries of the users.
-7. **Accounts cannot be deleted in the app yet**, see [remaining-setup.md](remaining-setup.md).
+7. **Closing an account needs the secret key** on the server or computer that runs `run-jobs`. Without it the request waits, and the
+   operator sees it with `list-deletions`.
 8. **An outside security test** has not been done.
 
 ## Operational rules
@@ -79,5 +87,5 @@ consistent.
 * Never put the `service_role` key or `DATABASE_URL` in the frontend or in git.
 * Rotate the database password if `backend/.env` is ever shared.
 * Invitation links are secrets: send them privately and only to the invitee.
-* Use `SUPABASE_SECRET_KEY` only on the operator's computer, and only for `approve-recovery` and `seed-demo`.
+* Use `SUPABASE_SECRET_KEY` only for `approve-recovery`, `seed-demo` and the jobs that close accounts. Keep it out of the app and out of Git.
 * Run the PostgreSQL tests ([testing-guide.md](testing-guide.md)) whenever a table or policy changes.

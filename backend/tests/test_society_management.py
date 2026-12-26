@@ -418,8 +418,11 @@ def test_police_checks_that_end(client, society_admin, worker):
         body = check("police", today - timedelta(days=back), valid_until=(today + timedelta(days=left)).isoformat())
         call(client, society_admin, "POST", path, body, 201)
         assert police() == {expected}
-        warned = "society_checks_ending" in alert_codes(client, society_admin, "society")
-        assert warned == (expected != "valid")
+        alerts = alert_codes(client, society_admin, "society")
+        warned = {"expired": "society_checks_expired", "ends_soon": "society_checks_ending"}.get(expected)
+        assert {code for code in alerts if code.startswith("society_checks_")} == ({warned} if warned else set())
+        listed = call(client, society_admin, "GET", "/society/dashboard")["ending_checks"]
+        assert [c["expired"] for c in listed] == ([expected == "expired"] if warned else [])
     # A police check does not say who somebody is.
     assert of_worker(client, society_admin, entry_id)["verification_status"] == "unverified"
 
@@ -479,7 +482,9 @@ def rows(client, admin, name):
     assert response.status_code == 200
     assert response.headers["content-type"] == "text/csv; charset=utf-8"
     assert response.content.startswith(b"\xef\xbb\xbf")
-    return list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
+    *table, empty, notice = csv.reader(io.StringIO(response.content.decode("utf-8-sig")))
+    assert empty == [] and notice[0].startswith("This file holds no wages.")
+    return table
 
 
 def test_files_for_a_spreadsheet(client, society_admin, onboard, worker, home):

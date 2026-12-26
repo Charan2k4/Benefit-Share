@@ -14,6 +14,8 @@ class PublicOnboardingRequest(StrictModel):
     account_type: Literal["worker", "employer"]
     full_name: FullName
     preferred_language: Language = "en"
+    # Ticked in the form. Without it the app asks on the first page after the login.
+    accept_terms: bool = False
     # Employers may give a contact number. A worker's number is never taken from
     # here: it is the one Supabase confirmed with an SMS code.
     phone: Phone = None
@@ -35,3 +37,4 @@ class SocietyAdminOnboardingRequest(StrictModel):
     full_name: FullName
     phone: Phone = None
     preferred_language: Language = "en"
+    accept_terms: bool = False

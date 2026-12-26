@@ -11,9 +11,13 @@ def in_list(column: str, values: Iterable[str]) -> str:
     return f"{column} IN ({quoted})"
 
 
+# The privacy policy and the terms that people agree to. After a change everybody is asked again.
+TERMS_VERSION = "2026-12"
+
+
 class Role(StrEnum):
-    WORKER = "worker"  # mobile number + SMS code
-    EMPLOYER = "employer"  # confirmed email
+    WORKER = "worker"  # confirmed mobile number
+    EMPLOYER = "employer"  # confirmed mobile number or email
     SOCIETY_ADMIN = "society_admin"  # invitation, or an approved application
     STAFFING_AGENCY = "staffing_agency"  # approved application
 
@@ -104,6 +108,50 @@ class EmploymentStatus(StrEnum):
     ENDED = "ended"
 
 
+class EndedBy(StrEnum):
+    WORKER = "worker"
+    EMPLOYER = "employer"
+    ACCOUNT_CLOSED = "account_closed"
+
+
+class QuestionTopic(StrEnum):
+    """What a worker can say is not right about a job."""
+
+    SALARY = "salary"
+    START_DATE = "start_date"
+    END_DATE = "end_date"
+    WORK = "work"
+    WORKING_TIMES = "working_times"
+    PAYMENT_DAY = "payment_day"
+    HOUSEHOLD = "household"
+    OTHER = "other"
+
+
+class QuestionStatus(StrEnum):
+    OPEN = "open"
+    CORRECTED = "corrected"  # the household changed the detail
+    KEPT = "kept"  # the household says it is right as it is
+    WITHDRAWN = "withdrawn"  # by the worker
+
+
+class EmploymentField(StrEnum):
+    """Details whose old and new values are kept when they change."""
+
+    WORK_DESCRIPTION = "work_description"
+    START_DATE = "start_date"
+    END_DATE = "end_date"
+    PAYMENT_DAY = "payment_day"
+
+
+class ProposalStatus(StrEnum):
+    """New working times that one side suggests and the other side answers."""
+
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+    CANCELLED = "cancelled"
+
+
 # --- M5: salary ----------------------------------------------------------------
 class TransactionType(StrEnum):
     SALARY_PAYMENT = "salary_payment"  # money paid against a month's salary
@@ -136,6 +184,17 @@ class WorkerResponse(StrEnum):
     DISPUTED = "disputed"
 
 
+class RecordAction(StrEnum):
+    """One step in the life of a payment or an advance."""
+
+    RECORDED = "recorded"
+    CONFIRMED = "confirmed"  # by the worker
+    DISPUTED = "disputed"  # by the worker
+    REPLIED = "replied"  # by the household, after the worker disagreed
+    CANCELLED = "cancelled"
+    WAIVED = "waived"
+
+
 # --- M6: attendance and leave ---------------------------------------------------
 class AttendanceStatus(StrEnum):
     PENDING = "pending"  # waiting for the household
@@ -157,6 +216,14 @@ class AttendanceAction(StrEnum):
     CANCELLED = "cancelled"
     CONFIRMED = "confirmed"
     DISPUTED = "disputed"
+    REOPENED = "reopened"  # the household took its confirmation back
+
+
+class LeaveReason(StrEnum):
+    SICK = "sick"
+    FAMILY = "family"
+    PERSONAL = "personal"
+    OTHER = "other"
 
 
 class LeaveStatus(StrEnum):
@@ -176,6 +243,39 @@ class SchemeCategory(StrEnum):
     FOOD = "food"
     HOME = "home"
     SAVINGS = "savings"
+    EDUCATION = "education"
+
+
+class SchemeGroup(StrEnum):
+    """The six headings of the scheme list."""
+
+    HEALTH = "health"
+    PENSION = "pension"
+    FINANCIAL = "financial"
+    EDUCATION = "education"
+    HOUSING = "housing"
+    OTHER = "other"
+
+
+SCHEME_GROUPS = {
+    SchemeCategory.HEALTH: SchemeGroup.HEALTH,
+    SchemeCategory.PENSION: SchemeGroup.PENSION,
+    SchemeCategory.INSURANCE: SchemeGroup.FINANCIAL,
+    SchemeCategory.FAMILY: SchemeGroup.FINANCIAL,
+    SchemeCategory.SAVINGS: SchemeGroup.FINANCIAL,
+    SchemeCategory.EDUCATION: SchemeGroup.EDUCATION,
+    SchemeCategory.HOME: SchemeGroup.HOUSING,
+    SchemeCategory.FOOD: SchemeGroup.OTHER,
+    SchemeCategory.WORKER_CARD: SchemeGroup.OTHER,
+}
+
+
+class ApplyAt(StrEnum):
+    """Where people apply for a scheme."""
+
+    ONLINE = "online"
+    OFFICE = "office"
+    BOTH = "both"
 
 
 class WelfareStatus(StrEnum):
@@ -183,12 +283,13 @@ class WelfareStatus(StrEnum):
 
     PLANNED = "planned"
     APPLIED = "applied"
+    PAPERS_NEEDED = "papers_needed"  # the office asked for more
     APPROVED = "approved"
     REJECTED = "rejected"
 
 
 class DocumentKind(StrEnum):
-    """Papers a worker can tick. No copies and no numbers are stored."""
+    """Papers a worker can tick. Their numbers are never stored; a copy only if the worker adds one."""
 
     AADHAAR = "aadhaar"
     AADHAAR_PHONE = "aadhaar_phone"  # a mobile number linked with Aadhaar
@@ -202,6 +303,13 @@ class DocumentKind(StrEnum):
     BIRTH_CERTIFICATE = "birth_certificate"
     MOTHER_CHILD_CARD = "mother_child_card"
     ESHRAM_CARD = "eshram_card"
+
+
+# A copy can also be of another paper.
+FILE_KINDS = (*(kind.value for kind in DocumentKind), "other")
+FILE_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf"}
+MAX_FILE_BYTES = 5 * 1024 * 1024
+FILE_BUCKET = "worker-files"
 
 
 class ExpenseCategory(StrEnum):
@@ -235,6 +343,12 @@ class AssistancePurpose(StrEnum):
     INSURANCE = "insurance"  # a share of an insurance, for example a government scheme
     PENSION = "pension"
     OTHER = "other"
+
+
+class AssistanceKind(StrEnum):
+    GIFT = "gift"  # a contribution, nothing to pay back
+    LOAN = "loan"  # the worker wants to pay it back
+    OTHER = "other"  # help that is not money
 
 
 class PaperHelpKind(StrEnum):
@@ -314,11 +428,16 @@ class CheckKind(StrEnum):
     REFERENCE = "reference"
 
 
+class MessageChannel(StrEnum):
+    WHATSAPP = "whatsapp"
+    SMS = "sms"
+
+
 class DeliveryStatus(StrEnum):
-    """A WhatsApp message. Only the provider's answers may move it past "queued"."""
+    """A WhatsApp message or SMS. Only the provider's answers may move it past "queued"."""
 
     QUEUED = "queued"
-    SENT = "sent"  # accepted by WhatsApp
+    SENT = "sent"  # accepted by the provider
     DELIVERED = "delivered"
     READ = "read"
     FAILED = "failed"

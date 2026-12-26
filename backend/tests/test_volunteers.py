@@ -250,8 +250,8 @@ def test_no_name_and_no_number_before_the_worker_says_yes(client, helper, worker
     ask(client, worker, details="I need to open an account")
     for user in (person, second):
         seen = home(client, user)["open_requests"][0]
-        assert seen["details"] == "I need to open an account"
-        assert "name" not in seen and "worker" not in seen and "phone" not in seen
+        # What the worker wrote is only for the volunteer the worker says yes to.
+        assert not {"details", "name", "worker", "phone"} & set(seen)
         after = offer(client, user, message="I can come on Sunday")
         text = json.dumps(after.json())
         assert after.status_code == 200 and "Lakshmi" not in text and worker.phone not in text

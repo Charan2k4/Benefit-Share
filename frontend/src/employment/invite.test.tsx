@@ -69,7 +69,7 @@ describe('opening an invitation link', () => {
   it('asks a signed-out visitor to log in, remembers the code and shows nothing about the home', async () => {
     open()
     expect(await screen.findByRole('heading', { name: 'A household invites you' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/login?with=phone')
+    expect(screen.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/login?for=worker')
     expect(JSON.parse(localStorage.getItem('benefitshare.householdCode')!).value).toBe('ABCD2345')
     expect(api.previewHousehold).not.toHaveBeenCalled()
     expect(document.body.textContent).not.toMatch(/kumar/i)
@@ -84,7 +84,7 @@ describe('opening an invitation link', () => {
 
   it('continues after the login where the invitation started', async () => {
     localStorage.setItem('benefitshare.householdCode', JSON.stringify({ value: 'ABCD2345', at: Date.now() }))
-    renderWithProviders(<AppRoutes />, { auth: signedInAs('worker'), route: '/login?with=phone' })
+    renderWithProviders(<AppRoutes />, { auth: signedInAs('worker'), route: '/login?for=worker' })
     expect(await screen.findByText('Is this the right home?')).toBeInTheDocument()
     expect(localStorage.getItem('benefitshare.householdCode')).toBeNull()
   })

@@ -9,7 +9,6 @@ import { formatTime } from '@/utils/money'
  * see the same time even if a phone is set to another time zone.
  */
 export const clockOf = (moment: string) => moment.slice(11, 16)
-export const dayOf = (moment: string) => moment.slice(0, 10)
 
 /** Times and durations as words, in the user's language. */
 export function useWorkText() {

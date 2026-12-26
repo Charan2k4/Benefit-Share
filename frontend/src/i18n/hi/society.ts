@@ -5,6 +5,8 @@ export const society: Record<keyof typeof en, string> = {
   'societyHome.homes': 'सोसाइटी के घर',
   'societyHome.inHomes': 'इन घरों में काम करने वाले',
   'societyHome.onList': 'आपकी सूची में कामगार',
+  'societyHome.endingChecks': 'पुलिस जाँच, जो ख़त्म हो रही है',
+  'societyHome.endingChecksHint': 'इन कामगारों से नई जाँच के लिए कहें।',
   'societyHome.report': 'महीने की रिपोर्ट देखें',
   'societyHome.privacy': 'आपको केवल नाम और गिनती दिखती है। कामगारों का वेतन, भुगतान, बचत, मदद के अनुरोध और कागज़ सोसाइटी को कभी नहीं दिखते।',
 
@@ -13,6 +15,7 @@ export const society: Record<keyof typeof en, string> = {
   'homes.accept': 'हाँ, यह हमारा घर है',
   'homes.decline': 'नहीं, यह हमारा नहीं',
   'homes.list': 'सोसाइटी के घर',
+  'homes.search': 'नाम, इमारत या फ़्लैट खोजें',
   'homes.none': 'अभी कोई घर नहीं जुड़ा है',
   'homes.noneHint': 'नीचे घर जोड़ें, या लोगों से कहें कि वे अपनी प्रोफ़ाइल में आपकी सोसाइटी चुनें।',
   'homes.contact': 'संपर्क: {name}',
@@ -120,6 +123,7 @@ export const society: Record<keyof typeof en, string> = {
   'report.policeEndsSoon': 'पुलिस वेरिफ़िकेशन 30 दिन में ख़त्म',
   'report.policeExpired': 'पुलिस वेरिफ़िकेशन ख़त्म',
   'report.policeMissing': 'पुलिस वेरिफ़िकेशन नहीं',
+  'report.noWages': 'इस रिपोर्ट में किसी का वेतन नहीं है। वेतन की बात सिर्फ़ कामगार और घर के बीच रहती है।',
   'report.workersFile': 'कामगारों की सूची (स्प्रेडशीट)',
   'report.homesFile': 'घरों की सूची (स्प्रेडशीट)',
 

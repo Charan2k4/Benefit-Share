@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { loadedLanguage, loadLanguage, type TranslationKey } from '@/i18n'
+import { loadedLanguage, loadLanguage, LocalError, type TranslationKey } from '@/i18n'
 import { en } from '@/i18n/en'
 import { isSupportedLanguage, type LanguageCode } from '@/i18n/languages'
 import { ApiError } from '@/services/apiClient'
@@ -65,6 +65,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       t,
       tMaybe: (key, fallback, vars) => interpolate(lookup(key) ?? fallback ?? key, vars),
       tError: (error) => {
+        if (error instanceof LocalError) return t(error.words)
         if (!(error instanceof ApiError)) return t('errors.generic')
         // The server writes its messages in English; other languages are looked up by code.
         return current?.apiErrors?.[error.code] ?? (language === 'en' ? error.message : t('errors.generic'))

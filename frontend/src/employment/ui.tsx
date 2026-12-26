@@ -2,17 +2,24 @@
 import type { ReactNode } from 'react'
 import { StatusText, type StatusTone } from '@/components/ui/Status'
 import { useI18n } from '@/contexts/I18nContext'
-import type { AdvanceStatusValue, ConnectionStatus, EmploymentStatus, MonthSummary, MonthTotals, WorkerResponse } from '@/types/api'
+import { stillOpen, type Viewer } from '@/employment/job'
+import type { AdvanceStatusValue, Agreement, ConnectionStatus, MonthSummary, MonthTotals, WorkerResponse, WorkHistoryEntry } from '@/types/api'
 import { cn } from '@/utils/cn'
 import { currentMonth, formatMoney, formatMonth, isPositive } from '@/utils/money'
 
-/** Who is reading: the same record is described differently to each side. */
-export type Viewer = 'worker' | 'employer'
-
-// ---------------------------------------------------------------- status sentences
-export function EmploymentStatusText({ status, viewer }: { status: EmploymentStatus; viewer: Viewer }) {
+/**
+ * "Entered by the employer · Waiting for confirmation". Something that only
+ * one side entered is never shown as confirmed.
+ */
+export function AgreementText({ record, viewer }: { record: Pick<Agreement, 'entered_by' | 'waiting_for'> & { state: WorkHistoryEntry['state'] }; viewer: Viewer }) {
   const { t } = useI18n()
-  return <StatusText tone={status === 'active' ? 'success' : 'neutral'}>{t(`employmentStatus.${viewer}.${status}`)}</StatusText>
+  if (record.state === 'confirmed') return <StatusText tone="success">{t('agreement.confirmed')}</StatusText>
+  const state = record.state === 'waiting' && record.waiting_for === viewer ? 'waitingForYou' : record.state
+  return (
+    <StatusText tone={record.state === 'own' ? 'neutral' : 'warning'}>
+      {t(`agreement.entered.${record.entered_by}`)} · {t(`agreement.${state}`)}
+    </StatusText>
+  )
 }
 
 export function ConnectionStatusText({ status, viewer }: { status: ConnectionStatus; viewer: Viewer }) {
@@ -40,30 +47,31 @@ export function Amount({ value, className }: { value: string | number | null | u
 
 type Figures = MonthSummary | MonthTotals
 
+
 /**
  * The one thing people want to know about a month, as a sentence:
- * "You will get ₹5,000 more this month." and one short line below it.
+ * "You will get ₹5,000 more this month." and one or two short lines below it.
  */
 export function MoneyMessage({ figures, month, viewer, as: Heading = 'p' }: { figures: Figures; month: string; viewer: Viewer; as?: 'p' | 'h1' | 'h2' }) {
   const { t, language } = useI18n()
   const key = month.slice(0, 7)
-  const vars = { month: formatMonth(key, language), amount: formatMoney(figures.outstanding, language) }
+  const open = stillOpen(figures, viewer)
+  const vars = { month: formatMonth(key, language), amount: formatMoney(open, language) }
   const isCurrent = key === currentMonth()
 
   let message: string
-  if (isPositive(figures.outstanding)) message = isCurrent ? t(`money.${viewer}.moreThisMonth`, vars) : t(`money.${viewer}.moreForMonth`, vars)
+  if (isPositive(open)) message = isCurrent ? t(`money.${viewer}.moreThisMonth`, vars) : t(`money.${viewer}.moreForMonth`, vars)
   else if (isPositive(figures.due)) message = t(`money.${viewer}.complete`, vars)
   else message = t(`money.${viewer}.nothing`, vars)
 
-  const received = isPositive(figures.total_received)
+  const settled = viewer === 'worker' ? figures.confirmed : figures.payments
   return (
     <div>
-      <Heading className="text-2xl font-bold leading-snug text-ink">{message}</Heading>
-      {(received || isPositive(figures.due)) && (
-        <p className="mt-1 text-muted">
-          {received ? t(`money.${viewer}.soFar`, { amount: formatMoney(figures.total_received, language) }) : t(`money.${viewer}.noneYet`)}
-        </p>
+      <Heading className="text-2xl font-semibold leading-snug">{message}</Heading>
+      {(isPositive(settled) || isPositive(figures.due)) && (
+        <p className="mt-1 text-muted">{isPositive(settled) ? t(`money.${viewer}.soFar`, { amount: formatMoney(settled, language) }) : t(`money.${viewer}.noneYet`)}</p>
       )}
+      {isPositive(figures.waiting) && <p className="mt-1 font-medium text-terracotta-800">{t(`money.${viewer}.waiting`, { amount: formatMoney(figures.waiting, language) })}</p>}
     </div>
   )
 }
@@ -71,12 +79,13 @@ export function MoneyMessage({ figures, month, viewer, as: Heading = 'p' }: { fi
 /**
  * The salary sum, one line per figure:
  *   due = agreed + changes + extra hours;  still to pay = due − paid − advance taken back.
+ * Payments the worker has not confirmed yet are shown on their own line.
  * Bonuses and advances given are listed below, separately.
  */
 export function MoneyBreakdown({ figures }: { figures: Figures }) {
   const { t } = useI18n()
   const row = (label: string, value: string, strong = false, sign = '') => (
-    <div className={cn('flex items-center justify-between gap-3 py-2', strong && 'border-t border-sand-200 font-bold')}>
+    <div className={cn('flex items-center justify-between gap-3 py-2', strong && 'border-t border-sand-200 font-semibold')}>
       <dt className={strong ? 'text-ink' : 'text-muted'}>{label}</dt>
       <dd className="whitespace-nowrap tabular-nums">
         {sign}
@@ -93,6 +102,7 @@ export function MoneyBreakdown({ figures }: { figures: Figures }) {
       {row(t('money.paid'), figures.payments, false, '− ')}
       {isPositive(figures.advance_deductions) && row(t('money.deducted'), figures.advance_deductions, false, '− ')}
       {row(t('money.outstanding'), figures.outstanding, true)}
+      {isPositive(figures.waiting) && row(t('money.notConfirmed'), figures.waiting)}
       {isPositive(figures.bonuses) && row(t('money.bonuses'), figures.bonuses)}
       {isPositive(figures.advances_given) && row(t('money.advancesGiven'), figures.advances_given)}
     </dl>
@@ -108,7 +118,7 @@ export function MonthSelect({ value, months, onChange, label }: { value: string;
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="min-h-14 rounded-xl border border-sand-300 bg-white px-4 text-base font-normal focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200"
+        className="min-h-14 rounded-lg border border-edge bg-white px-4 text-base font-normal focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200"
       >
         {months.map((month) => (
           <option key={month} value={month}>
@@ -134,12 +144,12 @@ export function Detail({ label, children }: { label: string; children: ReactNode
 export function ConfirmCheckbox({ checked, onChange, label, error }: { checked: boolean; onChange: (value: boolean) => void; label: string; error?: string | null }) {
   return (
     <div className="space-y-1">
-      <label className="flex min-h-14 items-center gap-3 rounded-xl border border-sand-300 bg-sand-50 p-3 font-medium">
+      <label className="flex min-h-14 items-center gap-3 rounded-lg border border-sand-300 bg-sand-50 p-3 font-medium">
         <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="size-6 shrink-0 accent-brand-700" />
         <span>{label}</span>
       </label>
       {error && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger-700">
           {error}
         </p>
       )}

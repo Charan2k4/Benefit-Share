@@ -65,14 +65,22 @@ export async function enterPhoneAndCode(page: Page, phone: string) {
   await page.getByLabel('Type the code from the SMS').fill(SMS_CODE)
 }
 
-export async function joinAsWorker(page: Page, name = 'Lakshmi Devi', phone = newPhone()): Promise<string> {
-  await page.goto('/login?with=phone')
+/** Nobody gets an account without agreeing to the terms. */
+export const agreeToTerms = (page: Page) => page.getByRole('checkbox', { name: /I have read the terms/ }).check()
+
+/** Everybody can join with a mobile number; the first page says for whom the account is. */
+async function joinWithPhone(page: Page, who: 'worker' | 'employer', name: string, phone: string): Promise<string> {
+  await page.goto(`/login?for=${who}`)
   await enterPhoneAndCode(page, phone)
   await page.getByLabel('What is your name?').fill(name)
+  await agreeToTerms(page)
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { level: 1, name: /namaste/i })).toBeVisible()
   return phone
 }
+
+export const joinAsWorker = (page: Page, name = 'Lakshmi Devi', phone = newPhone()) => joinWithPhone(page, 'worker', name, phone)
+export const joinAsEmployer = (page: Page, name = 'Ravi Kumar', phone = newPhone()) => joinWithPhone(page, 'employer', name, phone)
 
 async function confirmEmail(page: Page, as: string, name: string, email: string) {
   await page.goto(`/register?as=${as}`)
@@ -85,8 +93,10 @@ async function confirmEmail(page: Page, as: string, name: string, email: string)
   await page.goto(await emailLink(page, email))
 }
 
-export async function joinAsEmployer(page: Page, name = 'Ravi Kumar', email = newEmail('employer')): Promise<string> {
+/** The second way: an account with an email and a password. */
+export async function joinWithEmail(page: Page, name = 'Ravi Kumar', email = newEmail('employer')): Promise<string> {
   await confirmEmail(page, 'employer', name, email)
+  await agreeToTerms(page)
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { level: 1, name: /namaste/i })).toBeVisible()
   return email
@@ -127,6 +137,8 @@ async function approveApplication(page: Page, organisation: string) {
   expect(id, `the application of ${organisation}`).toBeTruthy()
   operator('approve-application', '--id', id!)
   await page.getByRole('button', { name: 'Check again' }).click()
+  await agreeToTerms(page)
+  await page.getByRole('button', { name: 'Agree and continue' }).click()
   await expect(page.getByRole('navigation', { name: 'Main menu' }).first()).toBeAttached()
 }
 
@@ -156,8 +168,10 @@ export async function agreeOnWork(home: Page, phone: Page, code: string, { house
   await home.getByRole('button', { name: 'Sunday' }).click()
   await home.getByLabel('From', { exact: true }).fill('00:01')
   await home.getByLabel('Until').fill('23:59')
+  await home.getByRole('button', { name: 'Next', exact: true }).click()
   await home.getByLabel(/Monthly salary/).fill(salary)
-  await home.getByRole('checkbox').check()
+  await home.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(home.getByText('Step 3 of 3: check and approve')).toBeVisible()
   await home.getByRole('button', { name: 'Approve', exact: true }).click()
   await expect(home.getByText(`${worker} has joined your household.`)).toBeVisible()
 

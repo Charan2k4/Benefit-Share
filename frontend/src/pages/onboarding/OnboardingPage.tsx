@@ -13,16 +13,23 @@ import { RecoveryForm, RecoveryWaiting } from '@/pages/onboarding/Recovery'
 import { api } from '@/services/api'
 import type { InvitationCheck, OrganisationKind, PublicRole } from '@/types/api'
 import { inviteStorage } from '@/utils/inviteStorage'
+import { accountChoice, invitedTo } from '@/utils/remember'
 
 type AccountType = PublicRole | OrganisationKind
 
 const ACCOUNT_TYPES: AccountType[] = ['worker', 'employer', 'society', 'staffing_agency']
 const icon = 'size-8'
 
+/** What this person already told us: a household's link, the first page, or the registration form. */
+function knownAccountType(signupHints: Record<string, unknown>): AccountType | null {
+  if (invitedTo.read()) return 'worker'
+  const known = signupHints.requested_account_type ?? accountChoice.read()
+  return ACCOUNT_TYPES.find((type) => type === known) ?? null
+}
+
 /**
- * The step between "logged in" and "has an account". What is offered depends
- * on what Supabase confirmed: a mobile number for workers, an email for
- * everyone else. The server checks the same rules again.
+ * The step between "logged in" and "has an account". Everybody may join with a
+ * mobile number; workers must have one. The server checks the rules again.
  */
 export function OnboardingPage() {
   const { t } = useI18n()
@@ -30,8 +37,7 @@ export function OnboardingPage() {
   const [inviteToken, setInviteToken] = useState(() => inviteStorage.read())
   const [invitation, setInvitation] = useState<InvitationCheck | null>(null)
   const [inviteProblem, setInviteProblem] = useState(false)
-  const hinted = ACCOUNT_TYPES.find((type) => type === signupHints.requested_account_type) ?? null
-  const [choice, setChoice] = useState<AccountType | null>(confirmed.phone && !confirmed.email ? 'worker' : hinted)
+  const [choice, setChoice] = useState(() => knownAccountType(signupHints))
   const [oldAccount, setOldAccount] = useState(false)
   const [startFresh, setStartFresh] = useState(false)
 
@@ -73,11 +79,9 @@ export function OnboardingPage() {
     )
   }
 
-  // Only a mobile number is confirmed: this is a worker, there is nothing to choose.
-  const mustBeWorker = confirmed.phone !== null && confirmed.email === null
-  const back = mustBeWorker ? undefined : () => setChoice(null)
+  const back = () => setChoice(null)
 
-  if (choice === 'worker' || mustBeWorker) {
+  if (choice === 'worker') {
     if (!confirmed.phone) {
       return page(t('onboarding.verifyPhoneTitle'), <PhoneCodeForm purpose="change" onVerified={refreshProfile} onCancel={back} />, t('onboarding.verifyPhoneHint'))
     }
@@ -94,10 +98,10 @@ export function OnboardingPage() {
 
   return page(
     t('landing.who'),
-    <div className="space-y-4">
-      {inviteProblem && <p className="font-medium text-red-800">{t('society.inviteInvalid')}</p>}
-      <ChoiceButton onClick={() => setChoice('employer')} icon={<House className={icon} aria-hidden />} title={t('landing.employer')} />
+    <div className="space-y-3">
+      {inviteProblem && <p className="font-medium text-danger-800">{t('society.inviteInvalid')}</p>}
       <ChoiceButton onClick={() => setChoice('worker')} icon={<UserRound className={icon} aria-hidden />} title={t('landing.worker')} />
+      <ChoiceButton onClick={() => setChoice('employer')} icon={<House className={icon} aria-hidden />} title={t('landing.employer')} />
       <ChoiceButton onClick={() => setChoice('society')} icon={<Building2 className={icon} aria-hidden />} title={t('register.society')} />
       <ChoiceButton onClick={() => setChoice('staffing_agency')} icon={<UsersRound className={icon} aria-hidden />} title={t('register.agency')} />
     </div>,

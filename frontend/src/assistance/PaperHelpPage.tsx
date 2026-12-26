@@ -4,7 +4,7 @@ import { Quote, Rules, WhereAndWhen } from '@/assistance/HelpParts'
 import { HELP_KINDS, HELP_TIMES } from '@/assistance/options'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
+import { Block } from '@/components/ui/Section'
 import { Choices, ManyChoices } from '@/components/ui/Choices'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Disclosure } from '@/components/ui/Disclosure'
@@ -48,7 +48,7 @@ function AskForm({ home, kind: asked, onSent, onCancel }: AskFormProps) {
     if (result) onSent(result)
   }
   return (
-    <Card>
+    <Block>
       <form onSubmit={submit} noValidate className="space-y-5">
         <Choices
           label={t('paperHelp.kind')}
@@ -79,7 +79,7 @@ function AskForm({ home, kind: asked, onSent, onCancel }: AskFormProps) {
           </Button>
         </div>
       </form>
-    </Card>
+    </Block>
   )
 }
 
@@ -96,7 +96,7 @@ function Offer({ offer, onChanged }: { offer: VolunteerOffer; onChanged: Update 
   return (
     <li className="space-y-3 py-4">
       <div>
-        <p className="text-lg font-bold">{t('paperHelp.offers', { name: offer.name })}</p>
+        <p className="text-lg font-semibold">{t('paperHelp.offers', { name: offer.name })}</p>
         {offer.about && <p>{offer.about}</p>}
         <WhereAndWhen city={offer.city} areas={offer.areas} times={offer.times} />
       </div>
@@ -127,7 +127,7 @@ function Helper({ request, offer, onChanged }: { request: PaperHelpRequest; offe
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-lg font-bold">{t('paperHelp.helps', { name: offer.name })}</p>
+        <p className="text-lg font-semibold">{t('paperHelp.helps', { name: offer.name })}</p>
         {offer.about && <p>{offer.about}</p>}
       </div>
       {offer.message && <Quote>{offer.message}</Quote>}
@@ -162,7 +162,7 @@ function RequestText({ request }: { request: PaperHelpRequest }) {
   const { t, language } = useI18n()
   return (
     <div>
-      <h2 className="text-xl font-bold">{t(`helpKind.${request.kind}`)}</h2>
+      <h2 className="text-xl font-semibold">{t(`helpKind.${request.kind}`)}</h2>
       <p className="text-sm text-muted">{t('aid.askedOn', { date: formatDate(request.created_at, language) })}</p>
     </div>
   )
@@ -173,7 +173,7 @@ function OpenRequest({ request, onChanged }: { request: PaperHelpRequest; onChan
   const helper = request.offers.find((offer) => offer.status === 'accepted')
   const waiting = request.offers.filter((offer) => offer.status === 'offered')
   return (
-    <Card className="space-y-4">
+    <Block className="space-y-4">
       <RequestText request={request} />
       {request.details && <Quote>{request.details}</Quote>}
       {helper ? (
@@ -193,7 +193,7 @@ function OpenRequest({ request, onChanged }: { request: PaperHelpRequest; onChan
           <CancelRequest request={request} onChanged={onChanged} />
         </>
       )}
-    </Card>
+    </Block>
   )
 }
 
@@ -228,7 +228,7 @@ export function PaperHelpPage() {
   }
   return (
     <div className="max-w-3xl space-y-6">
-      <PageTitle title={t('paperHelp.title')} subtitle={t('paperHelp.hint')} backTo="/worker/help" />
+      <PageTitle title={t('paperHelp.title')} subtitle={t('paperHelp.hint')} backTo="/worker/help/papers" />
       {sent && <Alert tone="success">{t('paperHelp.sent')}</Alert>}
       {asking ? (
         <AskForm home={data} kind={wanted} onSent={done} onCancel={() => setAsking(false)} />

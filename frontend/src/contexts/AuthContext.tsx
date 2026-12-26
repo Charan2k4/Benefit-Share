@@ -11,8 +11,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from '@/services/api'
 import { ApiError, setUnauthorizedHandler } from '@/services/apiClient'
 import * as authService from '@/services/authService'
+import { connection } from '@/services/connection'
+import { demoSession } from '@/services/demoSession'
 import { supabase } from '@/services/supabaseClient'
 import type { MeResponse, OrganisationApplication, Profile, RecoveryRequest, Role } from '@/types/api'
+import { drafts } from '@/utils/drafts'
+import { env } from '@/utils/env'
 
 export type AuthStatus =
   | 'loading' // checking the stored session
@@ -35,6 +39,10 @@ export interface AuthContextValue {
   application: OrganisationApplication | null
   /** A worker who asked for the account of an old number. */
   recovery: RecoveryRequest | null
+  /** The version of the terms and the privacy policy that counts now. */
+  termsVersion: string | null
+  /** The day on which this account closes, if the person asked for it. */
+  deletionOn: string | null
   /** Hints captured at sign-up, used ONLY to pre-fill the onboarding form. */
   signupHints: Record<string, unknown>
   error: ApiError | null
@@ -43,12 +51,26 @@ export interface AuthContextValue {
   refreshProfile: () => Promise<void>
   setProfile: (profile: Profile) => void
   signOut: (notice?: AuthNotice) => Promise<void>
+  /** Only on the demo website: open one of the sample people. */
+  startDemo: (role: Role) => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
+function firstStatus(): AuthStatus {
+  if (env.demoMode) return demoSession.token() ? 'loading' : 'signed-out'
+  return supabase ? 'loading' : 'unconfigured'
+}
+
+/** Nothing of one person may be left for the next one who uses this phone. */
+function forgetEverything() {
+  connection.forget()
+  drafts.clearAll()
+  demoSession.clear()
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<AuthStatus>(supabase ? 'loading' : 'unconfigured')
+  const [status, setStatus] = useState<AuthStatus>(firstStatus)
   const [session, setSession] = useState<Session | null>(null)
   const [me, setMe] = useState<MeResponse | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
@@ -59,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const resetToSignedOut = useCallback(() => {
     loadedUserRef.current = null
     requestRef.current += 1 // ignore any in-flight /me response
+    forgetEverything()
     setMe(null)
     setSession(null)
     setError(null)
@@ -99,7 +122,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [resetToSignedOut],
   )
 
+  const startDemo = useCallback(
+    async (role: Role) => {
+      forgetEverything()
+      const { access_token: token, expires_at: expiresAt } = await api.startDemo(role)
+      demoSession.save({ role, token, expiresAt })
+      setNotice(null)
+      setStatus('loading')
+      await loadProfile()
+    },
+    [loadProfile],
+  )
+
   useEffect(() => {
+    if (env.demoMode && demoSession.token()) void loadProfile()
     if (!supabase) return
     const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession)
@@ -132,6 +168,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       confirmed: { email: me?.email ?? null, phone: me?.phone ?? null },
       application: me?.application ?? null,
       recovery: me?.recovery ?? null,
+      termsVersion: me?.terms_version ?? null,
+      deletionOn: me?.deletion_on ?? null,
       signupHints: (session?.user.user_metadata as Record<string, unknown>) ?? {},
       error,
       notice,
@@ -142,8 +180,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('ready')
       },
       signOut,
+      startDemo,
     }),
-    [status, session, me, error, notice, loadProfile, signOut],
+    [status, session, me, error, notice, loadProfile, signOut, startDemo],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

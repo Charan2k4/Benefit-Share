@@ -174,9 +174,12 @@ def test_application_form_rules(client, make_user, change, status):
     assert response.status_code == status, response.text
 
 
-def test_application_needs_confirmed_email_and_no_account(client, make_user, onboard):
+def test_application_needs_a_confirmed_contact_and_no_account(client, make_user, onboard):
     unconfirmed = client.post(APPLY, json=AGENCY_APPLICATION, headers=make_user(confirmed=False).headers)
-    assert unconfirmed.json()["error"]["code"] == "email_not_verified"
+    assert unconfirmed.json()["error"]["code"] == "contact_not_verified"
+    # A mobile number confirmed with an SMS code is enough, without any email.
+    by_phone = client.post(APPLY, json=AGENCY_APPLICATION, headers=make_user(phone=new_phone()).headers)
+    assert by_phone.status_code in (200, 201), by_phone.text
     employer = onboard("employer")
     assert client.post(APPLY, json=AGENCY_APPLICATION, headers=employer.headers).json()["error"]["code"] == (
         "profile_exists"

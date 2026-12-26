@@ -19,7 +19,14 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.constants import AttendanceAction, AttendanceSource, AttendanceStatus, LeaveStatus, in_list
+from app.core.constants import (
+    AttendanceAction,
+    AttendanceSource,
+    AttendanceStatus,
+    LeaveReason,
+    LeaveStatus,
+    in_list,
+)
 from app.models.base import Base, TimestampMixin, utcnow, uuid_pk
 
 _OPEN = text("check_out_at IS NULL AND status = 'pending'")
@@ -104,6 +111,7 @@ class LeaveRequest(TimestampMixin, Base):
         ),
         CheckConstraint("(status = 'pending') = (decided_at IS NULL)", name="decision_consistency"),
         CheckConstraint("reason IS NULL OR length(reason) <= 300", name="reason_length"),
+        CheckConstraint(f"reason_kind IS NULL OR {in_list('reason_kind', LeaveReason)}", name="reason_kind_valid"),
         CheckConstraint("response_note IS NULL OR length(response_note) <= 300", name="response_note_length"),
         Index("ix_leave_requests_employment", "employment_id", "start_date"),
         Index("ix_leave_requests_waiting", "employment_id", postgresql_where=_WAITING, sqlite_where=_WAITING),
@@ -115,6 +123,8 @@ class LeaveRequest(TimestampMixin, Base):
     )
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # What the worker tapped, and what they wrote. Both can be left out.
+    reason_kind: Mapped[str | None] = mapped_column(Text)
     reason: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, nullable=False, default=LeaveStatus.PENDING.value)
     response_note: Mapped[str | None] = mapped_column(Text)

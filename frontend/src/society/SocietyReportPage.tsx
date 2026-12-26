@@ -2,7 +2,7 @@ import { Download, Printer } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Section } from '@/components/ui/Card'
+import { Section } from '@/components/ui/Section'
 import { Spinner } from '@/components/ui/Spinner'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
@@ -18,11 +18,11 @@ type Line = [label: string, value: number]
 
 function Lines({ rows }: { rows: Line[] }) {
   return (
-    <dl className="divide-y divide-sand-200 rounded-2xl border border-sand-200 bg-white px-4 shadow-sm sm:px-5 print:border-0 print:px-0 print:shadow-none">
+    <dl className="divide-y divide-sand-300 border-y border-sand-300">
       {rows.map(([label, value]) => (
         <div key={label} className="flex items-baseline justify-between gap-4 py-3">
           <dt>{label}</dt>
-          <dd className="text-lg font-bold tabular-nums">{value}</dd>
+          <dd className="text-lg font-semibold tabular-nums">{value}</dd>
         </div>
       ))}
     </dl>
@@ -60,7 +60,7 @@ function Numbers({ report }: { report: SocietyReport }) {
       {staff.length > 0 && section(t('report.staff'), staff.map((job): Line => [job.job_title, job.people]))}
       {buildings.length > 0 && (
         <Section title={t('buildings.title')}>
-          <ul className="divide-y divide-sand-200 rounded-2xl border border-sand-200 bg-white px-4 shadow-sm sm:px-5 print:border-0 print:px-0 print:shadow-none">
+          <ul className="divide-y divide-sand-300 border-y border-sand-300">
             {buildings.map((building) => (
               <li key={building.name ?? ''} className="py-3">
                 <p className="font-semibold">{building.name ?? t('homes.noBuilding')}</p>
@@ -85,7 +85,6 @@ export function SocietyReportPage() {
   const download = useSubmit()
   const save = (list: 'workers' | 'households') => void download.run(async () => (await api.downloadSocietyList(list), true))
   const change = (next: string) => {
-    if (next > currentMonth() || next < addMonths(currentMonth(), -24)) return
     setMonth(next)
     reload()
   }
@@ -94,11 +93,12 @@ export function SocietyReportPage() {
   return (
     <div className="max-w-3xl space-y-8">
       <PageTitle title={t('report.title')} backTo="/society/dashboard" />
-      <MonthNav month={month} onChange={change} />
+      <MonthNav month={month} first={addMonths(currentMonth(), -24)} last={currentMonth()} onChange={change} />
       <div className={loading ? 'space-y-8 opacity-50' : 'space-y-8'} aria-busy={loading}>
         <Numbers report={data} />
       </div>
-      <p className="text-sm text-muted">{t('societyHome.privacy')}</p>
+      {/* Printed with the report. */}
+      <p className="font-medium">{t('report.noWages')}</p>
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap print:hidden">
         <Button onClick={() => void printPage()} icon={<Printer className="size-5" aria-hidden />}>
           {t('common.print')}

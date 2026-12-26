@@ -29,5 +29,11 @@ export const isHouseholdCode = (value: string) => /^[A-Z0-9]{8}$/.test(value)
 /** The Household Code a worker scanned or tapped. The household still has to approve the request. */
 export const invitedTo = remembered('benefitshare.householdCode', isHouseholdCode)
 
+export const ACCOUNT_CHOICES = ['worker', 'employer', 'organisation', 'society', 'staffing_agency'] as const
+export type AccountChoice = (typeof ACCOUNT_CHOICES)[number]
+
+/** The answer to "Who are you?" on the first page. It only pre-selects a form; the server decides about roles. */
+export const accountChoice = remembered('benefitshare.accountChoice', (value) => (ACCOUNT_CHOICES as readonly string[]).includes(value))
+
 /** Somebody came from the page for volunteers. */
 export const wantsToVolunteer = remembered('benefitshare.volunteer', (value) => value === 'yes')

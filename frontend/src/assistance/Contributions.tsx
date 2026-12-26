@@ -3,27 +3,27 @@ import { Alert } from '@/components/ui/Alert'
 import { ReasonForm } from '@/components/ui/ReasonForm'
 import { StatusText } from '@/components/ui/Status'
 import { useI18n } from '@/contexts/I18nContext'
-import { Amount, ResponseStatusText, type Viewer } from '@/employment/ui'
-import { WorkerResponseControls } from '@/employment/WorkerResponseControls'
+import { Button } from '@/components/ui/Button'
+import { WorkerAnswer } from '@/employment/RecordAnswers'
+import type { Viewer } from '@/employment/job'
+import { Amount, ResponseStatusText } from '@/employment/ui'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
 import type { Contribution } from '@/types/api'
 import { cn } from '@/utils/cn'
-import { formatDate } from '@/utils/money'
+import { formatDate, formatMoney } from '@/utils/money'
 
 function Row({ item, viewer, onChanged }: { item: Contribution; viewer: Viewer; onChanged: () => void }) {
   const { t, language } = useI18n()
   const { busy, error, run } = useSubmit()
-  const [cancelling, setCancelling] = useState(false)
+  const [mode, setMode] = useState<null | 'cancel' | 'reply'>(null)
   const voided = item.voided_at !== null
 
-  const respond = async (response: 'acknowledged' | 'disputed', note: string | null) => {
-    const ok = (await run(() => api.checkContribution(item.id, { response, note }))) !== undefined
-    if (ok) onChanged()
-    return ok
-  }
   const cancel = async (reason: string | null) => {
     if (await run(() => api.voidContribution(item.id, reason ?? ''))) onChanged()
+  }
+  const answer = async (reply: string | null) => {
+    if (await run(() => api.replyToContribution(item.id, reply ?? ''))) onChanged()
   }
   return (
     <li className="space-y-2 py-3">
@@ -37,15 +37,37 @@ function Row({ item, viewer, onChanged }: { item: Contribution; viewer: Viewer; 
         {item.note && <p className="text-sm text-muted">{item.note}</p>}
       </div>
       {voided ? <StatusText>{t('txn.voidedReason', { reason: item.void_reason ?? '' })}</StatusText> : <ResponseStatusText status={item.worker_status} viewer={viewer} />}
-      {item.worker_note && <p className="text-sm text-marigold-800">{t('salary.workerNote', { note: item.worker_note })}</p>}
-      {error && !cancelling && <Alert tone="error">{error}</Alert>}
-      {!voided && viewer === 'worker' && <WorkerResponseControls status={item.worker_status} onRespond={respond} />}
-      {!voided && viewer === 'employer' && !cancelling && (
-        <button type="button" onClick={() => setCancelling(true)} className="min-h-12 font-semibold text-red-700 underline-offset-4 hover:underline">
-          {t('salary.void')}
-        </button>
+      {item.worker_amount !== null && <p className="text-sm font-medium">{t(`respond.theirAmount.${viewer}`, { amount: formatMoney(item.worker_amount, language) })}</p>}
+      {item.worker_note && <p className="text-sm">{t('salary.workerNote', { note: item.worker_note })}</p>}
+      {item.employer_reply && <p className="text-sm">{t(`respond.reply.${viewer}`, { reply: item.employer_reply })}</p>}
+      {error && mode === null && <Alert tone="error">{error}</Alert>}
+      {!voided && viewer === 'worker' && (
+        <WorkerAnswer key={item.worker_status} status={item.worker_status} reply={(reply) => api.checkContribution(item.id, reply)} onChanged={onChanged} />
       )}
-      {cancelling && (
+      {!voided && viewer === 'employer' && mode === null && (
+        <div className="flex flex-wrap items-center gap-x-5">
+          {item.worker_status === 'disputed' && (
+            <Button variant="secondary" onClick={() => setMode('reply')}>
+              {t('respond.replyButton')}
+            </Button>
+          )}
+          <button type="button" onClick={() => setMode('cancel')} className="min-h-12 font-semibold text-danger-700 underline-offset-4 hover:underline">
+            {t('salary.void')}
+          </button>
+        </div>
+      )}
+      {mode === 'reply' && (
+        <ReasonForm
+          label={t('respond.replyLabel')}
+          button={t('salary.sendDispute')}
+          required
+          busy={busy}
+          error={error}
+          onSubmit={(reply) => void answer(reply)}
+          onCancel={() => setMode(null)}
+        />
+      )}
+      {mode === 'cancel' && (
         <ReasonForm
           label={t('salary.voidReason')}
           explain={t('salary.voidHint')}
@@ -55,7 +77,7 @@ function Row({ item, viewer, onChanged }: { item: Contribution; viewer: Viewer; 
           busy={busy}
           error={error}
           onSubmit={(reason) => void cancel(reason)}
-          onCancel={() => setCancelling(false)}
+          onCancel={() => setMode(null)}
         />
       )}
     </li>

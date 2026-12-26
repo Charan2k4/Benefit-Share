@@ -1,4 +1,4 @@
-import { Card } from '@/components/ui/Card'
+import { Block } from '@/components/ui/Section'
 import { useMessageText } from '@/notifications/text'
 import type { MoneyPlan } from '@/types/api'
 
@@ -6,12 +6,12 @@ import type { MoneyPlan } from '@/types/api'
 export function Tips({ tips }: { tips: MoneyPlan['suggestions'] }) {
   const text = useMessageText()
   return (
-    <Card>
+    <Block>
       <ul className="space-y-3">
         {tips.map((tip) => (
           <li key={tip.code + (tip.params.goal ?? '')}>{text('tip', tip.code, tip.params, '')}</li>
         ))}
       </ul>
-    </Card>
+    </Block>
   )
 }

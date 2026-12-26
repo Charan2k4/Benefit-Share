@@ -31,10 +31,18 @@ export async function checkPage(page: Page, path: string, name: string) {
       tooSmall: Array.from(document.querySelectorAll('main button, main select, main input:not([type=checkbox]):not([type=radio])'))
         .filter((element) => visible(element) && element.getBoundingClientRect().height < 44)
         .map(label),
+      // Words of the bottom menu that run into the entry next to them.
+      crowdedMenu: Array.from(document.querySelectorAll('nav.fixed a'))
+        .filter((link) => {
+          const words = document.createRange()
+          words.selectNodeContents(link)
+          return visible(link) && words.getBoundingClientRect().width > link.getBoundingClientRect().width
+        })
+        .map(label),
       scrollsSideways: document.documentElement.scrollWidth > width,
     }
   })
-  expect(report, path).toEqual({ tooWide: [], tooSmall: [], scrollsSideways: false })
+  expect(report, path).toEqual({ tooWide: [], tooSmall: [], crowdedMenu: [], scrollsSideways: false })
   expect(await page.locator('body').innerText()).not.toMatch(KEY)
 }
 

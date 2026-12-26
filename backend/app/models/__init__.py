@@ -2,7 +2,16 @@
 
 from app.models.attendance import AttendanceChange, AttendanceRecord, HouseholdHoliday, LeaveRequest
 from app.models.base import Base
-from app.models.employment import ConnectionRequest, Employment, Notification
+from app.models.employment import (
+    ConnectionRequest,
+    Employment,
+    EmploymentChange,
+    EmploymentLetter,
+    EmploymentQuestion,
+    Notification,
+    PastJob,
+    ScheduleChangeRequest,
+)
 from app.models.help import (
     AssistanceContribution,
     AssistancePledge,
@@ -22,9 +31,23 @@ from app.models.organisation import (
     Placement,
     ReplacementRequest,
 )
-from app.models.platform import AccountRecoveryRequest, AuditLog, MessageDelivery, NotificationPreference, RateLimit
+from app.models.platform import (
+    AccountDeletionRequest,
+    AccountRecoveryRequest,
+    AuditLog,
+    MessageDelivery,
+    NotificationPreference,
+    RateLimit,
+)
 from app.models.profile import EmployerProfile, Profile, WorkerProfile
-from app.models.salary import SalaryAdvance, SalaryArrangement, SalaryTransaction, WorkSchedule, WorkScheduleSlot
+from app.models.salary import (
+    RecordEvent,
+    SalaryAdvance,
+    SalaryArrangement,
+    SalaryTransaction,
+    WorkSchedule,
+    WorkScheduleSlot,
+)
 from app.models.society import (
     Society,
     SocietyBuilding,
@@ -36,6 +59,7 @@ from app.models.society import (
 )
 from app.models.welfare import (
     EligibilityAnswers,
+    FileShare,
     MoneyEntry,
     PassportShare,
     SavingsEntry,
@@ -44,9 +68,11 @@ from app.models.welfare import (
     WelfareScheme,
     WelfareSchemeText,
     WorkerDocument,
+    WorkerFile,
 )
 
 __all__ = [
+    "AccountDeletionRequest",
     "AccountRecoveryRequest",
     "AgencyProfile",
     "AgencyServiceArea",
@@ -62,6 +88,10 @@ __all__ = [
     "EligibilityAnswers",
     "EmployerProfile",
     "Employment",
+    "EmploymentChange",
+    "EmploymentLetter",
+    "EmploymentQuestion",
+    "FileShare",
     "HouseholdHoliday",
     "LeaveRequest",
     "MessageDelivery",
@@ -72,15 +102,18 @@ __all__ = [
     "OrganisationWorker",
     "PaperHelpRequest",
     "PassportShare",
+    "PastJob",
     "Placement",
     "Profile",
     "RateLimit",
+    "RecordEvent",
     "ReplacementRequest",
     "SalaryAdvance",
     "SalaryArrangement",
     "SalaryTransaction",
     "SavingsEntry",
     "SavingsGoal",
+    "ScheduleChangeRequest",
     "Society",
     "SocietyBuilding",
     "SocietyHomeWorker",
@@ -98,5 +131,6 @@ __all__ = [
     "WorkScheduleSlot",
     "WorkerCheck",
     "WorkerDocument",
+    "WorkerFile",
     "WorkerProfile",
 ]

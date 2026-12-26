@@ -34,6 +34,7 @@ afterEach(() => vi.useRealTimers())
 const summary = (slug: string, name: string, overrides: Partial<SchemeSummary> = {}): SchemeSummary => ({
   slug,
   category: 'pension',
+  group: 'pension',
   name,
   official_name: `${name} (official)`,
   purpose: `What ${name} is for`,
@@ -64,6 +65,7 @@ const pension: SchemeDetail = {
   notes: ['You can stop at any time.'],
   check_note: null,
   phones: ['1800-267-6888'],
+  apply_at: 'both',
   official_url: 'https://labour.gov.in/pension',
   apply_url: 'https://maandhan.in/apply',
   sources: ['https://labour.gov.in/pension'],
@@ -78,12 +80,16 @@ describe('government schemes', () => {
     return renderWithProviders(<SchemesPage />, { auth })
   }
 
-  it('offers the questions first and shows all schemes without judging', async () => {
-    showList(summary('pension', 'Pension'), summary('insurance', 'Insurance'))
+  it('offers the questions first and shows all schemes by subject, without judging', async () => {
+    showList(summary('pension', 'Pension'), summary('insurance', 'Insurance', { group: 'financial', needs_check: true }))
     expect(await screen.findByRole('link', { name: 'Start the questions' })).toHaveAttribute('href', '/worker/help/questions')
     expect(api.schemes).toHaveBeenCalledWith('en')
     expect(screen.getByRole('heading', { name: 'All schemes' })).toBeInTheDocument()
-    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.getByText('Pension and old age')).toBeInTheDocument()
+    expect(screen.getByText('Help with money, insurance, bank')).toBeInTheDocument()
+    // A subject without schemes is not shown.
+    expect(screen.queryByText('Housing')).not.toBeInTheDocument()
+    expect(screen.getAllByText(/we have not checked everything yet/i)).toHaveLength(1)
     expect(screen.queryByText('May suit you')).not.toBeInTheDocument()
   })
 
@@ -98,14 +104,17 @@ describe('government schemes', () => {
     expect(await screen.findByText(/only a hint.*the government office decides/i)).toBeInTheDocument()
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(expect.arrayContaining(['May suit you', 'Perhaps. Please check']))
     expect(screen.getByRole('link', { name: 'Change my answers' })).toBeInTheDocument()
+    const others = screen.getByText('Not for you right now (1)').closest('details')!
+    expect(others).not.toHaveAttribute('open')
     await user.click(screen.getByText('Not for you right now (1)'))
-    expect(screen.getByText('It needs this: You are 18 to 40 years old')).toBeVisible()
+    expect(within(others).getByText('It needs this: You are 18 to 40 years old')).toBeInTheDocument()
     expect(screen.getByText('You already have (1)')).toBeInTheDocument()
   })
 
   it('shows how far an application is', async () => {
-    showList(summary('pension', 'Pension', { application: { status: 'applied', applied_on: '2026-12-10', note: null, updated_at: '2026-12-10T10:00:00Z' } }))
-    expect(await screen.findByText('You have applied.')).toBeInTheDocument()
+    showList(summary('pension', 'Pension', { application: { status: 'applied', applied_on: '2026-12-10', note: null, follow_up_on: null, updated_at: '2026-12-10T10:00:00Z' } }))
+    const mine = within((await screen.findByRole('heading', { name: 'Schemes I noted' })).closest('section')!)
+    expect(mine.getByText('You have applied.')).toBeInTheDocument()
   })
 
   it('says so when nothing is loaded, and when loading fails', async () => {
@@ -119,7 +128,7 @@ describe('government schemes', () => {
     renderWithProviders(<SchemesPage />, { auth })
     expect(await screen.findByText('The server is busy.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /try again/i }))
-    expect(await screen.findByText('Pension')).toBeInTheDocument()
+    expect(await screen.findByText('Pension and old age')).toBeInTheDocument()
   })
 })
 
@@ -294,6 +303,7 @@ describe('a scheme', () => {
     expect(screen.getByRole('img', { name: 'Please check' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Does not fit you' })).toBeInTheDocument()
     expect(screen.getByText('Go to a service centre.')).toBeInTheDocument()
+    expect(screen.getByText('You can apply online or at an office.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /call 1800-267-6888/i })).toHaveAttribute('href', 'tel:18002676888')
     expect(screen.getByRole('link', { name: 'Apply on the official site' })).toHaveAttribute('href', 'https://maandhan.in/apply')
     expect(screen.getByRole('link', { name: 'Open the official page' })).toHaveAttribute('rel', 'noreferrer')
@@ -342,12 +352,13 @@ describe('a scheme', () => {
     expect(screen.getByText('Choose one answer.')).toBeInTheDocument()
     expect(api.saveApplication).not.toHaveBeenCalled()
 
-    api.saveApplication.mockResolvedValue({ status: 'applied', applied_on: '2026-12-10', note: 'Receipt 42', updated_at: '2026-12-15T06:00:00Z' })
+    api.saveApplication.mockResolvedValue({ status: 'applied', applied_on: '2026-12-10', note: 'Receipt 42', follow_up_on: '2027-01-10', updated_at: '2026-12-15T06:00:00Z' })
     await user.click(screen.getByRole('radio', { name: 'I have applied' }))
     fireEvent.change(screen.getByLabelText(/when did you apply/i), { target: { value: '2026-12-10' } })
     await user.type(screen.getByLabelText(/note for yourself/i), ' Receipt 42 ')
+    fireEvent.change(screen.getByLabelText(/remind me on/i), { target: { value: '2027-01-10' } })
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(api.saveApplication).toHaveBeenCalledWith('pension', { status: 'applied', applied_on: '2026-12-10', note: 'Receipt 42' })
+    expect(api.saveApplication).toHaveBeenCalledWith('pension', { status: 'applied', applied_on: '2026-12-10', note: 'Receipt 42', follow_up_on: '2027-01-10' })
     expect(await screen.findByRole('button', { name: 'Remove this note' })).toBeInTheDocument()
 
     api.deleteApplication.mockResolvedValue(undefined)
@@ -359,12 +370,12 @@ describe('a scheme', () => {
 
   it('sends no date while the worker only plans to apply', async () => {
     const user = userEvent.setup()
-    api.saveApplication.mockResolvedValue({ status: 'planned', applied_on: null, note: null, updated_at: '2026-12-15T06:00:00Z' })
+    api.saveApplication.mockResolvedValue({ status: 'planned', applied_on: null, note: null, follow_up_on: null, updated_at: '2026-12-15T06:00:00Z' })
     showScheme()
     await user.click(await screen.findByRole('radio', { name: 'I want to apply' }))
     expect(screen.queryByLabelText(/when did you apply/i)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(api.saveApplication).toHaveBeenCalledWith('pension', { status: 'planned', applied_on: null, note: null })
+    expect(api.saveApplication).toHaveBeenCalledWith('pension', { status: 'planned', applied_on: null, note: null, follow_up_on: null })
   })
 })
 
@@ -375,11 +386,13 @@ describe('my papers', () => {
     return renderWithProviders(<PapersPage />, { auth })
   }
 
-  it('is a checklist and promises that no copies are kept', async () => {
+  it('is a private checklist that asks for no numbers', async () => {
     showPapers({ kind: 'aadhaar', valid_until: null })
     expect(await screen.findByRole('checkbox', { name: 'Aadhaar card' })).toBeChecked()
     expect(screen.getAllByRole('checkbox')).toHaveLength(12)
-    expect(screen.getByText(/keeps no copies and no numbers/i)).toBeInTheDocument()
+    expect(screen.getByText(/only you can see this list\. we never ask for the numbers/i)).toBeInTheDocument()
+    // Copies are a separate page, and only what the worker puts there.
+    expect(screen.getByRole('link', { name: /copies/i })).toHaveAttribute('href', '/worker/help/copies')
   })
 
   it('does not lose the first of two papers that are ticked quickly', async () => {

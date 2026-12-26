@@ -3,6 +3,14 @@ import type { LanguageCode } from './languages'
 
 export type { TranslationKey }
 
+/** A problem the app itself found, with the sentence to show. Problems the server finds are an ApiError. */
+export class LocalError extends Error {
+  constructor(readonly words: TranslationKey) {
+    super(words)
+    this.name = 'LocalError'
+  }
+}
+
 interface Language {
   words: Partial<Record<TranslationKey, string>>
   /**

@@ -1,93 +1,26 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { AidFacts } from '@/assistance/AidFacts'
+import { AskForHelp, type Home } from '@/assistance/AskForHelp'
 import { Contributions } from '@/assistance/Contributions'
 import { Quote } from '@/assistance/HelpParts'
 import { PURPOSES } from '@/assistance/options'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
-import { Choices, ManyChoices } from '@/components/ui/Choices'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Disclosure } from '@/components/ui/Disclosure'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { TextAreaField, TextField } from '@/components/ui/Field'
+import { Block } from '@/components/ui/Section'
 import { Spinner } from '@/components/ui/Spinner'
-import { StatusText } from '@/components/ui/Status'
+import { StatusText, type StatusTone } from '@/components/ui/Status'
+import { TextLink } from '@/components/ui/TextLink'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
-import type { AidPurpose, AidRequest, AskedHousehold } from '@/types/api'
-import { newClientReference } from '@/utils/clientRef'
-import { formatDate, formatMoney, isPositive, parseAmount, todayIso } from '@/utils/money'
-import { blankToNull } from '@/utils/validation'
-
-/** A home where the worker works now. */
-interface Home {
-  employmentId: string
-  employerId: string
-  name: string
-}
-
-function AskForm({ homes, purpose: asked, onSent, onCancel }: { homes: Home[]; purpose: AidPurpose | null; onSent: () => void; onCancel: () => void }) {
-  const { t } = useI18n()
-  const { busy, error, run } = useSubmit()
-  const [purpose, setPurpose] = useState<AidPurpose | null>(asked)
-  const [amount, setAmount] = useState('')
-  const [chosen, setChosen] = useState<string[]>(homes.length === 1 ? [homes[0].employmentId] : [])
-  const [message, setMessage] = useState('')
-  const [day, setDay] = useState('')
-  const [reference] = useState(newClientReference)
-  const [errors, setErrors] = useState<{ purpose?: string; amount?: string; homes?: string }>({})
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    const value = parseAmount(amount)
-    setErrors({
-      purpose: purpose ? undefined : t('plan.choose'),
-      amount: value ? undefined : t('salary.invalidAmount'),
-      homes: chosen.length > 0 ? undefined : t('aid.homesMissing'),
-    })
-    if (!purpose || !value || chosen.length === 0) return
-    const body = { purpose, amount: value, message: blankToNull(message), needed_by: day || null, employment_ids: chosen, client_reference: reference }
-    if (await run(() => api.askForMoney(body))) onSent()
-  }
-
-  return (
-    <Card>
-      <form onSubmit={submit} noValidate className="space-y-5">
-        <Choices
-          label={t('aid.purpose')}
-          options={PURPOSES.map(({ purpose: value, icon }) => ({ value, icon, label: t(`aid.${value}`) }))}
-          value={purpose}
-          onChange={setPurpose}
-          error={errors.purpose}
-          twoColumns
-        />
-        <TextField label={t('aid.amount')} inputMode="decimal" autoComplete="off" maxLength={14} value={amount} onChange={(event) => setAmount(event.target.value)} error={errors.amount} />
-        <ManyChoices
-          label={t('aid.homes')}
-          options={homes.map((home) => ({ value: home.employmentId, label: home.name }))}
-          value={chosen}
-          onChange={setChosen}
-          error={errors.homes}
-        />
-        <TextAreaField label={t('aid.message')} hint={t('aid.messageHint')} optional maxLength={500} value={message} onChange={(event) => setMessage(event.target.value)} />
-        <TextField label={t('aid.neededBy')} type="date" optional min={todayIso()} value={day} onChange={(event) => setDay(event.target.value)} />
-        {error && <Alert tone="error">{error}</Alert>}
-        <div className="flex flex-wrap gap-3">
-          <Button type="submit" size="lg" loading={busy}>
-            {t('aid.send')}
-          </Button>
-          <Button variant="secondary" size="lg" onClick={onCancel} disabled={busy}>
-            {t('common.cancel')}
-          </Button>
-        </div>
-      </form>
-    </Card>
-  )
-}
+import type { AidRequest, AidState, AskedHousehold } from '@/types/api'
+import { formatDate, formatMoney, isPositive } from '@/utils/money'
 
 /** What one home answered. */
 function AskedHome({ request, home, onChanged }: { request: AidRequest; home: AskedHousehold; onChanged: () => void }) {
@@ -101,10 +34,16 @@ function AskedHome({ request, home, onChanged }: { request: AidRequest; home: As
         <p className="font-semibold">{home.name}</p>
         {given && <StatusText tone="success">{t('aid.home.given', money(home.given))}</StatusText>}
         {promised && <StatusText tone="success">{t(given ? 'aid.home.more' : 'aid.home.promised', money(home.promised))}</StatusText>}
-        {!given && !promised && !home.removed && request.open && <StatusText>{t(home.declined ? 'aid.home.declined' : 'aid.home.waiting')}</StatusText>}
+        {home.offered && !promised && <StatusText tone="success">{t('aid.home.offered')}</StatusText>}
+        {!given && !home.offered && !home.removed && request.open && <StatusText>{t(home.declined ? 'aid.home.declined' : 'aid.home.waiting')}</StatusText>}
         {home.removed && <StatusText>{t('aid.home.removed')}</StatusText>}
       </div>
       {home.promise_note && <Quote>{home.promise_note}</Quote>}
+      {home.files.length > 0 && (
+        <p className="text-sm">
+          {t('aid.home.files', { count: home.files.length })} <TextLink to="/worker/help/copies">{t('files.title')}</TextLink>
+        </p>
+      )}
       <Contributions items={home.contributions} viewer="worker" onChanged={onChanged} />
       {request.open && !home.removed && (
         <ConfirmAction flush label={t('aid.home.stop')} explain={t('aid.home.stopAsk')} action={() => api.stopAskingHome(request.id, home.id)} onDone={onChanged} />
@@ -131,7 +70,7 @@ function AskAnother({ request, homes, onChanged }: { request: AidRequest; homes:
     onChanged()
   }
   return (
-    <div role="group" aria-label={t('aid.askAnother')} className="w-full space-y-3 rounded-xl border border-sand-200 bg-sand-50 p-4">
+    <div role="group" aria-label={t('aid.askAnother')} className="w-full space-y-3 rounded-lg border border-sand-200 bg-sand-50 p-4">
       {homes.map((home) => (
         <Button key={home.employmentId} variant="secondary" className="w-full" onClick={() => void ask(home)} loading={busy}>
           {home.name}
@@ -145,28 +84,51 @@ function AskAnother({ request, homes, onChanged }: { request: AidRequest; homes:
   )
 }
 
-/** "You got ₹1,000 so far. ₹500 is promised. ₹2,500 is still missing." */
+/**
+ * "You got ₹1,000 so far. ₹500 is promised. ₹2,500 is still missing." What
+ * was promised, what a home wrote down and what the worker really got are
+ * three different things and never added up.
+ */
 function Collected({ request }: { request: AidRequest }) {
   const { t, language } = useI18n()
-  const { given, promised, still_needed: missing, open } = request
+  const { given, received, promised, still_needed: missing, open } = request
   if (!isPositive(given) && !isPositive(promised)) return null
-  const say = (key: 'aid.got' | 'aid.promised' | 'aid.missing', amount: string) => isPositive(amount) && t(key, { amount: formatMoney(amount, language) })
-  const sentences = [say('aid.got', given), say('aid.promised', promised), open && (isPositive(missing) ? say('aid.missing', missing) : t('aid.covered'))]
-  return <p className="text-lg font-bold leading-snug">{sentences.filter(Boolean).join(' ')}</p>
+  const say = (key: 'aid.got' | 'aid.unchecked' | 'aid.promised' | 'aid.missing', amount: string | number | null) =>
+    Number(amount) > 0 && t(key, { amount: formatMoney(amount, language) })
+  const sentences = [
+    say('aid.got', received),
+    say('aid.unchecked', Number(given) - Number(received)),
+    say('aid.promised', promised),
+    open && missing !== null && (isPositive(missing) ? say('aid.missing', missing) : t('aid.covered')),
+  ]
+  return <p className="text-lg font-semibold leading-snug">{sentences.filter(Boolean).join(' ')}</p>
 }
+
+const STATE_TONE: Record<AidState, StatusTone> = { draft: 'neutral', shared: 'warning', offered: 'success', partly: 'success', received: 'success', closed: 'neutral' }
 
 function RequestText({ request }: { request: AidRequest }) {
   const { t, language } = useI18n()
   return (
-    <div>
-      <h2 className="text-xl font-bold">
-        {t(`aid.${request.purpose}`)}: {formatMoney(request.amount, language)}
-      </h2>
-      <p className="text-sm text-muted">
-        {t('aid.askedOn', { date: formatDate(request.created_at, language) })}
-        {request.needed_by && ` · ${t('aid.until', { date: formatDate(request.needed_by, language) })}`}
-      </p>
+    <div className="space-y-1">
+      <StatusText tone={STATE_TONE[request.state]}>{t(`aid.state.${request.state}`)}</StatusText>
+      <AidFacts {...request} />
+      <p className="text-sm text-muted">{t('aid.askedOn', { date: formatDate(request.shared_at ?? request.created_at, language) })}</p>
     </div>
+  )
+}
+
+/** Written, but nobody else has seen it. */
+function Draft({ request, onOpen, onChanged }: { request: AidRequest; onOpen: () => void; onChanged: () => void }) {
+  const { t } = useI18n()
+  return (
+    <Block className="space-y-3">
+      <StatusText>{t('aid.draftSays')}</StatusText>
+      <AidFacts {...request} />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button onClick={onOpen}>{t('aid.draftOpen')}</Button>
+        <ConfirmAction label={t('aid.draftDelete')} action={() => api.deleteDraft(request.id)} onDone={onChanged} />
+      </div>
+    </Block>
   )
 }
 
@@ -174,9 +136,8 @@ function OpenRequest({ request, homes, onChanged }: { request: AidRequest; homes
   const { t } = useI18n()
   const asked = new Set(request.households.filter((home) => !home.removed).map((home) => home.employer_id))
   return (
-    <Card className="space-y-4">
+    <Block className="space-y-4">
       <RequestText request={request} />
-      {request.message && <Quote>{request.message}</Quote>}
       <Collected request={request} />
       <ul className="divide-y divide-sand-200 border-y border-sand-200">
         {request.households.map((home) => (
@@ -184,8 +145,9 @@ function OpenRequest({ request, homes, onChanged }: { request: AidRequest; homes
         ))}
       </ul>
       <AskAnother request={request} homes={homes.filter((home) => !asked.has(home.employerId))} onChanged={onChanged} />
+      <TextLink to="/worker/help/copies">{t('aid.shareCopy')}</TextLink>
       <ConfirmAction flush label={t('aid.close')} explain={t('aid.closeAsk')} action={() => api.closeMoneyHelp(request.id)} onDone={onChanged} />
-    </Card>
+    </Block>
   )
 }
 
@@ -217,8 +179,9 @@ export function MoneyHelpPage() {
   const [params] = useSearchParams()
   const wanted = PURPOSES.find(({ purpose }) => purpose === params.get('for'))?.purpose ?? null
   const { data, error, loading, reload } = useAsync(load)
-  const [asking, setAsking] = useState(wanted !== null)
-  const [sent, setSent] = useState(false)
+  /** The form is open: for a new request, or for one that was saved. */
+  const [writing, setWriting] = useState<AidRequest | 'new' | null>(wanted === null ? null : 'new')
+  const [result, setResult] = useState<'shared' | 'saved' | null>(null)
   if (loading && !data) return <Spinner />
   if (error || !data) return <LoadError error={error!} onRetry={reload} />
   const [requests, employments] = data
@@ -226,31 +189,34 @@ export function MoneyHelpPage() {
     status === 'active' && employer ? [{ employmentId: id, employerId: employer.id, name: employer.household_name ?? employer.full_name }] : [],
   )
   const open = requests.filter((request) => request.open)
-  const closed = requests.filter((request) => !request.open)
+  const drafts = requests.filter((request) => request.state === 'draft')
+  const closed = requests.filter((request) => request.state === 'closed')
 
-  const ask = () => {
-    setSent(false)
-    setAsking(true)
+  const write = (request: AidRequest | 'new') => {
+    setResult(null)
+    setWriting(request)
+    window.scrollTo({ top: 0 })
   }
-  const done = () => {
-    setAsking(false)
-    setSent(true)
+  const done = (what: 'shared' | 'saved') => {
+    setWriting(null)
+    setResult(what)
     reload()
     window.scrollTo({ top: 0 })
   }
   return (
     <div className="max-w-3xl space-y-6">
-      <PageTitle title={t('aid.title')} subtitle={t('aid.hint')} backTo="/worker/help" />
-      {sent && <Alert tone="success">{t('aid.sent')}</Alert>}
+      <PageTitle title={t('aid.title')} subtitle={t('aid.hint')} backTo="/worker/help/money" />
+      {result && <Alert tone="success">{t(result === 'shared' ? 'aid.sent' : 'aid.saved')}</Alert>}
       {homes.length === 0 ? (
         requests.length === 0 && <EmptyState title={t('aid.noHomes')} description={t('aid.noHomesHint')} />
-      ) : asking ? (
-        <AskForm homes={homes} purpose={wanted} onSent={done} onCancel={() => setAsking(false)} />
+      ) : writing ? (
+        <AskForHelp homes={homes} draft={writing === 'new' ? null : writing} purpose={wanted} onDone={done} onCancel={() => setWriting(null)} />
       ) : (
-        <Button size="lg" variant={open.length > 0 ? 'secondary' : 'primary'} className="w-full sm:w-auto" onClick={ask}>
+        <Button size="lg" variant={open.length > 0 ? 'secondary' : 'primary'} className="w-full sm:w-auto" onClick={() => write('new')}>
           {t('aid.ask')}
         </Button>
       )}
+      {!writing && drafts.map((request) => <Draft key={request.id} request={request} onOpen={() => write(request)} onChanged={reload} />)}
       {open.map((request) => (
         <OpenRequest key={request.id} request={request} homes={homes} onChanged={reload} />
       ))}

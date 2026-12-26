@@ -1,11 +1,13 @@
 """Help with money (M8): a worker asks chosen households, they promise and give.
 
-* Only the households the worker picked see a request, and only as long as they
-  work together. A household keeps seeing what it promised or gave itself.
+* A draft is seen by nobody but the worker. Only the households the worker
+  picked see a shared request, and only as long as they work together. A
+  household keeps seeing what it promised or gave itself.
 * A promise is voluntary. It can be taken back at any time and is never a debt.
 * Money given is recorded like a salary payment: once, never edited, cancelled
-  with a reason, and the worker can say that it is not correct. It is no part
-  of the salary, and no salary is ever reduced because of it.
+  with a reason, and the worker can say that it is not correct. It counts as
+  received only after the worker confirmed it. It is no part of the salary, and
+  no salary is ever reduced because of it, also not for a loan.
 * A household does not learn who else was asked. It sees how much is still
   needed. Societies and agencies have no access at all.
 """
@@ -16,7 +18,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.constants import EmploymentStatus, WorkerResponse
+from app.core.constants import AssistanceKind, EmploymentStatus, WorkerResponse
 from app.core.dates import business_today
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.models import (
@@ -32,32 +34,43 @@ from app.repositories.employment import EmploymentRepository
 from app.schemas.help import (
     AskedHousehold,
     AssistanceCreate,
+    AssistanceDetails,
     AssistanceOut,
     ContributionCreate,
     ContributionOut,
     PledgeCreate,
     SharedAssistance,
 )
-from app.schemas.salary import VoidRequest, WorkerResponseRequest
+from app.schemas.salary import RecordReply, VoidRequest, WorkerResponseRequest
+from app.services import files
 from app.services.notifications import notify
 from app.services.placement_events import household_label
 from app.services.rate_limits import limit_action
 from app.services.records import require_recent, save_once
-from app.services.salary_calc import ZERO, money
+from app.services.salary_calc import ZERO, money, received_by_worker
 
 MAX_OPEN_REQUESTS = 3
+MAX_DRAFTS = 5
 WORKER_PAGE = "/worker/help/money-help"
 EMPLOYER_PAGE = "/employer/requests"
 
 
 # --------------------------------------------------------------------------- arithmetic
-def _counts(contribution: AssistanceContribution) -> bool:
-    """Only the worker knows what really arrived."""
-    return contribution.voided_at is None and contribution.worker_status != WorkerResponse.DISPUTED.value
+def _value(contribution: AssistanceContribution) -> Decimal:
+    """What counts: the recorded amount, unless the worker says that something else arrived."""
+    if contribution.voided_at is not None:
+        return ZERO
+    if contribution.worker_status == WorkerResponse.DISPUTED.value:
+        return received_by_worker(contribution)
+    return money(contribution.amount)
 
 
 def _sum(contributions: list[AssistanceContribution]) -> Decimal:
-    return sum((money(c.amount) for c in contributions if _counts(c)), ZERO)
+    return sum((_value(c) for c in contributions), ZERO)
+
+
+def _confirmed(part: AssistanceRecipient) -> Decimal:
+    return sum((received_by_worker(c) for c in part.contributions), ZERO)
 
 
 def _open_pledge(part: AssistanceRecipient) -> AssistancePledge | None:
@@ -67,14 +80,33 @@ def _open_pledge(part: AssistanceRecipient) -> AssistancePledge | None:
 def _promised(part: AssistanceRecipient) -> Decimal:
     """What is left of the promise after the money already given for it."""
     pledge = _open_pledge(part)
-    if pledge is None:
+    if pledge is None or pledge.amount is None:
         return ZERO
     return max(money(pledge.amount) - _sum([c for c in part.contributions if c.pledge_id == pledge.id]), ZERO)
 
 
-def _still_needed(request: AssistanceRequest) -> Decimal:
+def _offers(part: AssistanceRecipient) -> bool:
+    """There is a promise that is not kept yet, in money or in words."""
+    pledge = _open_pledge(part)
+    return pledge is not None and (pledge.amount is None or _promised(part) > ZERO)
+
+
+def _still_needed(request: AssistanceRequest) -> Decimal | None:
+    if request.amount is None:
+        return None
     covered = sum((_sum(part.contributions) + _promised(part) for part in request.recipients), ZERO)
     return max(money(request.amount) - covered, ZERO)
+
+
+def _state(request: AssistanceRequest) -> str:
+    """draft, shared, offered, partly, received or closed. Received means: the worker confirmed it."""
+    if request.status != "open":
+        return request.status
+    confirmed = sum((_confirmed(part) for part in request.recipients), ZERO)
+    if confirmed > ZERO:
+        return "received" if request.amount is not None and confirmed >= money(request.amount) else "partly"
+    answered = any(_offers(part) or _sum(part.contributions) > ZERO for part in request.recipients)
+    return "offered" if answered else "shared"
 
 
 # --------------------------------------------------------------------------- what each side sees
@@ -86,15 +118,22 @@ def _visible(part: AssistanceRecipient) -> bool:
     return _is_open(part) or bool(part.pledges or part.contributions)
 
 
-def _part(part: AssistanceRecipient) -> dict:
+def _contribution_out(contribution: AssistanceContribution) -> ContributionOut:
+    return ContributionOut.model_validate(contribution)
+
+
+def _part(db: Session, part: AssistanceRecipient) -> dict:
     pledge = _open_pledge(part)
     return {
         "id": part.id,
         "declined": part.declined_at is not None,
+        "offered": _offers(part),
         "promised": _promised(part),
         "promise_note": pledge.note if pledge else None,
         "given": _sum(part.contributions),
-        "contributions": [ContributionOut.model_validate(c) for c in part.contributions],
+        "received": _confirmed(part),
+        "contributions": [_contribution_out(c) for c in part.contributions],
+        "files": files.shared(db, recipient_id=part.id),
     }
 
 
@@ -104,23 +143,29 @@ def _for_worker(db: Session, request: AssistanceRequest) -> AssistanceOut:
             employer_id=part.employer_id,
             name=household_label(db, part.employer_id),
             removed=part.removed_at is not None,
-            **_part(part),
+            **_part(db, part),
         )
         for part in request.recipients
     ]
     return AssistanceOut(
         id=request.id,
+        state=_state(request),
+        kind=request.kind,
         purpose=request.purpose,
-        amount=money(request.amount),
+        amount=money(request.amount) if request.amount is not None else None,
+        repay_plan=request.repay_plan,
         message=request.message,
         needed_by=request.needed_by,
         open=request.status == "open",
         created_at=request.created_at,
+        shared_at=request.shared_at,
         closed_at=request.closed_at,
         given=sum((_sum(part.contributions) for part in request.recipients), ZERO),
+        received=sum((_confirmed(part) for part in request.recipients), ZERO),
         promised=sum((_promised(part) for part in request.recipients), ZERO),
         still_needed=_still_needed(request),
         households=sorted(households, key=lambda household: household.name.casefold()),
+        draft_homes=[uuid.UUID(job) for job in request.draft_homes] if request.status == "draft" else [],
     )
 
 
@@ -128,14 +173,16 @@ def _for_household(db: Session, part: AssistanceRecipient) -> SharedAssistance:
     request, is_open = part.request, _is_open(part)
     return SharedAssistance(
         worker_name=db.get(Profile, request.worker_id).full_name,
+        kind=request.kind,
         purpose=request.purpose,
-        amount=money(request.amount),
+        amount=money(request.amount) if request.amount is not None else None,
+        repay_plan=request.repay_plan,
         message=request.message if is_open else None,
         needed_by=request.needed_by,
         open=is_open,
         created_at=request.created_at,
-        still_needed=_still_needed(request) if is_open else ZERO,
-        **_part(part),
+        still_needed=_still_needed(request) if is_open or request.amount is None else ZERO,
+        **_part(db, part),
     )
 
 
@@ -143,9 +190,10 @@ def for_worker(db: Session, worker: Profile) -> list[AssistanceOut]:
     requests = db.scalars(
         select(AssistanceRequest)
         .where(AssistanceRequest.worker_id == worker.id)
-        .order_by(AssistanceRequest.status.desc(), AssistanceRequest.created_at.desc())  # open before closed
+        .order_by(AssistanceRequest.created_at.desc())
     )
-    return [_for_worker(db, request) for request in requests]
+    order = {"draft": 0, "open": 1, "closed": 2}
+    return [_for_worker(db, request) for request in sorted(requests, key=lambda item: order[item.status])]
 
 
 def for_household(db: Session, employer: Profile) -> list[SharedAssistance]:
@@ -188,9 +236,9 @@ def _households_of(db: Session, worker: Profile, employment_ids: list[uuid.UUID]
     return list(dict.fromkeys(active[job] for job in employment_ids))
 
 
-def _ask(db: Session, worker: Profile, request: AssistanceRequest, employer_id: uuid.UUID) -> None:
-    params = {"worker_name": worker.full_name, "amount": str(money(request.amount))}
-    notify(db, employer_id, "assistance_asked", params, EMPLOYER_PAGE)
+def _ask(db: Session, worker: Profile, employer_id: uuid.UUID) -> None:
+    """No amount and no reason: those stay on the page itself."""
+    notify(db, employer_id, "assistance_asked", {"worker_name": worker.full_name}, EMPLOYER_PAGE)
 
 
 def _lock(db: Session, request_id: uuid.UUID) -> AssistanceRequest:
@@ -207,28 +255,87 @@ def _my_request(db: Session, worker: Profile, request_id: uuid.UUID) -> Assistan
     return request
 
 
+def _count(db: Session, worker: Profile, status: str) -> int:
+    return db.scalar(
+        select(func.count())
+        .select_from(AssistanceRequest)
+        .where(AssistanceRequest.worker_id == worker.id, AssistanceRequest.status == status)
+    )
+
+
+def _write(request: AssistanceRequest, data: AssistanceDetails) -> None:
+    request.kind, request.purpose = data.kind.value, data.purpose.value
+    request.amount, request.repay_plan = data.amount, data.repay_plan
+    request.message, request.needed_by = data.message, data.needed_by
+    request.draft_homes = [str(job) for job in data.employment_ids]
+
+
+def _send(db: Session, worker: Profile, request: AssistanceRequest) -> None:
+    """From now on the chosen households see it."""
+    if request.needed_by is not None and request.needed_by < business_today():
+        raise ValidationFailedError("Choose today or a later day.", code="day_is_over")
+    if request.amount is None and request.kind != AssistanceKind.OTHER.value:
+        raise ValidationFailedError("Please enter the amount you need.", code="amount_needed")
+    if request.amount is None and request.message is None:
+        raise ValidationFailedError("Please write what you need.", code="help_text_needed")
+    if not request.draft_homes:
+        raise ValidationFailedError("Choose who should see your request.", code="nobody_chosen")
+    if _count(db, worker, "open") >= MAX_OPEN_REQUESTS:
+        raise ConflictError("You have three open requests already. Close one first.", code="too_many_help_requests")
+    for employer_id in _households_of(db, worker, [uuid.UUID(job) for job in request.draft_homes]):
+        request.recipients.append(AssistanceRecipient(employer_id=employer_id))
+        _ask(db, worker, employer_id)
+    request.status, request.shared_at, request.draft_homes = "open", utcnow(), []
+
+
 def create(db: Session, worker: Profile, data: AssistanceCreate) -> AssistanceOut:
+    """Ask the chosen households, or only save a draft."""
     existing = select(AssistanceRequest).where(
         AssistanceRequest.worker_id == worker.id, AssistanceRequest.client_reference == data.client_reference
     )
     if (first := db.scalar(existing)) is not None:
         return _for_worker(db, first)
-    limit_action(db, "assistance_request", worker.id, tries=10, minutes=24 * 60)
-    if data.needed_by is not None and data.needed_by < business_today():
-        raise ValidationFailedError("Choose today or a later day.", code="day_is_over")
-    open_requests = db.scalar(
-        select(func.count())
-        .select_from(AssistanceRequest)
-        .where(AssistanceRequest.worker_id == worker.id, AssistanceRequest.status == "open")
-    )
-    if open_requests >= MAX_OPEN_REQUESTS:
-        raise ConflictError("You have three open requests already. Close one first.", code="too_many_help_requests")
-    request = AssistanceRequest(worker_id=worker.id, **data.model_dump(exclude={"employment_ids", "purpose"}))
-    request.purpose = data.purpose.value
-    for employer_id in _households_of(db, worker, data.employment_ids):
-        request.recipients.append(AssistanceRecipient(employer_id=employer_id))
-        _ask(db, worker, request, employer_id)
+    limit_action(db, "assistance_request", worker.id, tries=20, minutes=24 * 60)
+    request = AssistanceRequest(worker_id=worker.id, client_reference=data.client_reference, status="draft")
+    _write(request, data)
+    if not data.draft:
+        _send(db, worker, request)
+    elif _count(db, worker, "draft") >= MAX_DRAFTS:
+        raise ConflictError("You have five drafts already. Remove one first.", code="too_many_drafts")
     return _for_worker(db, save_once(db, request, existing))
+
+
+def _my_draft(db: Session, worker: Profile, request_id: uuid.UUID) -> AssistanceRequest:
+    request = _lock(db, request_id)
+    if request is None or request.worker_id != worker.id:
+        raise NotFoundError("This request was not found.", code="help_request_not_found")
+    if request.status != "draft":
+        raise ConflictError("This request has been shared already.", code="help_request_shared")
+    return request
+
+
+def change_draft(db: Session, worker: Profile, request_id: uuid.UUID, data: AssistanceDetails) -> AssistanceOut:
+    request = _my_draft(db, worker, request_id)
+    _write(request, data)
+    db.commit()
+    return _for_worker(db, request)
+
+
+def send_draft(db: Session, worker: Profile, request_id: uuid.UUID) -> AssistanceOut:
+    """Share a draft exactly as it was saved."""
+    request = _lock(db, request_id)
+    if request is not None and request.worker_id == worker.id and request.status == "open":
+        return _for_worker(db, request)  # a second tap on a slow phone
+    request = _my_draft(db, worker, request_id)
+    _send(db, worker, request)
+    db.commit()
+    return _for_worker(db, request)
+
+
+def delete_draft(db: Session, worker: Profile, request_id: uuid.UUID) -> None:
+    """Nobody else has ever seen it, so nothing has to be kept."""
+    db.delete(_my_draft(db, worker, request_id))
+    db.commit()
 
 
 def share(db: Session, worker: Profile, request_id: uuid.UUID, employment_id: uuid.UUID) -> AssistanceOut:
@@ -241,14 +348,14 @@ def share(db: Session, worker: Profile, request_id: uuid.UUID, employment_id: uu
             request.recipients.append(AssistanceRecipient(employer_id=employer_id))
         else:
             part.removed_at = part.declined_at = None
-        _ask(db, worker, request, employer_id)
+        _ask(db, worker, employer_id)
         db.commit()
     return _for_worker(db, request)
 
 
 def _close_pledge(part: AssistanceRecipient) -> bool:
     """True if something was still promised."""
-    had = _promised(part) > ZERO
+    had = _offers(part)
     pledge = _open_pledge(part)
     if pledge is not None:
         pledge.closed_at = utcnow()
@@ -256,7 +363,8 @@ def _close_pledge(part: AssistanceRecipient) -> bool:
 
 
 def _stop_asking(db: Session, worker: Profile, part: AssistanceRecipient) -> None:
-    """Only a household that still wants to give something needs to know."""
+    """Only a household that still wants to give something needs to know. Shared papers are closed again."""
+    files.end_for_recipient(db, part.id)
     if _close_pledge(part):
         notify(db, part.employer_id, "assistance_closed", {"worker_name": worker.full_name}, EMPLOYER_PAGE)
 
@@ -295,9 +403,15 @@ def respond(
         raise NotFoundError("Record not found.", code="record_not_found")
     if contribution.voided_at is not None:
         raise ConflictError("This record was voided by the employer.", code="already_voided")
+    if data.received_amount is not None and data.received_amount == money(contribution.amount):
+        raise ValidationFailedError(
+            "This is the recorded amount. If it is right, confirm the record.", code="same_amount"
+        )
     contribution.worker_status = data.response
     contribution.worker_note = data.note
+    contribution.worker_amount = data.received_amount
     contribution.worker_responded_at = utcnow()
+    contribution.employer_reply = contribution.employer_replied_at = None
     if data.response == WorkerResponse.DISPUTED.value:
         params = {"worker_name": worker.full_name, "amount": str(money(contribution.amount))}
         notify(db, part.employer_id, "record_disputed", params, EMPLOYER_PAGE)
@@ -320,6 +434,7 @@ def employment_ended(db: Session, employment: Employment) -> None:
     )
     for part in parts:
         _close_pledge(part)
+        files.end_for_recipient(db, part.id)
         part.removed_at = utcnow()
 
 
@@ -354,14 +469,19 @@ def pledge(db: Session, employer: Profile, part_id: uuid.UUID, data: PledgeCreat
     """Promise an amount. A new promise takes the place of an older one."""
     part = _my_part(db, employer, part_id)
     _require_open(part)
-    possible = _still_needed(part.request) + _promised(part)
-    if data.amount > possible:
-        raise ValidationFailedError(f"Only Rs. {possible} is still needed.", code="more_than_needed")
+    needed = _still_needed(part.request)
+    if needed is None:
+        if data.amount is not None or data.note is None:
+            raise ValidationFailedError("Please write how you can help.", code="offer_text_needed")
+    elif data.amount is None:
+        raise ValidationFailedError("Please enter the amount you want to give.", code="amount_needed")
+    elif data.amount > needed + _promised(part):
+        raise ValidationFailedError(f"Only Rs. {needed + _promised(part)} is still needed.", code="more_than_needed")
     _close_pledge(part)
     db.flush()  # the old promise is closed before the new one opens: only one may be open
     part.pledges.append(AssistancePledge(amount=data.amount, note=data.note))
     part.declined_at = None
-    _tell_worker(db, employer, part, "assistance_pledged", data.amount)
+    _tell_worker(db, employer, part, "assistance_pledged")
     db.commit()
     return _for_household(db, part)
 
@@ -386,10 +506,12 @@ def give(db: Session, employer: Profile, part_id: uuid.UUID, data: ContributionC
         AssistanceContribution.client_reference == data.client_reference,
     )
     if db.scalar(existing) is None:
+        if part.request.kind == AssistanceKind.OTHER.value:
+            raise ConflictError("The worker did not ask for money here.", code="help_is_not_money")
         require_recent(data.given_on)
         promise = _open_pledge(part) if _promised(part) > ZERO else None
         part.declined_at = None
-        _tell_worker(db, employer, part, "assistance_received", data.amount)
+        _tell_worker(db, employer, part, "assistance_received")
         contribution = AssistanceContribution(
             recipient_id=part.id,
             pledge_id=promise.id if promise else None,
@@ -403,13 +525,31 @@ def give(db: Session, employer: Profile, part_id: uuid.UUID, data: ContributionC
     return _for_household(db, db.get(AssistanceRecipient, part_id, populate_existing=True))
 
 
-def void(db: Session, employer: Profile, contribution_id: uuid.UUID, data: VoidRequest) -> SharedAssistance:
+def _my_contribution(
+    db: Session, employer: Profile, contribution_id: uuid.UUID
+) -> tuple[AssistanceContribution, AssistanceRecipient]:
     contribution = db.get(AssistanceContribution, contribution_id)
     part = db.get(AssistanceRecipient, contribution.recipient_id) if contribution else None
     if part is None or part.employer_id != employer.id:
         raise NotFoundError("Record not found.", code="record_not_found")
     if contribution.voided_at is not None:
         raise ConflictError("This record is already voided.", code="already_voided")
+    return contribution, part
+
+
+def reply(db: Session, employer: Profile, contribution_id: uuid.UUID, data: RecordReply) -> SharedAssistance:
+    """The household explains a record that the worker does not agree with."""
+    contribution, part = _my_contribution(db, employer, contribution_id)
+    if contribution.worker_status != WorkerResponse.DISPUTED.value:
+        raise ConflictError("The worker did not question this record.", code="record_not_disputed")
+    contribution.employer_reply, contribution.employer_replied_at = data.reply, utcnow()
+    _tell_worker(db, employer, part, "record_answered")
+    db.commit()
+    return _for_household(db, part)
+
+
+def void(db: Session, employer: Profile, contribution_id: uuid.UUID, data: VoidRequest) -> SharedAssistance:
+    contribution, part = _my_contribution(db, employer, contribution_id)
     contribution.voided_at = utcnow()
     contribution.void_reason = data.reason
     _tell_worker(db, employer, part, "record_voided", contribution.amount)

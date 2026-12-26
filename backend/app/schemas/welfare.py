@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from app.core.constants import DocumentKind, SchemeCategory, WelfareStatus
+from app.core.constants import ApplyAt, DocumentKind, SchemeCategory, SchemeGroup, WelfareStatus
 from app.schemas.common import StrictModel, optional_text
 
 # "suits": every condition we can check fits. It is a hint, never a decision by the government.
@@ -47,6 +47,8 @@ class ApplicationSave(StrictModel):
     status: WelfareStatus
     applied_on: date | None = None
     note: optional_text(300) = None
+    # "Remind me on this day to ask again."
+    follow_up_on: date | None = None
 
 
 class ApplicationNote(BaseModel):
@@ -55,6 +57,7 @@ class ApplicationNote(BaseModel):
     status: WelfareStatus
     applied_on: date | None
     note: str | None
+    follow_up_on: date | None
     updated_at: datetime
 
 
@@ -70,6 +73,7 @@ class DocumentOut(BaseModel):
 # --------------------------------------------------------------------------- schemes
 class SchemeSummary(BaseModel):
     slug: str
+    group: SchemeGroup
     category: SchemeCategory
     name: str
     official_name: str
@@ -106,4 +110,5 @@ class SchemeDetail(SchemeSummary):
     phones: list[str]
     official_url: str
     apply_url: str | None
+    apply_at: ApplyAt | None  # where people apply; null: ask at the office
     sources: list[str]

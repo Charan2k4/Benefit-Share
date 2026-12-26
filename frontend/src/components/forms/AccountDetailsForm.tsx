@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, SectionHeader } from '@/components/ui/Card'
+import { Block, SectionHeader } from '@/components/ui/Section'
 import { SelectField, TextField } from '@/components/ui/Field'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -53,7 +53,7 @@ export function AccountDetailsForm({ profile }: { profile: Profile }) {
   })
 
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('profile.accountTitle')} />
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <TextField label={t('fields.fullName')} autoComplete="name" error={errors.fullName?.message} {...register('fullName')} />
@@ -75,6 +75,6 @@ export function AccountDetailsForm({ profile }: { profile: Profile }) {
           {t('common.save')}
         </Button>
       </form>
-    </Card>
+    </Block>
   )
 }

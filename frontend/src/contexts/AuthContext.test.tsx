@@ -35,6 +35,8 @@ const me = (overrides: Partial<MeResponse> = {}): MeResponse => ({
   phone: null,
   has_profile: overrides.profile !== undefined && overrides.profile !== null,
   profile: null,
+  terms_version: '2026-12',
+  deletion_on: null,
   application: null,
   recovery: null,
   ...overrides,

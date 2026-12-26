@@ -30,7 +30,7 @@ export function QrCode({ text, label }: { text: string; label: string }) {
 
   // Four empty modules around the code are part of the standard.
   return (
-    <div className="aspect-square w-full max-w-60 rounded-xl border border-sand-200 bg-white">
+    <div className="aspect-square w-full max-w-60 rounded-lg border border-sand-200 bg-white">
       {shape && (
         <svg role="img" aria-label={label} viewBox={`-4 -4 ${shape.size + 8} ${shape.size + 8}`} shapeRendering="crispEdges" className="size-full">
           <path d={shape.path} fill="#000" />

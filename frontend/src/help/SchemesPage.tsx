@@ -1,5 +1,5 @@
 import { ButtonLink } from '@/components/ui/Button'
-import { Card, RowList, Section } from '@/components/ui/Card'
+import { Block, RowList, Section } from '@/components/ui/Section'
 import { Disclosure } from '@/components/ui/Disclosure'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ExternalLink } from '@/components/ui/ExternalLink'
@@ -10,9 +10,10 @@ import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { useAsync } from '@/hooks/useAsync'
 import { api } from '@/services/api'
-import type { SchemeSummary } from '@/types/api'
+import type { SchemeGroup, SchemeSummary } from '@/types/api'
 
 const QUESTIONS = '/worker/help/questions'
+const GROUPS: readonly SchemeGroup[] = ['health', 'pension', 'financial', 'education', 'housing', 'other']
 
 function SchemeRow({ scheme }: { scheme: SchemeSummary }) {
   const { t } = useI18n()
@@ -20,6 +21,7 @@ function SchemeRow({ scheme }: { scheme: SchemeSummary }) {
     <li>
       <RowLink to={`/worker/help/schemes/${scheme.slug}`} title={scheme.name}>
         <span className="block">{scheme.purpose}</span>
+        {scheme.needs_check && <span className="block text-terracotta-800">{t('schemes.needsCheck')}</span>}
         {scheme.reason && <span className="block text-ink">{t('schemes.needs', { reason: scheme.reason })}</span>}
         {scheme.application && (
           <StatusText tone={scheme.application.status === 'approved' ? 'success' : 'warning'}>{t(`application.line.${scheme.application.status}`)}</StatusText>
@@ -39,6 +41,41 @@ function Rows({ schemes }: { schemes: SchemeSummary[] }) {
   )
 }
 
+/** Schemes the worker has written something down about: what is open comes first. */
+function MySchemes({ schemes }: { schemes: SchemeSummary[] }) {
+  const { t } = useI18n()
+  const mine = schemes.filter((scheme) => scheme.application)
+  if (mine.length === 0) return null
+  return (
+    <Section title={t('schemes.mine')}>
+      <Rows schemes={mine} />
+    </Section>
+  )
+}
+
+/** All schemes by subject. Each subject opens when tapped. */
+function ByGroup({ schemes }: { schemes: SchemeSummary[] }) {
+  const { t } = useI18n()
+  return (
+    <div>
+      {GROUPS.map((group) => {
+        const found = schemes.filter((scheme) => scheme.group === group)
+        return (
+          found.length > 0 && (
+            <Disclosure key={group} title={t(`schemes.group.${group}`)} summary={t('schemes.count', { count: found.length })}>
+              <ul className="-my-3 divide-y divide-sand-200">
+                {found.map((scheme) => (
+                  <SchemeRow key={scheme.slug} scheme={scheme} />
+                ))}
+              </ul>
+            </Disclosure>
+          )
+        )
+      })}
+    </div>
+  )
+}
+
 function SchemeList({ language }: { language: string }) {
   const { t } = useI18n()
   const { data, error, loading, reload } = useAsync(() => api.schemes(language))
@@ -50,15 +87,16 @@ function SchemeList({ language }: { language: string }) {
   if (!answered) {
     return (
       <>
-        <Card>
-          <h2 className="text-xl font-bold">{t('schemes.askTitle')}</h2>
+        <Block>
+          <h2 className="text-xl font-semibold">{t('schemes.askTitle')}</h2>
           <p className="mt-1 text-muted">{t('schemes.askHint')}</p>
           <ButtonLink to={QUESTIONS} size="lg" className="mt-4 w-full sm:w-auto">
             {t('schemes.start')}
           </ButtonLink>
-        </Card>
+        </Block>
+        <MySchemes schemes={data} />
         <Section title={t('schemes.all')}>
-          <Rows schemes={data} />
+          <ByGroup schemes={data} />
         </Section>
       </>
     )
@@ -73,6 +111,7 @@ function SchemeList({ language }: { language: string }) {
           {t('schemes.changeAnswers')}
         </ButtonLink>
       </div>
+      <MySchemes schemes={data} />
       {(['suits', 'maybe'] as const).map(
         (match) =>
           group(match).length > 0 && (
@@ -95,6 +134,9 @@ function SchemeList({ language }: { language: string }) {
             ),
         )}
       </div>
+      <Section title={t('schemes.all')}>
+        <ByGroup schemes={data} />
+      </Section>
     </>
   )
 }

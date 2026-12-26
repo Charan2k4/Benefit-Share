@@ -3,6 +3,7 @@ import type { common as en } from '../en/common'
 export const common: Record<keyof typeof en, string> = {
   'common.optional': 'चाहें तो छोड़ दें',
   'common.loading': 'खुल रहा है…',
+  'common.loadingSlow': 'अभी खुल रहा है। दिन में पहली बार इसमें एक मिनट तक लग सकता है।',
   'common.save': 'सेव करें',
   'common.tryAgain': 'फिर से कोशिश करें',
   'common.copyLink': 'लिंक कॉपी करें',
@@ -24,7 +25,6 @@ export const common: Record<keyof typeof en, string> = {
   'common.delete': 'हटाएँ',
   'common.call': '{phone} पर कॉल करें',
 
-  'status.offline': 'BenefitShare अभी नहीं खुल रहा है। कुछ मिनट बाद फिर कोशिश करें।',
 
   'install.button': 'BenefitShare को मेरे फ़ोन पर रखें',
   'install.iphone': 'BenefitShare को अपने फ़ोन पर रखने के लिए: नीचे “Share” (शेयर) बटन दबाएँ, फिर “Add to Home Screen” चुनें।',
@@ -39,8 +39,8 @@ export const common: Record<keyof typeof en, string> = {
 
   'nav.main': 'मुख्य मेनू',
   'nav.home': 'होम',
-  'nav.households': 'मेरे घर',
-  'nav.earnings': 'कमाई',
+  'nav.work': 'काम',
+  'nav.money': 'पैसे',
   'nav.help': 'मदद',
   'nav.profile': 'प्रोफ़ाइल',
   'nav.workers': 'मेरे कामगार',
@@ -51,6 +51,12 @@ export const common: Record<keyof typeof en, string> = {
   'nav.agency': 'एजेंसी',
   'nav.agencyWorkers': 'कामगार',
   'nav.placements': 'काम के घर',
+  'nav.replacements': 'दूसरे कामगार',
+  'nav.workingToday': 'आज काम पर',
+  'nav.placementsShort': 'काम के घर',
+  'nav.replacementsShort': 'दूसरे कामगार',
+  'nav.workingTodayShort': 'आज',
+  'nav.reports': 'रिपोर्ट',
   'nav.logout': 'लॉग आउट',
   'nav.skipToContent': 'सीधे मुख्य हिस्से पर जाएँ',
   'nav.goHome': 'पहले पेज पर जाएँ',
@@ -99,6 +105,9 @@ export const common: Record<keyof typeof en, string> = {
   'validation.tooLong': 'यह बहुत लंबा है।',
   'validation.householdSize': '1 से 50 तक का अंक लिखें।',
   'validation.householdName': '2 से 100 अक्षरों का नाम लिखें।',
+
+  'list.found': 'मिले: {count}',
+  'list.noneFound': 'कुछ नहीं मिला। नाम का सिर्फ़ एक हिस्सा लिखकर देखें।',
 
   'errors.generic': 'कुछ गड़बड़ हो गई। कृपया फिर से कोशिश करें।',
   'errors.loadTitle': 'यह पेज नहीं खुला',

@@ -1,5 +1,6 @@
 import { apiRequest } from '@/services/apiClient'
 import type {
+  AidKind,
   AidPurpose,
   AidRequest,
   Contribution,
@@ -12,13 +13,15 @@ import type {
   VolunteerHome,
 } from '@/types/api'
 
-interface AidInput {
+export interface AidInput {
+  kind: AidKind
   purpose: AidPurpose
-  amount: string
+  amount: string | null
+  /** Only for a loan. */
+  repay_plan: string | null
   message: string | null
   needed_by: string | null
   employment_ids: string[]
-  client_reference: string
 }
 
 interface ContributionInput {
@@ -41,21 +44,27 @@ interface PaperHelpInput {
 export const assistanceApi = {
   // ---------------------------------------------------------------- money: worker
   moneyHelp: () => apiRequest<AidRequest[]>('/worker/assistance'),
-  askForMoney: (body: AidInput) => apiRequest<AidRequest>('/worker/assistance', { method: 'POST', body }),
+  /** `draft`: only saved, nobody is asked yet. */
+  askForMoney: (body: AidInput & { draft: boolean; client_reference: string }) => apiRequest<AidRequest>('/worker/assistance', { method: 'POST', body }),
+  changeDraft: (id: string, body: AidInput) => apiRequest<AidRequest>(`/worker/assistance/${id}`, { method: 'PUT', body }),
+  sendDraft: (id: string) => apiRequest<AidRequest>(`/worker/assistance/${id}/send`, { method: 'POST' }),
+  deleteDraft: (id: string) => apiRequest<void>(`/worker/assistance/${id}`, { method: 'DELETE' }),
   askAnotherHome: (id: string, employmentId: string) =>
     apiRequest<AidRequest>(`/worker/assistance/${id}/households`, { method: 'POST', body: { employment_id: employmentId } }),
   stopAskingHome: (id: string, partId: string) => apiRequest<AidRequest>(`/worker/assistance/${id}/households/${partId}`, { method: 'DELETE' }),
   closeMoneyHelp: (id: string) => apiRequest<AidRequest>(`/worker/assistance/${id}/close`, { method: 'POST' }),
-  checkContribution: (id: string, body: { response: 'acknowledged' | 'disputed'; note: string | null }) =>
+  checkContribution: (id: string, body: { response: 'acknowledged' | 'disputed'; note: string | null; received_amount: string | null }) =>
     apiRequest<Contribution>(`/worker/assistance/contributions/${id}/respond`, { method: 'POST', body }),
 
   // ---------------------------------------------------------------- money: household
   sharedMoneyHelp: () => apiRequest<SharedAid[]>('/employer/assistance'),
-  promiseMoney: (partId: string, body: { amount: string; note: string | null }) =>
+  promiseMoney: (partId: string, body: { amount: string | null; note: string | null }) =>
     apiRequest<SharedAid>(`/employer/assistance/${partId}/pledge`, { method: 'POST', body }),
   declineMoneyHelp: (partId: string) => apiRequest<SharedAid>(`/employer/assistance/${partId}/decline`, { method: 'POST' }),
   recordContribution: (partId: string, body: ContributionInput) =>
     apiRequest<SharedAid>(`/employer/assistance/${partId}/contributions`, { method: 'POST', body }),
+  replyToContribution: (id: string, reply: string) =>
+    apiRequest<SharedAid>(`/employer/assistance/contributions/${id}/reply`, { method: 'POST', body: { reply } }),
   voidContribution: (id: string, reason: string) =>
     apiRequest<SharedAid>(`/employer/assistance/contributions/${id}/void`, { method: 'POST', body: { reason } }),
 

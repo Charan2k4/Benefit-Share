@@ -57,7 +57,9 @@ export interface MoneyPlan {
     help: string
     other: string
     total: string
-    /** Records the worker does not agree with. Not counted. */
+    /** Recorded by a household, but not confirmed by the worker yet. Not counted. */
+    waiting: string
+    /** The part of payments the worker does not agree with. Not counted. */
     disputed: string
   }
   expenses: { categories: { category: ExpenseCategory; amount: string }[]; total: string }

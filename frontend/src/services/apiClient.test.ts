@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, apiRequest, setUnauthorizedHandler } from '@/services/apiClient'
+import { connection } from '@/services/connection'
 
 const auth = vi.hoisted(() => ({ getSession: vi.fn(), refreshSession: vi.fn() }))
 vi.mock('@/services/supabaseClient', () => ({ supabase: { auth } }))
@@ -11,6 +12,7 @@ describe('apiRequest', () => {
   const fetchMock = vi.fn()
 
   beforeEach(() => {
+    connection.forget()
     vi.stubGlobal('fetch', fetchMock)
     auth.getSession.mockResolvedValue({ data: { session: { access_token: 'access-1' } } })
     auth.refreshSession.mockResolvedValue({ data: { session: { access_token: 'access-2' } } })
@@ -70,5 +72,23 @@ describe('apiRequest', () => {
   it('reports network failures clearly', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
     await expect(apiRequest('/me')).rejects.toMatchObject({ status: 0, code: 'network_error' })
+  })
+
+  it('shows earlier information again while there is no connection, but never pretends that a change was saved', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { name: 'Lakshmi' })).mockRejectedValue(new TypeError('Failed to fetch'))
+    await apiRequest('/me')
+    await expect(apiRequest('/me')).resolves.toEqual({ name: 'Lakshmi' })
+    await expect(apiRequest('/workers')).rejects.toMatchObject({ code: 'network_error' })
+    const calls = fetchMock.mock.calls.length
+    await expect(apiRequest('/me/profile', { method: 'PATCH', body: {} })).rejects.toMatchObject({ code: 'network_error' })
+    // One try only: a change is never sent again by itself.
+    expect(fetchMock.mock.calls.length).toBe(calls + 1)
+  })
+
+  it('forgets earlier information after logging out', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { name: 'Lakshmi' })).mockRejectedValue(new TypeError('Failed to fetch'))
+    await apiRequest('/me')
+    connection.forget()
+    await expect(apiRequest('/me')).rejects.toMatchObject({ code: 'network_error' })
   })
 })

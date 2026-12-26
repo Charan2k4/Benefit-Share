@@ -326,6 +326,14 @@ def choose_society(
         _confirm(db, household, society, home, employer)
 
 
+def leave_society(db: Session, household: Profile, employer: EmployerProfile) -> None:
+    """The household closes the account. Adds to the caller's transaction."""
+    home = _open_home(db, household.id)
+    if home is not None:
+        _leave(db, household, home)
+    employer.society_id = None
+
+
 def household_view(db: Session, household: Profile) -> HouseholdSociety:
     home = _open_home(db, household.id)
     society = db.get(Society, home.society_id) if home else None

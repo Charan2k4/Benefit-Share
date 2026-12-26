@@ -9,12 +9,13 @@ from pydantic import SecretStr
 from sqlalchemy import func, select
 
 from app import cli
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+from app.core.dates import add_months
 from app.core.errors import AppError
 from app.integrations.supabase_admin import SupabaseAdmin
 from app.models import Employment, Profile
 from app.services import demo
-from tests.conftest import AppUser, make_token, notification_codes, save_login
+from tests.conftest import AppUser, make_token, notification_codes, save_login, this_month
 
 API = "/api/v1"
 
@@ -63,13 +64,74 @@ def test_the_demo_accounts_are_ready_to_use(client, db, project):
 
     employer = project.sign_in(demo.EMAILS["employer"])
     jobs = client.get(f"{API}/employer/employments", headers=employer.headers).json()
-    assert {job["worker"]["full_name"] for job in jobs} == {"Lakshmi (demo)", "Sunita (demo)"}
+    assert {job["worker"]["full_name"] for job in jobs} == {"Lakshmi Devi (demo)", "Sunita Yadav (demo)"}
     assert "leave_requested" in notification_codes(client, employer)
 
     society = client.get(f"{API}/society/dashboard", headers=project.sign_in(demo.EMAILS["society"]).headers).json()
-    assert society["stats"]["homes"] == 1
-    agency = client.get(f"{API}/agency/workers", headers=project.sign_in(demo.EMAILS["agency"]).headers).json()
-    assert [entry["name"] for entry in agency] == ["Sunita (demo)"]
+    assert society["stats"]["homes"] == 1 and len(society["ending_checks"]) == 1
+    agency_user = project.sign_in(demo.EMAILS["agency"])
+    agency = client.get(f"{API}/agency/workers", headers=agency_user.headers).json()
+    assert [entry["name"] for entry in agency] == ["Sunita Yadav (demo)"]
+    requests = client.get(f"{API}/agency/replacement-requests", headers=agency_user.headers).json()
+    assert [request["stand_in"] for request in requests] == [True]
+
+
+def test_the_amounts_of_the_story_fit_together(client, db, project):
+    """The same money, seen from both sides and on every page."""
+    demo.seed(db, get_settings(), project.admin)
+    worker, employer = project.sign_in("919000000001"), project.sign_in(demo.EMAILS["employer"])
+    last_month = f"{add_months(this_month(), -1):%Y-%m}"
+    mine = client.get(f"{API}/worker/earnings?month={last_month}", headers=worker.headers).json()
+    kumar = next(row for row in mine["rows"] if row["summary"]["due"] == "6000.00")["summary"]
+    assert (kumar["payments"], kumar["confirmed"], kumar["waiting"]) == ("5000.00", "4000.00", "1000.00")
+    assert kumar["outstanding"] == "1000.00"
+    theirs = client.get(f"{API}/employer/salary-overview?month={last_month}", headers=employer.headers).json()
+    assert kumar in [row["summary"] for row in theirs["rows"]]
+
+
+# --------------------------------------------------------------------------- the demo website
+@pytest.fixture
+def demo_site(db, project, monkeypatch):
+    monkeypatch.setattr(get_settings(), "demo_mode", True)
+    demo.seed(db, get_settings(), project.admin)
+
+
+def visit(client, role) -> dict[str, str]:
+    session = client.post(f"{API}/demo/session", json={"role": role}).json()
+    return {"Authorization": f"Bearer {session['access_token']}"}
+
+
+def test_visitors_look_around_without_a_password_and_change_nothing(client, demo_site):
+    people = client.get(f"{API}/demo/people").json()
+    assert {person["role"]: person["name"] for person in people} == {
+        "worker": "Lakshmi Devi",  # the whole site says that it shows sample data
+        "employer": "Ravi Kumar",
+        "society_admin": "Anita Shah",
+        "staffing_agency": "Asha Verma",
+    }
+    areas = {"worker": "worker", "employer": "employer", "society_admin": "society", "staffing_agency": "agency"}
+    for role, area in areas.items():
+        headers = visit(client, role)
+        assert client.get(f"{API}/{area}/dashboard", headers=headers).status_code == 200
+        change = client.patch(f"{API}/me/profile", json={"full_name": "Somebody Else"}, headers=headers)
+        assert (change.status_code, change.json()["error"]["code"]) == (403, "demo_read_only")
+    assert (
+        client.post(f"{API}/me/deletion", json={"understood": True}, headers=visit(client, "worker")).status_code == 403
+    )
+
+
+def test_the_demo_door_is_closed_everywhere_else(client, demo_site, monkeypatch):
+    headers = visit(client, "worker")
+    assert client.get(f"{API}/me", headers=headers).status_code == 200
+    monkeypatch.setattr(get_settings(), "demo_mode", False)
+    assert client.get(f"{API}/demo/people").status_code == 404
+    assert client.post(f"{API}/demo/session", json={"role": "worker"}).status_code == 404
+    assert client.get(f"{API}/me", headers=headers).status_code == 401
+
+
+def test_a_production_server_refuses_the_demo_mode():
+    with pytest.raises(ValueError, match="DEMO_MODE"):
+        Settings(ENVIRONMENT="production", demo_mode=True)
 
 
 def test_other_accounts_stay_as_they_are(db, onboard, project):

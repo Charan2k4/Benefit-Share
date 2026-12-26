@@ -1,11 +1,13 @@
 """Staffing agencies: worker lists, placements, replacements, consent and privacy."""
 
 import uuid
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.core.dates import add_months, business_today
 from app.models import AuditLog, OrganisationWorker, Placement
 from tests.conftest import household_code, month_param, new_phone, notification_codes, requires_postgres, this_month
 
@@ -367,3 +369,87 @@ def test_household_codes_cannot_be_guessed_by_trying_many(client, onboard):
     assert tries[-1].json()["error"]["code"] == "rate_limited"
     # Another worker is not affected.
     assert client.post(path, json={"code": "AAAAAAAA"}, headers=onboard("worker").headers).status_code == 404
+
+
+# --------------------------------------------------------------------------- leave and the stand-in, plan and monthly count
+def go_on_leave(client, office, placement, first, last, **extra):
+    body = {"leave_from": first.isoformat(), "leave_until": last.isoformat(), **extra}
+    return client.post(f"{API}/agency/placements/{placement}/leave", json=body, headers=office.headers)
+
+
+def test_leave_and_its_stand_in_are_one_workflow(client, placed, onboard):
+    office, worker, employer, placement, _ = placed
+    first, last = business_today() - timedelta(days=1), business_today() + timedelta(days=5)
+    leave = go_on_leave(client, office, placement, first, last, find_stand_in=True, note="Family visit").json()
+    assert (leave["status"], leave["open_replacement"]) == ("on_leave", True)
+    assert "placement_on_leave" in notification_codes(client, employer)
+    assert "placement_leave_noted" in notification_codes(client, worker)
+    [request] = client.get(f"{API}/agency/replacement-requests", headers=office.headers).json()
+    assert (request["stand_in"], request["requested_by"], request["needed_until"]) == (True, "agency", last.isoformat())
+
+    entry = client.get(f"{API}/agency/workers", headers=office.headers).json()[0]["id"]
+    same = {"roster_id": entry, "work_description": "Cooking", "replacement_request_id": request["id"]}
+    refused = client.post(f"{API}/agency/placements", json=same, headers=office.headers)
+    assert refused.json()["error"]["code"] == "same_worker"
+    second = onboard("worker", full_name="Sunita Yadav")
+    # The household is known from the request, so nobody types its code again.
+    body = {**same, "roster_id": on_list(client, office, second), "work_days": [1, 2, 3, 4, 5, 6, 7]}
+    new = client.post(f"{API}/agency/placements", json=body, headers=office.headers).json()
+    assert (new["stand_in"], new["stand_in_until"], new["stands_in_for"]) == (True, last.isoformat(), "Lakshmi Devi")
+    accept(client, second, new["id"])
+    approve(client, employer)
+    # The first worker keeps the place, and comes back to it.
+    assert agency_placement(client, office, placement)["status"] == "on_leave"
+    assert client.get(f"{API}/agency/dashboard", headers=office.headers).json()["stats"]["open_replacements"] == 0
+    done = client.get(f"{API}/agency/replacement-requests?closed=true", headers=office.headers).json()
+    assert done[0]["filled_by"] == "Sunita Yadav"
+    back = client.post(f"{API}/agency/placements/{placement}/back", headers=office.headers).json()
+    assert back["status"] == "active" and agency_placement(client, office, new["id"])["status"] == "ended"
+    assert "placement_back" in notification_codes(client, employer)
+
+
+def test_a_leave_that_is_over_is_shown_to_the_agency(client, placed):
+    office, _, _, placement, _ = placed
+    today = business_today()
+    go_on_leave(client, office, placement, today - timedelta(days=5), today - timedelta(days=2))
+    codes = {alert["code"]: alert for alert in dashboard_of(client, office)["alerts"]}
+    assert codes["agency_leave_over"]["params"]["worker"] == "Lakshmi Devi"
+
+
+def dashboard_of(client, office):
+    return client.get(f"{API}/agency/dashboard", headers=office.headers).json()
+
+
+def test_working_today_follows_the_plan_of_the_agency(client, placed):
+    office, _, _, placement, _ = placed
+
+    def today():
+        return [p["state"] for p in client.get(f"{API}/agency/working-today", headers=office.headers).json()]
+
+    assert today() == ["days_unknown"]
+    assert "agency_days_missing" in [a["code"] for a in dashboard_of(client, office)["alerts"]]
+    weekday = business_today().isoweekday()
+    path = f"{API}/agency/placements/{placement}/days"
+    assert client.put(path, json={"work_days": [weekday]}, headers=office.headers).json()["work_days"] == [weekday]
+    assert today() == ["planned"] and dashboard_of(client, office)["stats"]["working_today"] == 1
+    client.put(path, json={"work_days": [weekday % 7 + 1]}, headers=office.headers)
+    assert today() == ["day_off"]
+    go_on_leave(client, office, placement, business_today(), business_today())
+    assert today() == ["on_leave"] and dashboard_of(client, office)["stats"]["working_today"] == 0
+
+
+def test_the_monthly_count_for_the_bill(client, placed, onboard):
+    office, worker, employer, placement, _ = placed
+    month = month_param(this_month())
+    # The same worker in a second home is one worker who was placed.
+    entry = client.get(f"{API}/agency/workers", headers=office.headers).json()[0]["id"]
+    second_home = onboard("employer", full_name="Meera Shah")
+    accept(client, worker, propose(client, office, entry, second_home).json()["id"])
+    approve(client, second_home)
+    report = client.get(f"{API}/agency/reports/monthly?month={month}", headers=office.headers).json()
+    assert (report["workers"], report["households"], len(report["placements"])) == (1, 2, 2)
+    assert dashboard_of(client, office)["stats"]["placed_this_month"] == 1
+    before = month_param(add_months(this_month(), -1))
+    assert client.get(f"{API}/agency/reports/monthly?month={before}", headers=office.headers).json()["workers"] == 0
+    file = client.get(f"{API}/agency/reports/monthly.csv?month={month}", headers=office.headers)
+    assert file.status_code == 200 and "no wages" in file.text and "6000" not in file.text

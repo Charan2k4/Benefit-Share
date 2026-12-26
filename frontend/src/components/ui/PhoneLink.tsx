@@ -8,7 +8,7 @@ export function PhoneLink({ phone }: { phone: string }) {
   return (
     <a
       href={`tel:${phone.replace(/[^+\d]/g, '')}`}
-      className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-sand-300 bg-white px-5 font-semibold hover:bg-sand-100"
+      className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-edge bg-white px-5 font-semibold text-brand-700 hover:bg-brand-50"
     >
       <Phone className="size-5" aria-hidden />
       {t('common.call', { phone: phone.startsWith('+') ? formatPhone(phone) : phone })}

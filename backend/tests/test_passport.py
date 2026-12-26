@@ -32,8 +32,15 @@ def job(client, onboard, connect, clock):
     return worker, employer, connect(worker, employer, salary=6000, start_date=date(2026, 10, 1))
 
 
+def everything(client, worker) -> dict:
+    """The choice of a worker who shows every job and all sections."""
+    jobs = client.get(URL, headers=worker.headers).json()["jobs"]
+    return {"job_ids": [job["id"] for job in jobs], "sections": ["location", "about", "attendance"]}
+
+
 def share(client, worker, **body):
-    response = client.post(f"{URL}/shares", json=body, headers=worker.headers)
+    choice = {**everything(client, worker), **body}
+    response = client.post(f"{URL}/shares", json=choice, headers=worker.headers)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -123,8 +130,26 @@ def test_salary_is_left_out_unless_the_worker_adds_it(client, job):
     chosen = opened(client, share(client, worker, include_salary=True)["token"]).json()
     assert chosen["includes_salary"] is True and chosen["jobs"][0]["monthly_salary"] == "6000.00"
     # The preview shows exactly the same.
-    preview = client.get(f"{URL}?salary=true", headers=worker.headers).json()
+    choice = {**everything(client, worker), "include_salary": True}
+    preview = client.post(f"{URL}/preview", json=choice, headers=worker.headers).json()
     assert {**chosen, "expires_at": None} == preview
+
+
+def test_a_link_shows_only_what_the_worker_chose(client, job, onboard, connect):
+    worker, _, employment_id = job
+    other = onboard("employer", full_name="Meera Shah")
+    second = connect(worker, other, start_date=date(2026, 11, 1))
+    bare = opened(client, share(client, worker, job_ids=[second], sections=[])["token"]).json()
+    assert [j["household"] for j in bare["jobs"]] == ["Meera Shah"] and bare["months_of_work"] == 1
+    assert (bare["location"], bare["about"], bare["jobs"][0]["days_confirmed"]) == (None, None, None)
+    assert shares(client, worker)[0]["jobs"] == 1
+    # Without any job there is nothing to show, and nobody can choose somebody else's job.
+    nothing = {"job_ids": [], "sections": []}
+    assert client.post(f"{URL}/shares", json=nothing, headers=worker.headers).status_code == 422
+    stranger = onboard("worker")
+    foreign = {"job_ids": [employment_id]}
+    refused = client.post(f"{URL}/shares", json=foreign, headers=stranger.headers)
+    assert error(refused) == (404, "past_job_not_found")
 
 
 def test_private_details_never_leave_the_app(client, job):
@@ -161,6 +186,7 @@ def test_a_link_ends_by_itself(client, job, monkeypatch, days):
 @pytest.mark.parametrize("body", [{"days": 365}, {"days": 0}, {"shared_with": "x" * 101}, {"forever": True}])
 def test_wrong_links_are_refused(client, job, body):
     worker, _, _ = job
+    body = {**everything(client, worker), **body}
     assert client.post(f"{URL}/shares", json=body, headers=worker.headers).status_code == 422
 
 
@@ -216,7 +242,7 @@ def test_too_many_links_a_day(client, job):
     worker, _, _ = job
     for _ in range(30):
         share(client, worker)
-    response = client.post(f"{URL}/shares", json={}, headers=worker.headers)
+    response = client.post(f"{URL}/shares", json=everything(client, worker), headers=worker.headers)
     assert response.status_code == 429
 
 

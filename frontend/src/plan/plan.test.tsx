@@ -40,6 +40,7 @@ const plan: MoneyPlan = {
     help: '0.00',
     other: '1000.00',
     total: '10000.00',
+    waiting: '0.00',
     disputed: '0.00',
   },
   expenses: { categories: [{ category: 'food', amount: '2500.00' }], total: '2500.00' },
@@ -223,7 +224,7 @@ describe('savings', () => {
       { code: 'goal_each_month', params: { goal: 'School fees', amount: '1000.00', target_date: '2027-06-01' } },
     ])
     expect(screen.getByText('You have put aside ₹4,500.')).toBeInTheDocument()
-    expect(screen.getByText(/this is only your list/i)).toBeInTheDocument()
+    expect(screen.getByText(/this is only your own list/i)).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '₹4,000 of ₹10,000' })).toBeInTheDocument()
     expect(screen.getByText('Until 1 Jun 2027')).toBeInTheDocument()
     // Only the hints about saving belong here.

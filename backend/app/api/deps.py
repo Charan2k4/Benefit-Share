@@ -17,7 +17,7 @@ from collections.abc import Callable
 from functools import lru_cache
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,7 @@ from app.core.security import AuthenticatedUser, TokenVerifier
 from app.models import Profile
 from app.repositories.auth_users import AuthContact, AuthUserRepository
 from app.repositories.profiles import ProfileRepository
+from app.services import demo_access
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -41,11 +42,16 @@ def get_token_verifier() -> TokenVerifier:
 
 
 def get_authenticated_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     verifier: Annotated[TokenVerifier, Depends(get_token_verifier)],
 ) -> AuthenticatedUser:
     if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
         raise AuthenticationError()
+    visitor = demo_access.read_session(credentials.credentials, get_settings())
+    if visitor is not None:  # only on the demo website
+        demo_access.require_reading(request.method, request.url.path)
+        return visitor
     return verifier.verify(credentials.credentials)
 
 

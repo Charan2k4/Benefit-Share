@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, status
 
 from app.api.deps import DbSession, WorkerProfileDep
-from app.schemas.passport import Passport, PassportShareCreate, PassportShareCreated, PassportShareOut
+from app.schemas.passport import Passport, PassportChoice, PassportShareCreate, PassportShareCreated, PassportShareOut
 from app.services import passport
 
 worker_router = APIRouter(prefix="/worker/passport", tags=["employment passport"])
@@ -15,8 +15,14 @@ public_router = APIRouter(prefix="/passport", tags=["employment passport"])
 
 @worker_router.get("", response_model=Passport)
 def my_passport(profile: WorkerProfileDep, db: DbSession, salary: bool = False) -> Passport:
-    """Exactly what a link would show, with or without salary."""
+    """Everything the worker can choose from, with or without salary."""
     return passport.passport(db, profile, include_salary=salary)
+
+
+@worker_router.post("/preview", response_model=Passport)
+def preview_share(data: PassportChoice, profile: WorkerProfileDep, db: DbSession) -> Passport:
+    """Exactly what a link with this choice would show. Nothing is shared yet."""
+    return passport.preview(db, profile, data)
 
 
 @worker_router.get("/shares", response_model=list[PassportShareOut])

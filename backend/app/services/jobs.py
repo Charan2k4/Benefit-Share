@@ -1,4 +1,4 @@
-"""Regular work: create reminders, then send queued WhatsApp messages.
+"""Regular work: create reminders, send queued WhatsApp messages and SMS, close accounts that are due.
 
 Two ways to run it (choose one):
 * BACKGROUND_JOBS=true: the API process does it every minute.
@@ -13,7 +13,7 @@ import logging
 from fastapi.concurrency import run_in_threadpool
 
 from app.core.database import get_session_factory
-from app.services import messaging, reminders
+from app.services import account_deletion, messaging, reminders
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +22,10 @@ EVERY_SECONDS = 60
 
 def run_jobs() -> dict[str, int]:
     with get_session_factory()() as db:
-        created = reminders.run(db)
-        return {"reminders": created, **messaging.send_queued(db)}
+        results = {"reminders": reminders.run(db), **messaging.send_queued(db)}
+        results["sms_reports"] = messaging.check_sms(db)
+        results["closed_accounts"] = account_deletion.process_due(db)
+        return results
 
 
 async def loop() -> None:

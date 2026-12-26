@@ -4,7 +4,7 @@ import { QrCode } from '@/components/QrCode'
 import { CopyButton, WhatsAppLink } from '@/components/ShareButtons'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, SectionHeader } from '@/components/ui/Card'
+import { Block, SectionHeader } from '@/components/ui/Section'
 import { useI18n } from '@/contexts/I18nContext'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
@@ -35,19 +35,19 @@ export function HouseholdCodeCard({ employer, manage = false }: { employer: Code
 
   if (!state.household_code_works) {
     return (
-      <Card>
+      <Block>
         <SectionHeader title={t('invite.title')} />
         <p>{t('invite.notWorking')}</p>
         {error && <Alert tone="error" className="mt-4">{error}</Alert>}
         <Button className="mt-4" onClick={() => void change(api.newHouseholdCode)} loading={busy}>
           {t('household.regenerate')}
         </Button>
-      </Card>
+      </Block>
     )
   }
 
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('invite.title')} description={t('invite.hint')} />
       <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
         <div className="space-y-2 sm:w-60">
@@ -61,7 +61,7 @@ export function HouseholdCodeCard({ employer, manage = false }: { employer: Code
           </div>
           <div>
             <p className="font-semibold">{t('work.code')}</p>
-            <p className="mt-1 inline-block rounded-xl bg-sand-100 px-4 py-2 font-mono text-2xl font-bold tracking-[0.25em]" aria-live="polite">
+            <p className="mt-1 inline-block rounded-lg bg-sand-100 px-4 py-2 font-mono text-2xl font-semibold tracking-[0.25em]" aria-live="polite">
               {code}
             </p>
             <p className="mt-1 text-sm text-muted">
@@ -78,7 +78,7 @@ export function HouseholdCodeCard({ employer, manage = false }: { employer: Code
       {manage && (
         <div className="mt-6 border-t border-sand-200 pt-4">
           {confirming ? (
-            <div className="space-y-3 rounded-xl bg-sand-50 p-4">
+            <div className="space-y-3 rounded-lg bg-sand-50 p-4">
               <p>{t(confirming === 'new' ? 'household.regenerateHint' : 'invite.stopHint')}</p>
               <div className="flex flex-wrap gap-3">
                 <Button
@@ -106,6 +106,6 @@ export function HouseholdCodeCard({ employer, manage = false }: { employer: Code
           {error && <Alert tone="error" className="mt-3">{error}</Alert>}
         </div>
       )}
-    </Card>
+    </Block>
   )
 }

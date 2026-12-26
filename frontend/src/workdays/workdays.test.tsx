@@ -94,10 +94,10 @@ describe('work today', () => {
     expect(screen.getByRole('button', { name: 'Start again' })).toBeInTheDocument()
   })
 
-  it('comes after money and before households', async () => {
+  it('comes after what needs an answer and before the homes', async () => {
     showHome(todayWork)
     await screen.findByRole('button', { name: 'Start work' })
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['For you', 'Your money', 'Work today', 'My households'])
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Please check', 'Work today', 'My households'])
     expect(screen.getByRole('link', { name: 'Ask for leave' })).toHaveAttribute('href', '/worker/leave')
     expect(screen.getByRole('link', { name: 'Open the calendar' })).toHaveAttribute('href', '/worker/calendar')
   })
@@ -366,9 +366,10 @@ describe('leave', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Rao family' }))
     await user.type(screen.getByLabelText('First day'), '2026-12-21')
     await user.type(screen.getByLabelText(/last day/i), '2026-12-23')
-    await user.type(screen.getByLabelText(/reason/i), 'A wedding')
+    await user.click(screen.getByRole('radio', { name: 'Family' }))
+    await user.type(screen.getByLabelText(/reason for the family/i), 'A wedding')
     await user.click(screen.getByRole('button', { name: 'Send' }))
-    expect(api.askForLeave).toHaveBeenCalledWith({ employment_ids: ['emp-1', 'emp-2'], start_date: '2026-12-21', end_date: '2026-12-23', reason: 'A wedding' })
+    expect(api.askForLeave).toHaveBeenCalledWith({ employment_ids: ['emp-1', 'emp-2'], start_date: '2026-12-21', end_date: '2026-12-23', reason_kind: 'family', reason: 'A wedding' })
     expect(await screen.findByText('Sent. We will tell you when they answer.')).toBeInTheDocument()
   })
 

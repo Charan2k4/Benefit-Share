@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { PhoneCodeForm } from '@/account/PhoneCodeForm'
@@ -13,6 +13,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { AuthLayout } from '@/layouts/AuthLayout'
 import { resendVerification, signIn } from '@/services/authService'
 import { cn } from '@/utils/cn'
+import { accountChoice, ACCOUNT_CHOICES } from '@/utils/remember'
 import { loginSchema, type LoginValues } from '@/utils/validation'
 
 /** The email was never confirmed: offer a new link. */
@@ -74,8 +75,8 @@ function EmailLogin({ registerLink }: { registerLink: string }) {
 }
 
 /**
- * Workers: mobile number and SMS code, the same two steps for logging in and
- * for joining. Everyone else: email and password.
+ * For everybody: mobile number and SMS code, the same two steps for logging in
+ * and for joining. Email and password stay as the second way.
  */
 export function LoginPage() {
   const { t } = useI18n()
@@ -83,12 +84,18 @@ export function LoginPage() {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const withEmail = params.get('with') === 'email'
-  const forOrganisation = params.get('for') === 'organisation'
+  const who = ACCOUNT_CHOICES.find((choice) => choice === params.get('for'))
+  const forOrganisation = who === 'organisation'
+
+  // Somebody new is not asked "Who are you?" a second time after the code.
+  useEffect(() => {
+    if (who) accountChoice.save(who)
+  }, [who])
 
   const choose = (method: 'phone' | 'email') => {
     clearNotice()
     // Keep the state: it says which page to open after the login.
-    setParams({ with: method }, { replace: true, state: location.state })
+    setParams({ ...(who ? { for: who } : {}), with: method }, { replace: true, state: location.state })
   }
 
   const tab = (method: 'phone' | 'email', label: string) => {
@@ -98,7 +105,7 @@ export function LoginPage() {
         type="button"
         aria-pressed={active}
         onClick={() => choose(method)}
-        className={cn('min-h-12 flex-1 rounded-lg px-3 font-semibold text-muted', active && 'bg-white text-brand-800 shadow-sm')}
+        className={cn('min-h-12 flex-1 rounded-lg px-3 font-semibold text-muted', active && 'bg-white text-brand-800')}
       >
         {label}
       </button>
@@ -106,18 +113,16 @@ export function LoginPage() {
   }
 
   return (
-    <AuthLayout title={t(forOrganisation ? 'login.organisationTitle' : 'login.title')}>
+    <AuthLayout title={t(forOrganisation ? 'login.organisationTitle' : 'login.title')} subtitle={withEmail ? undefined : t('login.phoneHint')}>
       <div className="space-y-6">
         {notice === 'session_expired' && <Alert tone="warning">{t('auth.sessionExpired')}</Alert>}
         {notice === 'signed_out' && <Alert tone="success">{t('auth.signedOut')}</Alert>}
-        {!forOrganisation && (
-          <div role="group" aria-label={t('login.how')} className="flex gap-1 rounded-xl bg-sand-200 p-1">
-            {tab('phone', t('login.withPhone'))}
-            {tab('email', t('login.withEmail'))}
-          </div>
-        )}
+        <div role="group" aria-label={t('login.how')} className="flex gap-1 rounded-lg bg-sand-200 p-1">
+          {tab('phone', t('login.withPhone'))}
+          {tab('email', t('login.withEmail'))}
+        </div>
         {withEmail ? (
-          <EmailLogin registerLink={forOrganisation ? '/register?as=organisation' : '/register'} />
+          <EmailLogin registerLink={forOrganisation ? '/register?as=organisation' : who === 'employer' ? '/register?as=employer' : '/register'} />
         ) : (
           <>
             {/* AuthContext notices the new session and opens Home or the registration form. */}

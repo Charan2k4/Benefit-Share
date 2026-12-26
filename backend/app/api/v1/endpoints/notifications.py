@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, status
 
 from app.api.deps import CurrentProfile, DbSession
-from app.schemas.notification import NotificationList, PreferencesOut, PreferencesUpdate, UnreadCount
+from app.schemas.notification import DeliveryOut, NotificationList, PreferencesOut, PreferencesUpdate, UnreadCount
 from app.services import messaging
 from app.services import notifications as notification_service
 
@@ -36,6 +36,12 @@ def my_preferences(profile: CurrentProfile, db: DbSession) -> PreferencesOut:
 @router.put("/preferences", response_model=PreferencesOut)
 def update_my_preferences(update: PreferencesUpdate, profile: CurrentProfile, db: DbSession) -> PreferencesOut:
     return messaging.update_preferences(db, profile, update)
+
+
+@router.get("/deliveries", response_model=list[DeliveryOut])
+def my_deliveries(profile: CurrentProfile, db: DbSession) -> list[DeliveryOut]:
+    """The last messages by WhatsApp or SMS, and whether they arrived."""
+    return messaging.recent_deliveries(db, profile)
 
 
 @router.post("/read-all", status_code=status.HTTP_204_NO_CONTENT)

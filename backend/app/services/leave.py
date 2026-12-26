@@ -55,6 +55,7 @@ def leave_out(db: Session, request: LeaveRequest, employment: Employment, viewer
         name=other_name(db, employment, viewer),
         start_date=request.start_date,
         end_date=request.end_date,
+        reason_kind=request.reason_kind,
         reason=request.reason,
         status=request.status,
         response_note=request.response_note,
@@ -126,6 +127,7 @@ def ask(db: Session, worker: Profile, data: LeaveCreate) -> list[LeaveOut]:
             employment_id=employment.id,
             start_date=data.start_date,
             end_date=data.end_date,
+            reason_kind=data.reason_kind.value if data.reason_kind else None,
             reason=data.reason,
             status=PENDING,
         )

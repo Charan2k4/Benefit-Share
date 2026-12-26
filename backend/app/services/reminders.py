@@ -11,15 +11,21 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import exists, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.constants import AttendanceSource, AttendanceStatus, EmploymentStatus, Role
+from app.core.constants import (
+    AttendanceSource,
+    AttendanceStatus,
+    EmploymentStatus,
+    Role,
+    TransactionType,
+    WorkerResponse,
+)
 from app.core.dates import add_months, business_now, format_month, month_end, month_start, to_business
-from app.models import AttendanceRecord, Employment, HouseholdHoliday, Notification
+from app.models import AttendanceRecord, Employment, HouseholdHoliday, Profile, SalaryTransaction
 from app.repositories.employment import EmploymentRepository
-from app.services import attendance, leave, salary_calc, workdays
-from app.services.notifications import notify
+from app.services import attendance, leave, salary_calc, schemes, workdays
+from app.services.notifications import notify_once
 from app.services.placement_events import household_label
 from app.services.salary import load_ledger
 
@@ -29,6 +35,9 @@ EVENING = time(18, 0)
 CHECK_IN_IN_USE_DAYS = 14
 # A salary day from this day on pays the same month; an earlier one pays the month before.
 SAME_MONTH_FROM_DAY = 25
+# "Did you get this money?" is asked once more after this many days.
+ANSWER_AFTER_DAYS = 2
+ANSWER_WITHIN_DAYS = 14
 
 
 @dataclass(frozen=True)
@@ -141,23 +150,49 @@ def holiday_reminders(db: Session, today: date) -> Iterator[Reminder]:
             )
 
 
-def _create(db: Session, reminder: Reminder) -> bool:
-    already = select(exists().where(Notification.user_id == reminder.user_id, Notification.dedupe_key == reminder.key))
-    if db.scalar(already):
-        return False
-    notify(db, reminder.user_id, reminder.code, reminder.params, reminder.link, dedupe_key=reminder.key)
-    try:
-        db.commit()
-    except IntegrityError:  # another server created it a moment ago
-        db.rollback()
-        return False
-    return True
+def payment_reminders(db: Session, today: date) -> Iterator[Reminder]:
+    """A payment the worker has not answered for two days. One message for each payment, and none for old ones."""
+    newest, oldest = today - timedelta(days=ANSWER_AFTER_DAYS), today - timedelta(days=ANSWER_WITHIN_DAYS)
+    rows = db.execute(
+        select(SalaryTransaction, Employment)
+        .join(Employment, Employment.id == SalaryTransaction.employment_id)
+        .join(Profile, Profile.id == Employment.worker_id)
+        .where(
+            SalaryTransaction.transaction_type == TransactionType.SALARY_PAYMENT.value,
+            SalaryTransaction.voided_at.is_(None),
+            SalaryTransaction.worker_status == WorkerResponse.PENDING.value,
+            Profile.closed_at.is_(None),
+        )
+    )
+    for payment, employment in rows:
+        if oldest <= to_business(payment.created_at).date() <= newest:
+            yield Reminder(
+                employment.worker_id,
+                "payment_to_confirm",
+                {"household": household_label(db, employment.employer_id)},
+                f"/worker/work/{employment.id}",
+                f"payment_to_confirm:{payment.id}",
+            )
+
+
+def scheme_reminders(db: Session, today: date) -> Iterator[Reminder]:
+    """The worker asked to be reminded of an application on this day."""
+    for application, _, slug in schemes.follow_ups(db, today):
+        yield Reminder(
+            application.worker_id,
+            "scheme_follow_up",
+            {},  # which scheme it is stays private: it is on the page behind the link
+            f"/worker/help/schemes/{slug}",
+            f"scheme_follow_up:{application.id}:{application.follow_up_on.isoformat()}",
+        )
 
 
 def due_reminders(db: Session, now: datetime) -> list[Reminder]:
     reminders = list(check_in_reminders(db, now))
     if now.time() >= MORNING:
         reminders += salary_reminders(db, now.date())
+        reminders += payment_reminders(db, now.date())
+        reminders += scheme_reminders(db, now.date())
     if now.time() >= EVENING:
         reminders += holiday_reminders(db, now.date())
     return reminders
@@ -165,4 +200,6 @@ def due_reminders(db: Session, now: datetime) -> list[Reminder]:
 
 def run(db: Session, now: datetime | None = None) -> int:
     """Create the reminders that are due. Returns how many are new."""
-    return sum(_create(db, reminder) for reminder in due_reminders(db, now or business_now()))
+    return sum(
+        notify_once(db, r.user_id, r.code, r.params, r.link, r.key) for r in due_reminders(db, now or business_now())
+    )

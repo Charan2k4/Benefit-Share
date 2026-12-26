@@ -1,5 +1,6 @@
 """Salary management (M5) and working times.
-Mirrors database/migrations/0004_salary.sql and 0007_household_links_schedules_messages.sql.
+Mirrors database/migrations/0004_salary.sql, 0007_household_links_schedules_messages.sql
+and 0012_shared_records_and_consent.sql.
 
 Amounts are Numeric(12, 2) and handled as Decimal in Python, never float.
 """
@@ -25,9 +26,21 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.constants import RecordAction, in_list
 from app.models.base import Base, TimestampMixin, utcnow, uuid_pk
 
 Money = Numeric(12, 2, asdecimal=True)
+
+
+def response_checks() -> tuple[CheckConstraint, ...]:
+    """The rules for the columns of WorkerResponseMixin."""
+    return (
+        CheckConstraint(
+            "worker_amount IS NULL OR (worker_status = 'disputed' AND worker_amount BETWEEN 0 AND 10000000)",
+            name="worker_amount_valid",
+        ),
+        CheckConstraint("employer_reply IS NULL OR length(employer_reply) <= 500", name="reply_length"),
+    )
 
 
 class WorkerResponseMixin:
@@ -35,7 +48,11 @@ class WorkerResponseMixin:
 
     worker_status: Mapped[str] = mapped_column(Text, nullable=False, default="pending")
     worker_note: Mapped[str | None] = mapped_column(Text)
+    # "I got a different amount." The recorded amount never changes.
+    worker_amount: Mapped[Decimal | None] = mapped_column(Money)
     worker_responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    employer_reply: Mapped[str | None] = mapped_column(Text)
+    employer_replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     void_reason: Mapped[str | None] = mapped_column(Text)
 
@@ -117,6 +134,7 @@ class SalaryAdvance(WorkerResponseMixin, TimestampMixin, Base):
         CheckConstraint("amount > 0 AND amount <= 10000000", name="amount_range"),
         CheckConstraint("status IN ('outstanding', 'partially_recovered', 'recovered', 'waived')", name="status_valid"),
         CheckConstraint("(voided_at IS NULL) = (void_reason IS NULL)", name="void_consistency"),
+        *response_checks(),
         Index("ix_salary_advances_employment", "employment_id", text("given_on DESC")),
     )
 
@@ -169,6 +187,7 @@ class SalaryTransaction(WorkerResponseMixin, TimestampMixin, Base):
             name="overtime_amount",
         ).ddl_if(dialect="postgresql"),
         CheckConstraint("(voided_at IS NULL) = (void_reason IS NULL)", name="void_consistency"),
+        *response_checks(),
         # An advance can be deducted at most once per salary month.
         Index(
             "uq_salary_transactions_advance_once_per_month",
@@ -199,3 +218,32 @@ class SalaryTransaction(WorkerResponseMixin, TimestampMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text)
     client_reference: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("profiles.id", ondelete="SET NULL"))
+
+
+class RecordEvent(Base):
+    """The history of one payment or advance: recorded, confirmed, disputed, answered. Append-only."""
+
+    __tablename__ = "record_events"
+    __table_args__ = (
+        CheckConstraint("(transaction_id IS NULL) <> (advance_id IS NULL)", name="one_record"),
+        CheckConstraint(in_list("action", RecordAction), name="action_valid"),
+        CheckConstraint("by_role IN ('worker', 'employer')", name="by_role_valid"),
+        CheckConstraint("note IS NULL OR length(note) <= 500", name="note_length"),
+        Index("ix_record_events_employment", "employment_id", "created_at"),
+        Index("ix_record_events_transaction", "transaction_id"),
+        Index("ix_record_events_advance", "advance_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    employment_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("employments.id", ondelete="CASCADE"), nullable=False
+    )
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("salary_transactions.id", ondelete="CASCADE")
+    )
+    advance_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("salary_advances.id", ondelete="CASCADE"))
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    by_role: Mapped[str] = mapped_column(Text, nullable=False)
+    amount: Mapped[Decimal | None] = mapped_column(Money)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

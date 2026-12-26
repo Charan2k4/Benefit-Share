@@ -15,6 +15,7 @@ from app.services.message_templates import render, template_name
 from tests.conftest import new_phone, notification_codes, requires_postgres
 from tests.test_attendance import alert_codes
 from tests.test_messages import deliveries, want
+from tests.test_planning import confirm_all
 from tests.test_salary import pay, ref
 
 API = "/api/v1"
@@ -116,6 +117,7 @@ def test_a_household_does_not_learn_who_else_was_asked(client, homes):
     assert set(seen[0]) == {  # nothing here says that others were asked
         *("id", "worker_name", "purpose", "amount", "message", "needed_by", "open", "created_at", "still_needed"),
         *("declined", "promised", "promise_note", "given", "contributions"),
+        *("kind", "repay_plan", "offered", "received", "files"),
     }
     # The worker sees both.
     assert [(h["name"], h["promised"], h["given"]) for h in mine(client, worker)[0]["households"]] == [
@@ -263,6 +265,14 @@ def test_the_worker_finds_the_help_in_the_money_plan(client, homes):
     respond(client, worker, lost, "disputed", "Not received")
     twice = give(client, meera, 50).json()["contributions"][1]
     void(client, meera, twice)
+    before = client.get(f"{API}/worker/money-plan?month=2026-12", headers=worker.headers).json()["income"]
+    assert (before["total"], before["waiting"]) == ("0.00", "5300.00")  # nobody but the household said so
+    confirm_all(client, worker, jobs[0])
+    for request in mine(client, worker):
+        for household in request["households"]:
+            for gift in household["contributions"]:
+                if gift["worker_status"] == "pending" and not gift["voided_at"]:
+                    assert respond(client, worker, gift, "acknowledged").status_code == 200
     income = client.get(f"{API}/worker/money-plan?month=2026-12", headers=worker.headers).json()["income"]
     assert (income["help"], income["disputed"], income["total"]) == ("300.00", "200.00", "5300.00")
     november = client.get(f"{API}/worker/money-plan?month=2026-11", headers=worker.headers).json()["income"]
@@ -385,7 +395,8 @@ def test_whatsapp_message_follows_the_switch_for_help(client, homes, db, change_
     [message] = deliveries(db)
     assert (message.user_id, message.template) == (ravi.id, template_name("assistance_asked"))
     text = render("assistance_asked", db.get(Notification, message.notification_id).params, "en")
-    assert text.startswith("BenefitShare: Lakshmi Devi asks") and "4000" not in text  # no amount on WhatsApp
+    # Neither the amount nor what it is about: somebody else may see the phone.
+    assert text == "BenefitShare: Lakshmi Devi sent you a request. Open the app to read it."
 
 
 # --------------------------------------------------------------------------- PostgreSQL

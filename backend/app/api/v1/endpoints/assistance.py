@@ -8,6 +8,7 @@ from app.api.deps import DbSession, EmployerProfileDep, WorkerProfileDep
 from app.models import AssistanceContribution
 from app.schemas.help import (
     AssistanceCreate,
+    AssistanceDetails,
     AssistanceOut,
     AssistanceShare,
     ContributionCreate,
@@ -15,7 +16,7 @@ from app.schemas.help import (
     PledgeCreate,
     SharedAssistance,
 )
-from app.schemas.salary import VoidRequest, WorkerResponseRequest
+from app.schemas.salary import RecordReply, VoidRequest, WorkerResponseRequest
 from app.services import assistance
 
 worker_router = APIRouter(prefix="/worker/assistance", tags=["help with money"])
@@ -30,7 +31,25 @@ def my_requests(profile: WorkerProfileDep, db: DbSession) -> list[AssistanceOut]
 
 @worker_router.post("", response_model=AssistanceOut, status_code=status.HTTP_201_CREATED)
 def ask_for_help(data: AssistanceCreate, profile: WorkerProfileDep, db: DbSession) -> AssistanceOut:
+    """Ask the chosen households, or save a draft that nobody else can see."""
     return assistance.create(db, profile, data)
+
+
+@worker_router.put("/{request_id}", response_model=AssistanceOut)
+def change_draft(
+    request_id: uuid.UUID, data: AssistanceDetails, profile: WorkerProfileDep, db: DbSession
+) -> AssistanceOut:
+    return assistance.change_draft(db, profile, request_id, data)
+
+
+@worker_router.post("/{request_id}/send", response_model=AssistanceOut)
+def send_draft(request_id: uuid.UUID, profile: WorkerProfileDep, db: DbSession) -> AssistanceOut:
+    return assistance.send_draft(db, profile, request_id)
+
+
+@worker_router.delete("/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_draft(request_id: uuid.UUID, profile: WorkerProfileDep, db: DbSession) -> None:
+    assistance.delete_draft(db, profile, request_id)
 
 
 @worker_router.post("/{request_id}/households", response_model=AssistanceOut)
@@ -87,3 +106,10 @@ def void_contribution(
     contribution_id: uuid.UUID, data: VoidRequest, profile: EmployerProfileDep, db: DbSession
 ) -> SharedAssistance:
     return assistance.void(db, profile, contribution_id, data)
+
+
+@employer_router.post("/contributions/{contribution_id}/reply", response_model=SharedAssistance)
+def reply_to_worker(
+    contribution_id: uuid.UUID, data: RecordReply, profile: EmployerProfileDep, db: DbSession
+) -> SharedAssistance:
+    return assistance.reply(db, profile, contribution_id, data)

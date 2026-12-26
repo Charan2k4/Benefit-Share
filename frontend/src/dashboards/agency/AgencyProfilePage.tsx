@@ -1,13 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { AccountLinks } from '@/account/AccountLinks'
 import { LoginDetailsCard } from '@/account/LoginDetailsCard'
-import { VolunteerLink } from '@/assistance/VolunteerLink'
 import { AccountDetailsForm } from '@/components/forms/AccountDetailsForm'
 import { LogoutButton } from '@/components/LogoutButton'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, SectionHeader } from '@/components/ui/Card'
+import { Block, SectionHeader } from '@/components/ui/Section'
 import { TextField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'
 import { useAuth } from '@/contexts/AuthContext'
@@ -16,6 +16,7 @@ import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
 import { History } from '@/organisations/History'
+import { MessagesCard } from '@/notifications/MessagesCard'
 import { InstallApp } from '@/phone/InstallApp'
 import { api } from '@/services/api'
 import type { AgencyDetails } from '@/types/api'
@@ -56,7 +57,7 @@ function AgencyDetailsForm({ agency }: { agency: AgencyDetails }) {
     setSaved(true)
   })
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('agency.details')} description={t('agency.detailsHint')} />
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <TextField label={t('fields.companyName')} error={errors.companyName?.message} {...register('companyName')} />
@@ -71,7 +72,7 @@ function AgencyDetailsForm({ agency }: { agency: AgencyDetails }) {
           {t('common.save')}
         </Button>
       </form>
-    </Card>
+    </Block>
   )
 }
 
@@ -88,7 +89,8 @@ export function AgencyProfilePage() {
       <History load={api.agencyHistory} />
       <AccountDetailsForm profile={profile} />
       <LoginDetailsCard profile={profile} />
-      <VolunteerLink />
+      <MessagesCard key={String(profile.phone_verified)} />
+      <AccountLinks />
       <InstallApp />
       <LogoutButton />
     </div>

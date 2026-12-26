@@ -1,4 +1,4 @@
-"""Numbers and lists for a society (M9). Nothing about money, and no phone numbers."""
+"""Numbers and lists for a society (M9). Nothing about wages, and no phone numbers."""
 
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -11,6 +11,7 @@ from app.models import Society
 from app.schemas.society import (
     BuildingNumbers,
     CheckOut,
+    EndingCheck,
     HomeNumbers,
     SocietyHomeOut,
     SocietyReport,
@@ -24,6 +25,11 @@ from app.services.spreadsheet import csv_text
 EXPIRES_SOON = timedelta(days=30)
 CONFIRMED_HOME = SocietyHomeStatus.CONFIRMED.value
 ON_LIST = RosterStatus.ACTIVE.value
+# Stands in every file and on every printed report. A test checks that no wage ever gets into them.
+NO_WAGES = (
+    "This file holds no wages. Salaries are private between the worker and the household, "
+    "and BenefitShare never shows them to a society."
+)
 
 
 def standing(worker: SocietyWorkerOut, kind: CheckKind) -> CheckOut | None:
@@ -38,6 +44,16 @@ def police_state(worker: SocietyWorkerOut, today: date) -> str:
     if check.valid_until is None or check.valid_until > today + EXPIRES_SOON:
         return "valid"
     return "ends_soon" if check.valid_until >= today else "expired"
+
+
+def ending_checks(workers: list[SocietyWorkerOut], today: date) -> list[EndingCheck]:
+    """Police checks that end within 30 days or have ended, the oldest date first."""
+    found = [
+        EndingCheck(worker_id=w.id, worker=w.name, valid_until=check.valid_until, expired=check.valid_until < today)
+        for w in workers
+        if police_state(w, today) in ("ends_soon", "expired") and (check := standing(w, CheckKind.POLICE))
+    ]
+    return sorted(found, key=lambda item: item.valid_until)
 
 
 def _within(moment: datetime | None, month: date) -> bool:
@@ -123,7 +139,7 @@ def workers_csv(db: Session, society: Society) -> str:
                 police.valid_until if police else None,
             ]
         )
-    return csv_text([header, *rows])
+    return csv_text([header, *rows, [], [NO_WAGES]])
 
 
 def homes_csv(db: Session, society: Society) -> str:
@@ -133,4 +149,5 @@ def homes_csv(db: Session, society: Society) -> str:
         if home.status == CONFIRMED_HOME
     ]
     rows.sort(key=lambda row: (str(row[0] or ""), str(row[1] or "")))
-    return csv_text([["Building", "Flat", "Household", "Contact person", "Since", "People working there"], *rows])
+    header = ["Building", "Flat", "Household", "Contact person", "Since", "People working there"]
+    return csv_text([header, *rows, [], [NO_WAGES]])

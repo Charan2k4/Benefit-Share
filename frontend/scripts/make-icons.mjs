@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const TEAL = '#0f5b52'
-const SAND = '#fdfaf5'
+const GREEN = '#263d38'
+const SAND = '#f8f6f0'
 
 // "Hand with heart", the same drawing as in src/components/Logo.tsx (Lucide, ISC licence). 24 by 24.
 const HAND = `<g fill="none" stroke="${SAND}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -22,7 +22,7 @@ const HAND = `<g fill="none" stroke="${SAND}" stroke-width="2" stroke-linecap="r
 function icon({ hand, corner }) {
   const scale = (100 * hand) / 24
   const edge = (100 - 24 * scale) / 2
-  const background = corner === null ? '' : `<rect width="100" height="100" rx="${corner}" fill="${TEAL}"/>`
+  const background = corner === null ? '' : `<rect width="100" height="100" rx="${corner}" fill="${GREEN}"/>`
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${background}<g transform="translate(${edge} ${edge}) scale(${scale})">${HAND}</g></svg>`
 }
 

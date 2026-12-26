@@ -6,7 +6,7 @@ Only things the user can act on are alerts. Status information (for example
 "not verified yet") is shown where it belongs, on the profile page.
 """
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.constants import (
@@ -21,7 +21,7 @@ from app.core.constants import (
     SocietyHomeStatus,
     WorkerResponse,
 )
-from app.core.dates import business_now, business_today, month_start
+from app.core.dates import business_now, business_today, month_end, month_start
 from app.models import AttendanceRecord, EmployerProfile, Employment, Profile
 from app.repositories.employment import EmploymentRepository
 from app.repositories.salary import SalaryRepository
@@ -30,14 +30,19 @@ from app.schemas.profile import EmployerProfileOut, ProfileOut, WorkerProfileOut
 from app.services import (
     assistance,
     attendance,
+    employment_letters,
     leave,
     paper_help,
     placements,
     roster,
     salary_calc,
+    schedule_changes,
+    schedules,
+    schemes,
     society_homes,
     society_links,
     volunteers,
+    work_records,
     workdays,
 )
 from app.services import employment as employment_service
@@ -114,6 +119,41 @@ def _worker_help_alerts(db: Session, worker: Profile) -> list[DashboardAlert]:
     ]
 
 
+def _agreement_alerts(db: Session, employments: list[Employment], viewer: Role) -> list[DashboardAlert]:
+    """Details, a last working day or new times that wait for this person's answer."""
+    questions = work_records.open_questions(db, [e.id for e in employments])
+    alerts = []
+    for job in employments:
+        name = workdays.other_name(db, job, viewer)
+        found = []
+        agreement = work_records.agreement(job, bool(questions[job.id]))
+        if agreement.waiting_for == viewer.value:
+            if agreement.state == "disputed":
+                found.append("employer_question_open")
+            elif job.status == EmploymentStatus.ENDED.value and job.end_confirmed_at is None and job.ended_at:
+                found.append(f"{viewer.value}_confirm_end")
+            else:
+                found.append("worker_check_terms")
+        change = work_records.waiting_proposal(db, job.id) if job.status == EmploymentStatus.ACTIVE.value else None
+        if change is not None and change.proposed_by != viewer.value:
+            found.append(f"{viewer.value}_schedule_suggested")
+        params = {"household" if viewer is Role.WORKER else "worker": name}
+        link = work_records.page(job, viewer)
+        alerts += [DashboardAlert(code=code, level="warning", params=params, link=link) for code in found]
+    return alerts
+
+
+def _overlapping(db: Session, active: list[Employment]) -> list[DashboardAlert]:
+    """Agreed times in two homes that overlap. One message, not one for each home."""
+    if len(active) < 2:
+        return []
+    for job in active:
+        schedule = schedules.current_schedule(db, job)
+        if schedule and schedule_changes.clashes(db, job.worker_id, job.id, schedule.slots):
+            return [DashboardAlert(code="worker_times_overlap", level="warning", link="/worker/calendar")]
+    return []
+
+
 def worker_dashboard(db: Session, profile: Profile) -> WorkerDashboard:
     worker = get_worker_details(db, profile)
     repo = EmploymentRepository(db)
@@ -132,16 +172,8 @@ def worker_dashboard(db: Session, profile: Profile) -> WorkerDashboard:
                 link=f"/worker/work/{to_check[0].employment_id}",
             )
         )
-    for employment in active:
-        if employment.worker_acknowledged_at is None:
-            alerts.append(
-                DashboardAlert(
-                    code="worker_check_terms",
-                    level="warning",
-                    params={"household": household_label(db, employment.employer_id)},
-                    link=f"/worker/work/{employment.id}",
-                )
-            )
+    alerts += _agreement_alerts(db, employments, Role.WORKER)
+    alerts += _overlapping(db, active)
     for entry in roster.for_worker(db, profile):
         if entry.status == RosterStatus.INVITED.value:
             alerts.append(
@@ -173,6 +205,12 @@ def worker_dashboard(db: Session, profile: Profile) -> WorkerDashboard:
                 )
             )
     alerts += _worker_help_alerts(db, profile)
+    alerts += [
+        DashboardAlert(
+            code="worker_scheme_follow_up", level="info", params={"scheme": name}, link=f"/worker/help/schemes/{slug}"
+        )
+        for _, name, slug in schemes.follow_ups(db, business_today(), profile.preferred_language, profile.id)
+    ]
     alerts += _worker_attendance_alerts(db, profile, employments)
     for request in pending:
         alerts.append(
@@ -193,6 +231,7 @@ def worker_dashboard(db: Session, profile: Profile) -> WorkerDashboard:
         worker=WorkerProfileOut.model_validate(worker),
         alerts=alerts,
         today=workdays.today_for(db, active, Role.WORKER),
+        next_workday=workdays.next_workday(db, active),
         households=[employment_service.employment_summary(db, e, Role.WORKER) for e in active],
         this_month=salary_service.worker_month(db, profile, month_start(business_today())),
         pending_requests=len(pending),
@@ -249,9 +288,12 @@ def employer_dashboard(
         )
 
     asked = [shared for shared in assistance.for_household(db, profile) if shared.open]
+    leave_requests = len(leave.for_employer(db, profile, LeaveStatus.PENDING))
+    no_salary = _workers_without_salary(db, active)
+    letters = employment_letters.to_create(db, employments, {e.id for e in employments} - {e.id for e in no_salary})
     waiting = {
         "employer_pending_requests": pending_requests,
-        "employer_leave_waiting": len(leave.for_employer(db, profile, LeaveStatus.PENDING)),
+        "employer_leave_waiting": leave_requests,
         "employer_attendance_waiting": sum(len(group.records) for group in attendance.waiting(db, profile)),
         "employer_assistance_waiting": sum(not (s.declined or s.promised or s.given) for s in asked),
     }
@@ -261,8 +303,18 @@ def employer_dashboard(
         if count
     ]
     alerts += _society_questions(db, profile)
+    alerts += _agreement_alerts(db, employments, Role.EMPLOYER)
     alerts += [for_worker("employer_disputes", e) for e in employments if e.id in disputed_ids]
-    alerts += [for_worker("employer_salary_not_set", e) for e in _workers_without_salary(db, active)]
+    alerts += [for_worker("employer_salary_not_set", e) for e in no_salary]
+    alerts += [
+        DashboardAlert(
+            code="employer_letter_to_create",
+            level="info",
+            params={"worker": workdays.other_name(db, e, Role.EMPLOYER)},
+            link=f"/documents/employment/{e.id}/letter",
+        )
+        for e in letters
+    ]
     alerts += [
         DashboardAlert(
             code="employer_promise_open",
@@ -273,6 +325,14 @@ def employer_dashboard(
         for shared in asked
         if shared.promised
     ]
+    this_month = month_start(business_today())
+    days_confirmed = db.scalar(
+        select(func.count(AttendanceRecord.id)).where(
+            AttendanceRecord.employment_id.in_([e.id for e in employments]),
+            AttendanceRecord.status == AttendanceStatus.CONFIRMED.value,
+            AttendanceRecord.work_date.between(this_month, month_end(this_month)),
+        )
+    )
     if not employer.household_address:
         alerts.append(DashboardAlert(code="employer_complete_profile", level="info", link="/employer/profile"))
 
@@ -282,8 +342,11 @@ def employer_dashboard(
         alerts=alerts,
         today=workdays.today_for(db, active, Role.EMPLOYER),
         connected_workers=[employment_service.employment_summary(db, e, Role.EMPLOYER) for e in active],
-        this_month=salary_service.employer_month(db, profile, month_start(business_today())),
+        this_month=salary_service.employer_month(db, profile, this_month),
         pending_requests=pending_requests,
         open_disputes=len(disputes),
+        leave_requests=leave_requests,
+        letters_to_create=len(letters),
+        days_confirmed=days_confirmed or 0,
         notifications=notification_service.list_for(db, profile.id, HOME_MESSAGES),
     )

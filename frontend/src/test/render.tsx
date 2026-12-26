@@ -16,6 +16,8 @@ export function authState(overrides: Partial<AuthContextValue> = {}): AuthContex
     confirmed: { email: null, phone: null },
     application: null,
     recovery: null,
+    termsVersion: '2026-12',
+    deletionOn: null,
     signupHints: {},
     error: null,
     notice: null,
@@ -23,6 +25,7 @@ export function authState(overrides: Partial<AuthContextValue> = {}): AuthContex
     refreshProfile: vi.fn(async () => {}),
     setProfile: vi.fn(),
     signOut: vi.fn(async () => {}),
+    startDemo: vi.fn(async () => {}),
     ...overrides,
   }
 }

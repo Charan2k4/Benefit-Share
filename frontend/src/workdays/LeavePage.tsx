@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, RowList, Section, SectionHeader } from '@/components/ui/Card'
+import { Block, RowList, Section, SectionHeader } from '@/components/ui/Section'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { Choices } from '@/components/ui/Choices'
 import { TextField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'
 import { StatusText, type StatusTone } from '@/components/ui/Status'
@@ -11,10 +12,12 @@ import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
-import type { EmploymentSummary, Leave, LeaveStatus } from '@/types/api'
+import type { EmploymentSummary, Leave, LeaveReason, LeaveStatus } from '@/types/api'
 import { formatDays, todayIso } from '@/utils/money'
 import { blankToNull } from '@/utils/validation'
 import { DAYS_BACK, daysAgo } from '@/workdays/text'
+
+const REASONS: readonly LeaveReason[] = ['sick', 'family', 'personal', 'other']
 
 const homeName = (job: EmploymentSummary) => job.employer?.household_name ?? job.employer?.full_name ?? ''
 
@@ -24,6 +27,7 @@ function AskForm({ jobs, onSent }: { jobs: EmploymentSummary[]; onSent: () => vo
   const [homes, setHomes] = useState<string[]>(jobs.length === 1 ? [jobs[0].id] : [])
   const [first, setFirst] = useState('')
   const [last, setLast] = useState('')
+  const [kind, setKind] = useState<LeaveReason | null>(null)
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<{ homes?: string; dates?: string }>({})
   const [sent, setSent] = useState(false)
@@ -37,9 +41,10 @@ function AskForm({ jobs, onSent }: { jobs: EmploymentSummary[]; onSent: () => vo
     const next = { homes: homes.length > 0 ? undefined : t('leave.homeMissing'), dates: first && end >= first ? undefined : t('leave.datesWrong') }
     setErrors(next)
     if (next.homes || next.dates) return
-    if (await run(() => api.askForLeave({ employment_ids: homes, start_date: first, end_date: end, reason: blankToNull(reason) }))) {
+    if (await run(() => api.askForLeave({ employment_ids: homes, start_date: first, end_date: end, reason_kind: kind, reason: blankToNull(reason) }))) {
       setFirst('')
       setLast('')
+      setKind(null)
       setReason('')
       setSent(true)
       onSent()
@@ -57,7 +62,7 @@ function AskForm({ jobs, onSent }: { jobs: EmploymentSummary[]; onSent: () => vo
             </label>
           ))}
           {errors.homes && (
-            <p role="alert" className="text-sm font-medium text-red-700">
+            <p role="alert" className="text-sm font-medium text-danger-700">
               {errors.homes}
             </p>
           )}
@@ -67,6 +72,7 @@ function AskForm({ jobs, onSent }: { jobs: EmploymentSummary[]; onSent: () => vo
         <TextField label={t('leave.first')} type="date" min={daysAgo(todayIso(), DAYS_BACK)} value={first} onChange={(event) => setFirst(event.target.value)} error={errors.dates} />
         <TextField label={t('leave.last')} type="date" optional min={first} value={last} onChange={(event) => setLast(event.target.value)} />
       </div>
+      <Choices label={t('leave.reasonKind')} optional twoColumns options={REASONS.map((value) => ({ value, label: t(`leave.kind.${value}`) }))} value={kind} onChange={setKind} />
       <TextField label={t('leave.reason')} optional maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />
       {error && <Alert tone="error">{error}</Alert>}
       {sent && <Alert tone="success">{t('leave.sent')}</Alert>}
@@ -92,6 +98,7 @@ function LeaveRow({ leave, onChanged }: { leave: Leave; onChanged: () => void })
         <p>{leave.name}</p>
         <StatusText tone={TONE[leave.status]}>{t(`leave.worker.${leave.status}`)}</StatusText>
         {leave.response_note && <p className="text-sm">{t('record.theirNote', { note: leave.response_note })}</p>}
+        {leave.reason_kind && <p className="text-sm text-muted">{t(`leave.kind.${leave.reason_kind}`)}</p>}
         {leave.reason && <p className="text-sm text-muted">{t('record.yourNote', { note: leave.reason })}</p>}
       </div>
       {error && <Alert tone="error">{error}</Alert>}
@@ -116,14 +123,14 @@ export function LeavePage() {
   const jobs = employments.filter((job) => job.status === 'active')
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('leave.title')} backTo="/worker/dashboard" />
+      <PageTitle title={t('leave.title')} backTo="/worker/work" />
       {jobs.length === 0 ? (
         <EmptyState title={t('leave.noHome')} />
       ) : (
-        <Card>
+        <Block>
           <SectionHeader title={t('leave.ask')} />
           <AskForm jobs={jobs} onSent={reload} />
-        </Card>
+        </Block>
       )}
       <Section title={t('leave.mine')}>
         {leaves.length === 0 ? (

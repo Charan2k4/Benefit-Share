@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, RowList, Section } from '@/components/ui/Card'
+import { Block, RowList, Section } from '@/components/ui/Section'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Disclosure } from '@/components/ui/Disclosure'
 import { SelectField, TextField } from '@/components/ui/Field'
@@ -156,7 +156,7 @@ function EntryRow({ entry, goalName, onChanged }: { entry: SavingsEntry; goalNam
             {goalName && ` · ${goalName}`}
           </p>
         </div>
-        <p className="whitespace-nowrap font-bold">
+        <p className="whitespace-nowrap font-semibold">
           {putIn ? '+ ' : '− '}
           <Amount value={Math.abs(Number(entry.amount))} />
         </p>
@@ -185,17 +185,17 @@ export function SavingsPage() {
   }
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('savings.title')} subtitle={t('plan.private')} backTo="/worker/help" />
-      <Card className="space-y-5">
+      <PageTitle title={t('savings.title')} subtitle={t('plan.private')} backTo="/worker/help/money" />
+      <Block className="space-y-5">
         <div>
-          <p className="text-2xl font-bold leading-snug">
+          <p className="text-2xl font-semibold leading-snug">
             {isPositive(savings.total) ? t('savings.total', { amount: formatMoney(savings.total, language) }) : t('savings.none')}
           </p>
           <p className="mt-1 text-sm text-muted">{t('savings.onlyAList')}</p>
         </div>
         {moving ? (
           <div className="border-t border-sand-200 pt-5">
-            <h2 className="mb-4 text-xl font-bold">{t(moving === 'put_in' ? 'savings.putIn' : 'savings.takeOut')}</h2>
+            <h2 className="mb-4 text-xl font-semibold">{t(moving === 'put_in' ? 'savings.putIn' : 'savings.takeOut')}</h2>
             <MoveForm key={moving} direction={moving} savings={savings} onSaved={changed} onCancel={() => setMoving(null)} />
           </div>
         ) : (
@@ -210,7 +210,7 @@ export function SavingsPage() {
             )}
           </div>
         )}
-      </Card>
+      </Block>
 
       <Section title={t('savings.goals')}>
         {savings.goals.length === 0 ? (

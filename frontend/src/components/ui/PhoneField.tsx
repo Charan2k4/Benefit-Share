@@ -19,7 +19,7 @@ interface PhoneFieldProps {
 }
 
 const control =
-  'min-h-14 rounded-xl border bg-white text-lg text-ink focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200'
+  'min-h-14 rounded-lg border bg-white text-lg text-ink focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200'
 
 /** Country code and mobile number, side by side. India is chosen to begin with. */
 export function PhoneField({ label, hint, error, value, onChange, autoFocus }: PhoneFieldProps) {
@@ -29,7 +29,7 @@ export function PhoneField({ label, hint, error, value, onChange, autoFocus }: P
     const regions = new Intl.DisplayNames([localeFor(language)], { type: 'region' })
     return new Map(COUNTRIES.map((country) => [country.code, regions.of(country.region) ?? country.region]))
   }, [language])
-  const border = error ? 'border-red-600' : 'border-sand-300'
+  const border = error ? 'border-danger-600' : 'border-edge'
 
   return (
     <div className="space-y-1.5">
@@ -69,7 +69,7 @@ export function PhoneField({ label, hint, error, value, onChange, autoFocus }: P
         </p>
       )}
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm font-medium text-red-700">
+        <p id={`${id}-error`} role="alert" className="text-sm font-medium text-danger-700">
           {error}
         </p>
       )}

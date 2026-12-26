@@ -41,3 +41,30 @@ grant execute on function auth.uid() to anon, authenticated;
 
 -- Mimic Supabase: tables in public are granted to API roles by default.
 alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role;
+
+-- Supabase Storage: only the columns and rights that the migrations use.
+drop schema if exists storage cascade;
+create schema storage;
+
+create table storage.buckets (
+  id                 text primary key,
+  name               text not null unique,
+  public             boolean default false,
+  file_size_limit    bigint,
+  allowed_mime_types text[]
+);
+
+create table storage.objects (
+  id         uuid primary key default gen_random_uuid(),
+  bucket_id  text references storage.buckets (id),
+  name       text,
+  owner_id   text,
+  metadata   jsonb,
+  created_at timestamptz default now(),
+  unique (bucket_id, name)
+);
+
+alter table storage.objects enable row level security;
+alter table storage.buckets enable row level security;
+grant usage on schema storage to anon, authenticated;
+grant all on storage.objects, storage.buckets to anon, authenticated;

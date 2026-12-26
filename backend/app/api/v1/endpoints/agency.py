@@ -3,9 +3,11 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import AgencyProfileDep, DbSession
+from app.api.files import csv_file
+from app.api.params import MonthQuery, chosen_month
 from app.core.constants import Role
 from app.schemas.dashboard import AgencyDashboard
 from app.schemas.employment import HouseholdLookupRequest, HouseholdPreview
@@ -14,9 +16,12 @@ from app.schemas.organisation import (
     AgencyProfileUpdate,
     AuditEntryOut,
     EndReason,
+    MonthlyPlacements,
     PlacementCreate,
+    PlacementDays,
     PlacementLeave,
     PlacementOut,
+    PlannedPlacement,
     ReplacementRequestOut,
     RosterInvite,
     RosterWorkerOut,
@@ -79,10 +84,18 @@ def propose_placement(data: PlacementCreate, profile: AgencyProfileDep, db: DbSe
     return placements.placement_out(db, placement, Role.STAFFING_AGENCY)
 
 
+@router.put("/placements/{placement_id}/days", response_model=PlacementOut)
+def plan_days(placement_id: uuid.UUID, data: PlacementDays, profile: AgencyProfileDep, db: DbSession) -> PlacementOut:
+    """The agency's own note of the working days, for "Working today"."""
+    placement = placements.set_days(db, profile, placement_id, data.work_days)
+    return placements.placement_out(db, placement, Role.STAFFING_AGENCY)
+
+
 @router.post("/placements/{placement_id}/leave", response_model=PlacementOut)
 def placement_leave(
     placement_id: uuid.UUID, data: PlacementLeave, profile: AgencyProfileDep, db: DbSession
 ) -> PlacementOut:
+    """The worker is away. With `find_stand_in` the same step opens the search for somebody else."""
     return placements.placement_out(db, placements.set_leave(db, profile, placement_id, data), Role.STAFFING_AGENCY)
 
 
@@ -98,8 +111,11 @@ def end_placement(placement_id: uuid.UUID, data: EndReason, profile: AgencyProfi
 
 
 @router.get("/replacement-requests", response_model=list[ReplacementRequestOut])
-def open_replacement_requests(profile: AgencyProfileDep, db: DbSession) -> list[ReplacementRequestOut]:
-    return [placements.replacement_out(db, r) for r in placements.open_replacements(db, profile.id)]
+def replacement_requests(
+    profile: AgencyProfileDep, db: DbSession, closed: Annotated[bool, Query(description="Earlier ones instead")] = False
+) -> list[ReplacementRequestOut]:
+    find = placements.closed_replacements if closed else placements.open_replacements
+    return [placements.replacement_out(db, request) for request in find(db, profile.id)]
 
 
 @router.post("/replacement-requests/{request_id}/refuse", response_model=ReplacementRequestOut)
@@ -107,6 +123,24 @@ def refuse_replacement(
     request_id: uuid.UUID, data: EndReason, profile: AgencyProfileDep, db: DbSession
 ) -> ReplacementRequestOut:
     return placements.replacement_out(db, placements.refuse_replacement(db, profile, request_id, data.reason))
+
+
+# --------------------------------------------------------------------------- today, and the month for the bill
+@router.get("/working-today", response_model=list[PlannedPlacement])
+def working_today(profile: AgencyProfileDep, db: DbSession) -> list[PlannedPlacement]:
+    """Who is planned for today. An agency never sees whether somebody arrived."""
+    return placements.working_today(db, profile.id)
+
+
+@router.get("/reports/monthly", response_model=MonthlyPlacements)
+def monthly_report(profile: AgencyProfileDep, db: DbSession, month: MonthQuery = None) -> MonthlyPlacements:
+    return placements.monthly(db, profile.id, chosen_month(month))
+
+
+@router.get("/reports/monthly.csv", response_class=Response)
+def monthly_file(profile: AgencyProfileDep, db: DbSession, month: MonthQuery = None) -> Response:
+    chosen = chosen_month(month)
+    return csv_file(placements.monthly_csv(db, profile.id, chosen), f"placements-{chosen:%Y-%m}")
 
 
 # --------------------------------------------------------------------------- history

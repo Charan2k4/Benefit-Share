@@ -43,9 +43,19 @@ export const env = {
   supabaseAnonKey: privilegedKeyConfigured ? '' : rawSupabaseKey,
   apiBaseUrl: normalizeApiBase(import.meta.env.VITE_API_BASE_URL),
   appUrl: (import.meta.env.VITE_APP_URL ?? '').trim().replace(/\/+$/, ''),
+  /** The demo website: sample people instead of a login, and nothing can be changed. */
+  demoMode: import.meta.env.VITE_DEMO_MODE === 'true',
+  /** Who runs this installation, for the privacy policy and the terms. Empty: a marked gap is shown instead. */
+  operator: {
+    name: (import.meta.env.VITE_OPERATOR_NAME ?? '').trim(),
+    address: (import.meta.env.VITE_OPERATOR_ADDRESS ?? '').trim(),
+    grievanceName: (import.meta.env.VITE_GRIEVANCE_NAME ?? '').trim(),
+    grievanceContact: (import.meta.env.VITE_GRIEVANCE_CONTACT ?? '').trim(),
+  },
 }
 
-export const isSupabaseConfigured = Boolean(env.supabaseUrl && env.supabaseAnonKey)
+/** The demo never opens the real login, whatever else is configured. */
+export const isSupabaseConfigured = Boolean(env.supabaseUrl && env.supabaseAnonKey) && !env.demoMode
 
 /**
  * Web address used in links that leave the app (emails, invitations, QR codes).

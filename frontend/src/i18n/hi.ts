@@ -10,9 +10,11 @@ import { workdays } from './hi/workdays'
 import { schemes } from './hi/schemes'
 import { plan } from './hi/plan'
 import { support } from './hi/support'
+import { account } from './hi/account'
+import { records } from './hi/records'
 
 /**
  * Hindi strings. Typed as a complete record: TypeScript reports any key that is
  * missing here. Please have a native speaker review before production use.
  */
-export const hi: Record<TranslationKey, string> = { ...common, ...auth, ...home, ...work, ...money, ...society, ...agency, ...workdays, ...schemes, ...plan, ...support }
+export const hi: Record<TranslationKey, string> = { ...common, ...auth, ...home, ...work, ...money, ...society, ...agency, ...workdays, ...schemes, ...plan, ...support, ...account, ...records }

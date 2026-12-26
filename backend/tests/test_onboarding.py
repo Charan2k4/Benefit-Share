@@ -39,11 +39,15 @@ def test_role_specific_profile_is_created(client, onboard):
     assert client.get("/api/v1/employer/profile", headers=employer.headers).status_code == 200
 
 
-def test_employer_needs_a_confirmed_email(client, make_user):
-    for user in (make_user(confirmed=False), make_user(phone="+919812345678")):
-        response = client.post(ONBOARD, json={**PROFILE_DEFAULTS, "account_type": "employer"}, headers=user.headers)
+def test_employer_needs_a_confirmed_phone_or_email(client, make_user):
+    body = {**PROFILE_DEFAULTS, "account_type": "employer"}
+    for user in (make_user(confirmed=False), make_user(phone="+919812345678", confirmed=False)):
+        response = client.post(ONBOARD, json=body, headers=user.headers)
         assert response.status_code == 403
-        assert response.json()["error"]["code"] == "email_not_verified"
+        assert response.json()["error"]["code"] == "contact_not_verified"
+    by_phone = make_user(phone="+919812345679")
+    assert client.post(ONBOARD, json=body, headers=by_phone.headers).status_code == 201
+    assert client.get("/api/v1/employer/profile", headers=by_phone.headers).status_code == 200
 
 
 def test_worker_needs_a_confirmed_mobile_number(client, make_user):

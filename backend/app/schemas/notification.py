@@ -29,9 +29,10 @@ class UnreadCount(BaseModel):
 
 
 class PreferencesUpdate(StrictModel):
-    """WhatsApp messages stay off until the user switches them on."""
+    """WhatsApp messages and SMS stay off until the user switches them on. The topics count for both."""
 
     whatsapp_on: bool
+    sms_on: bool | None = None  # left out: as before
     work: bool = True
     money: bool = True
     leave: bool = True
@@ -43,9 +44,24 @@ class PreferencesOut(BaseModel):
     whatsapp_available: bool
     # True: messages are only simulated. The app says so.
     whatsapp_test_mode: bool
+    sms_available: bool
+    sms_test_mode: bool
     phone_verified: bool
     whatsapp_on: bool
+    sms_on: bool
     work: bool
     money: bool
     leave: bool
     help: bool
+
+
+class DeliveryOut(BaseModel):
+    """One message outside the app. `status` is what the provider reported, never a guess."""
+
+    id: uuid.UUID
+    code: str
+    params: dict
+    read_at: datetime | None
+    channel: str
+    status: str
+    created_at: datetime

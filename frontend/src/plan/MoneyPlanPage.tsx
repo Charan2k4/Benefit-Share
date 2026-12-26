@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, RowList, Section } from '@/components/ui/Card'
+import { Block, RowList, Section } from '@/components/ui/Section'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Spinner } from '@/components/ui/Spinner'
 import { TextLink } from '@/components/ui/TextLink'
@@ -23,12 +23,12 @@ function Balance({ plan }: { plan: MoneyPlan }) {
   const { t, language } = useI18n()
   const left = Number(plan.left)
   const vars = { amount: formatMoney(Math.abs(left), language), month: formatMonth(plan.month, language) }
-  if (!isPositive(plan.income.total) && !isPositive(plan.expenses.total)) return <p className="text-xl font-bold">{t('plan.empty', vars)}</p>
+  if (!isPositive(plan.income.total) && !isPositive(plan.expenses.total)) return <p className="text-xl font-semibold">{t('plan.empty', vars)}</p>
   const sentence = left < 0 ? 'plan.over' : left === 0 ? 'plan.even' : plan.month === currentMonth() ? 'plan.leftNow' : 'plan.leftThen'
   const largest = Math.max(Number(plan.income.total), Number(plan.expenses.total))
   return (
     <div className="space-y-3">
-      <p className="text-2xl font-bold leading-snug">{t(sentence, vars)}</p>
+      <p className="text-2xl font-semibold leading-snug">{t(sentence, vars)}</p>
       <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1">
         <dt className="text-muted">{t('plan.in')}</dt>
         <dd>
@@ -47,7 +47,7 @@ function AmountRow({ label, amount }: { label: string; amount: string }) {
   return (
     <li className="flex items-baseline justify-between gap-3 py-3">
       <span className="min-w-0">{label}</span>
-      <Amount value={amount} className="whitespace-nowrap font-bold" />
+      <Amount value={amount} className="whitespace-nowrap font-semibold" />
     </li>
   )
 }
@@ -65,7 +65,7 @@ function EntryRow({ entry, month, onChanged }: { entry: MoneyEntry; month: strin
             {entry.note && ` · ${entry.note}`}
           </p>
         </div>
-        <p className="whitespace-nowrap font-bold">
+        <p className="whitespace-nowrap font-semibold">
           {entry.kind === 'income' ? '+ ' : '− '}
           <Amount value={entry.amount} />
         </p>
@@ -109,7 +109,7 @@ function Month({ month, onOpen }: { month: string; onOpen: (month: string) => vo
   const mostSpent = Math.max(0, ...expenses.categories.map(({ amount }) => Number(amount)))
   return (
     <div className="space-y-8">
-      <Card className="space-y-5">
+      <Block className="space-y-5">
         <Balance plan={data} />
         {saved && <Alert tone="success">{t('plan.saved')}</Alert>}
         {adding ? (
@@ -128,9 +128,9 @@ function Month({ month, onOpen }: { month: string; onOpen: (month: string) => vo
             </div>
           )
         )}
-      </Card>
+      </Block>
 
-      {(isPositive(income.total) || isPositive(income.disputed)) && (
+      {(isPositive(income.total) || isPositive(income.waiting) || isPositive(income.disputed)) && (
         <Section title={t('plan.incomeTitle')}>
           <RowList>
             {income.households.map((home) => (
@@ -139,7 +139,8 @@ function Month({ month, onOpen }: { month: string; onOpen: (month: string) => vo
             {isPositive(income.help) && <AmountRow label={t('plan.help')} amount={income.help} />}
             {isPositive(income.other) && <AmountRow label={t('plan.otherIncome')} amount={income.other} />}
           </RowList>
-          {isPositive(income.disputed) && <p className="font-medium text-marigold-800">{t('plan.disputed', { amount: formatMoney(income.disputed, language) })}</p>}
+          {isPositive(income.waiting) && <p className="font-medium text-terracotta-800">{t('plan.waiting', { amount: formatMoney(income.waiting, language) })}</p>}
+          {isPositive(income.disputed) && <p className="font-medium text-terracotta-800">{t('plan.disputed', { amount: formatMoney(income.disputed, language) })}</p>}
           <p className="text-sm text-muted">{t('plan.byDay')}</p>
         </Section>
       )}
@@ -193,7 +194,7 @@ export function MoneyPlanPage() {
   }
   return (
     <div className="max-w-3xl space-y-6">
-      <PageTitle title={t('plan.title')} subtitle={t('plan.private')} backTo="/worker/help" />
+      <PageTitle title={t('plan.title')} subtitle={t('plan.private')} backTo="/worker/help/money" />
       <MonthNav month={month} onChange={setMonth} />
       <Month key={month} month={month} onOpen={open} />
     </div>

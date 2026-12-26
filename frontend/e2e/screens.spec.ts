@@ -9,7 +9,7 @@ test('public pages', async ({ device }) => {
   await page.screenshot({ path: `${PICTURES}/public-language.png`, fullPage: true })
   for (const language of ['en', 'hi']) {
     await page.evaluate((code) => localStorage.setItem('benefitshare.language', code), language)
-    for (const path of ['/', '/login?with=phone', '/login?with=email', '/register', '/register?as=employer', '/register?as=society', '/register?as=volunteer', '/volunteer', '/forgot-password', '/lost-number']) {
+    for (const path of ['/', '/login?with=phone', '/login?with=email', '/register', '/register?as=employer', '/register?as=society', '/register?as=volunteer', '/volunteer', '/login?for=organisation', '/forgot-password', '/lost-number', '/privacy', '/terms']) {
       await checkPage(page, path, `public-${language}-${path.replace(/\W+/g, '-')}`)
     }
   }
@@ -18,23 +18,23 @@ test('public pages', async ({ device }) => {
 test('pages of a worker without a household', async ({ device }) => {
   const page = await device()
   await joinAsWorker(page)
-  await checkPages(page, 'worker', ['/worker/dashboard', '/worker/work', '/worker/earnings', '/worker/calendar', '/worker/leave', '/worker/profile', '/worker/organisations', '/worker/volunteer', '/worker/notifications'])
+  await checkPages(page, 'worker', ['/worker/dashboard', '/worker/work', '/worker/work-history', '/worker/pay-per-hour', '/worker/numbers', '/worker/close-account', '/worker/earnings', '/worker/calendar', '/worker/leave', '/worker/profile', '/worker/organisations', '/worker/volunteer', '/worker/notifications'])
 })
 
 test('pages of an employer without a worker', async ({ device }) => {
   const page = await device()
   await joinAsEmployer(page)
-  await checkPages(page, 'employer', ['/employer/dashboard', '/employer/workers', '/employer/calendar', '/employer/requests', '/employer/profile', '/employer/volunteer', '/employer/notifications'])
+  await checkPages(page, 'employer', ['/employer/dashboard', '/employer/workers', '/employer/numbers', '/employer/close-account', '/employer/calendar', '/employer/requests', '/employer/profile', '/employer/volunteer', '/employer/notifications'])
 })
 
 test('pages of a society', async ({ device }) => {
   const page = await device()
   await joinAsSociety(page)
-  await checkPages(page, 'society', ['/society/dashboard', '/society/households', '/society/workers', '/society/report', '/society/profile', '/society/volunteer', '/society/notifications'])
+  await checkPages(page, 'society', ['/society/dashboard', '/society/households', '/society/workers', '/society/report', '/society/numbers', '/society/close-account', '/society/profile', '/society/volunteer', '/society/notifications'])
 })
 
 test('pages of a staffing agency', async ({ device }) => {
   const page = await device()
   await joinAsAgency(page)
-  await checkPages(page, 'agency', ['/agency/dashboard', '/agency/workers', '/agency/placements', '/agency/profile', '/agency/volunteer', '/agency/notifications'])
+  await checkPages(page, 'agency', ['/agency/dashboard', '/agency/workers', '/agency/placements', '/agency/replacements', '/agency/working-today', '/agency/reports', '/agency/numbers', '/agency/close-account', '/agency/profile', '/agency/volunteer', '/agency/notifications'])
 })

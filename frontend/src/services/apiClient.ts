@@ -1,4 +1,6 @@
 import { saveFile } from '@/phone/phoneApp'
+import { connection } from '@/services/connection'
+import { demoSession } from '@/services/demoSession'
 import { supabase } from '@/services/supabaseClient'
 import { env } from '@/utils/env'
 
@@ -31,6 +33,7 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
 }
 
 async function getAccessToken(forceRefresh = false): Promise<string | null> {
+  if (env.demoMode) return forceRefresh ? null : demoSession.token()
   if (!supabase) return null
   if (forceRefresh) {
     const { data } = await supabase.auth.refreshSession()
@@ -46,24 +49,41 @@ interface RequestOptions {
   body?: unknown
   /** Send the user's access token (default true). */
   auth?: boolean
-  signal?: AbortSignal
 }
+
+/** A free server that was asleep needs up to a minute for its first answer. */
+const LONGEST_WAIT = 75_000
+/** Answers of the server in front of ours while ours is away. */
+const AWAY = [502, 503, 504]
+
+const noConnection = () => new ApiError(0, 'network_error', 'There is no connection to BenefitShare. Nothing was saved. Please try again.')
 
 async function send(path: string, options: RequestOptions, token: string | null): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
+  const stop = new AbortController()
+  const clock = setTimeout(() => stop.abort(), LONGEST_WAIT)
+  let response: Response
   try {
-    return await fetch(`${env.apiBaseUrl}${path}`, {
+    response = await fetch(`${env.apiBaseUrl}${path}`, {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: options.signal,
+      signal: stop.signal,
     })
-  } catch (error) {
-    if ((error as Error).name === 'AbortError') throw error
-    throw new ApiError(0, 'network_error', 'Could not reach the server. Check your internet connection.')
+  } catch {
+    connection.lost()
+    throw noConnection()
+  } finally {
+    clearTimeout(clock)
   }
+  if (AWAY.includes(response.status)) {
+    connection.lost()
+    throw noConnection()
+  }
+  connection.worked()
+  return response
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
@@ -78,6 +98,21 @@ async function toApiError(response: Response): Promise<ApiError> {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const reads = (options.method ?? 'GET') === 'GET'
+  try {
+    const result = await askServer<T>(path, options)
+    if (reads) connection.keep(path, result)
+    else connection.forget()
+    return result
+  } catch (error) {
+    // Without a connection, a page shows what it loaded before. A change is never kept back or repeated.
+    const earlier = reads && error instanceof ApiError && error.code === 'network_error' ? connection.earlier(path) : null
+    if (earlier) return earlier.value as T
+    throw error
+  }
+}
+
+async function askServer<T>(path: string, options: RequestOptions): Promise<T> {
   const useAuth = options.auth ?? true
   let response = await send(path, options, useAuth ? await getAccessToken() : null)
 

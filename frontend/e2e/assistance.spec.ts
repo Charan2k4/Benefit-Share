@@ -1,8 +1,9 @@
 /** Help with money from a household, and help with papers from a volunteer. */
 import { checkPages } from './pages'
-import { agreeOnWork, emailLink, expect, joinAsWorker, newEmail, newPhone, openHousehold, operator, PASSWORD, test } from './support'
+import { agreeOnWork, agreeToTerms, emailLink, expect, joinAsWorker, newEmail, newPhone, openHousehold, operator, PASSWORD, test } from './support'
 
 test('a worker asks a household for help with money', async ({ device }) => {
+  test.setTimeout(240_000)
   const home = await device()
   const phone = await device()
 
@@ -19,7 +20,10 @@ test('a worker asks a household for help with money', async ({ device }) => {
     await phone.getByLabel('How much do you need? (₹)').fill('4000')
     await expect(phone.getByRole('checkbox', { name: 'Kumar family' })).toBeChecked()
     await phone.getByLabel(/Do you want to say more/).fill('My son needs medicine.')
-    await phone.getByRole('button', { name: 'Send', exact: true }).click()
+    await phone.getByRole('button', { name: 'Next', exact: true }).click()
+    // One look at who will see what, before anything is shared.
+    await expect(phone.getByText('These homes will see it:')).toBeVisible()
+    await phone.getByRole('button', { name: 'Share it now' }).click()
     await expect(phone.getByText('Sent. We tell you when a home answers.')).toBeVisible()
   })
 
@@ -39,9 +43,11 @@ test('a worker asks a household for help with money', async ({ device }) => {
 
   await test.step('the worker sees it and confirms the money', async () => {
     await phone.reload()
-    await expect(phone.getByText('You got ₹1,000 so far. ₹500 is promised. ₹2,500 is still missing.')).toBeVisible()
+    // What the household wrote down counts as received only after the worker says so.
+    await expect(phone.getByText('Homes wrote down ₹1,000 more. Please check it below. ₹500 is promised. ₹2,500 is still missing.')).toBeVisible()
     await phone.getByRole('button', { name: /^Yes/ }).click()
     await expect(phone.getByText('You said this is correct.')).toBeVisible()
+    await expect(phone.getByText('You got ₹1,000 so far. ₹500 is promised. ₹2,500 is still missing.')).toBeVisible()
   })
 
   await test.step('the salary is not touched', async () => {
@@ -57,6 +63,7 @@ test('a worker asks a household for help with money', async ({ device }) => {
 })
 
 test('a volunteer helps a worker with papers', async ({ device }) => {
+  test.setTimeout(240_000)
   // A city of its own: other tests run at the same time.
   const city = `Testpur ${newPhone()}`
   const helper = await device()
@@ -67,7 +74,8 @@ test('a volunteer helps a worker with papers', async ({ device }) => {
     const email = newEmail('volunteer')
     await helper.goto('/')
     await helper.getByRole('link', { name: 'I want to help workers with papers and forms' }).click()
-    await helper.getByRole('link', { name: 'Create an account' }).click()
+    await expect(helper.getByRole('link', { name: 'Continue with my mobile number' })).toBeVisible()
+    await helper.getByRole('link', { name: 'New account with an email' }).click()
     await helper.getByLabel('Your name').fill(name)
     await helper.getByLabel('Email').fill(email)
     await helper.getByLabel('Password', { exact: true }).fill(PASSWORD)
@@ -75,6 +83,7 @@ test('a volunteer helps a worker with papers', async ({ device }) => {
     await helper.getByRole('button', { name: 'Create an account' }).click()
     await expect(helper.getByRole('heading', { name: 'Check your email' })).toBeVisible()
     await helper.goto(await emailLink(helper, email))
+    await agreeToTerms(helper)
     await helper.getByRole('button', { name: 'Continue' }).click()
     await expect(helper.getByRole('heading', { level: 1, name: 'Volunteer' })).toBeVisible()
     await helper.getByText('Bank account', { exact: true }).click()

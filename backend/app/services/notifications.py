@@ -9,7 +9,8 @@ together with the change they describe.
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import exists, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Notification
@@ -35,6 +36,20 @@ def notify(
     )
     db.add(notification)
     messaging.queue(db, notification)
+
+
+def notify_once(db: Session, user_id: uuid.UUID, code: str, params: dict, link: str, key: str) -> bool:
+    """A message that is created once per `key`, however often this runs. Commits. True if it is new."""
+    already = select(exists().where(Notification.user_id == user_id, Notification.dedupe_key == key))
+    if db.scalar(already):
+        return False
+    notify(db, user_id, code, params, link, dedupe_key=key)
+    try:
+        db.commit()
+    except IntegrityError:  # another server created it a moment ago
+        db.rollback()
+        return False
+    return True
 
 
 def unread_count(db: Session, user_id: uuid.UUID) -> int:

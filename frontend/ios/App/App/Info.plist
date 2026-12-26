@@ -32,7 +32,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>To scan the QR code of a household. घर का QR कोड स्कैन करने के लिए।</string>
+	<string>To scan the QR code of a household and to take photos of your papers. घर का QR कोड स्कैन करने और अपने कागज़ों की फ़ोटो लेने के लिए।</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>To choose a photo of a paper or of a QR code. कागज़ या QR कोड की फ़ोटो चुनने के लिए।</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

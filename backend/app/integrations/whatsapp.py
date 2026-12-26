@@ -14,24 +14,11 @@ from dataclasses import dataclass, field
 import httpx
 
 from app.core.config import Settings
+from app.integrations.messages import SendResult, StatusUpdate
 
 GRAPH_URL = "https://graph.facebook.com"
 # Too many messages at once; the message can be tried again later.
 _RETRY_CODES = {"4", "80007", "130429", "131048", "131056", "133016"}
-
-
-@dataclass(frozen=True)
-class SendResult:
-    message_id: str | None = None
-    error_code: str | None = None
-    retry: bool = False
-
-
-@dataclass(frozen=True)
-class StatusUpdate:
-    message_id: str
-    status: str
-    error_code: str | None
 
 
 @dataclass
@@ -48,16 +35,15 @@ class WhatsAppClient:
         self._client = client or httpx.Client(timeout=20)
 
     def send_template(self, *, to: str, template: str, language: str, values: list[str]) -> SendResult:
+        content: dict = {"name": template, "language": {"code": language}}
+        if values:  # Meta refuses an empty list of values for a template without variables.
+            content["components"] = [{"type": "body", "parameters": [{"type": "text", "text": v} for v in values]}]
         body = {
             "messaging_product": "whatsapp",
             "recipient_type": "individual",
             "to": to,
             "type": "template",
-            "template": {
-                "name": template,
-                "language": {"code": language},
-                "components": [{"type": "body", "parameters": [{"type": "text", "text": v} for v in values]}],
-            },
+            "template": content,
         }
         try:
             response = self._client.post(self._url, json=body, headers=self._headers)

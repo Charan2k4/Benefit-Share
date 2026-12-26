@@ -2,7 +2,8 @@
 
 /** A hint worked out from the answers. The government decides, not this app. */
 export type SchemeMatch = 'suits' | 'maybe' | 'not_now' | 'have'
-export type ApplicationStatus = 'planned' | 'applied' | 'approved' | 'rejected'
+export type ApplicationStatus = 'planned' | 'applied' | 'papers_needed' | 'approved' | 'rejected'
+export type SchemeGroup = 'health' | 'pension' | 'financial' | 'education' | 'housing' | 'other'
 
 export type PaperKind =
   | 'aadhaar'
@@ -52,11 +53,14 @@ export interface ApplicationNote {
   status: ApplicationStatus
   applied_on: string | null
   note: string | null
+  /** The day on which the app reminds the worker. */
+  follow_up_on: string | null
   updated_at: string
 }
 
 export interface SchemeSummary {
   slug: string
+  group: SchemeGroup
   category: string
   name: string
   /** To ask for at an office. */
@@ -84,6 +88,8 @@ export interface SchemeDetail extends SchemeSummary {
   phones: string[]
   official_url: string
   apply_url: string | null
+  /** Null: ask at the office. */
+  apply_at: 'online' | 'office' | 'both' | null
   sources: string[]
 }
 

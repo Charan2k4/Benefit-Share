@@ -6,25 +6,32 @@ import type { WorkMonth } from '@/types/api'
 import { addMonths, formatMonth } from '@/utils/money'
 import { useWorkText } from '@/workdays/text'
 
-function Arrow({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function Arrow({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled: boolean; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="inline-flex size-12 items-center justify-center rounded-xl border border-sand-300 bg-white text-ink hover:bg-sand-100">
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      disabled={disabled}
+      className="inline-flex size-12 items-center justify-center rounded-lg border border-edge bg-white text-brand-700 hover:bg-sand-100 disabled:border-sand-300 disabled:bg-transparent disabled:text-sand-300"
+    >
       {children}
     </button>
   )
 }
 
-export function MonthNav({ month, onChange }: { month: string; onChange: (month: string) => void }) {
+/** `first` and `last`: the months between which the page has something to show. */
+export function MonthNav({ month, first, last, onChange }: { month: string; first?: string; last?: string; onChange: (month: string) => void }) {
   const { t, language } = useI18n()
   return (
     <div className="flex items-center justify-between gap-3">
-      <Arrow label={t('calendar.previous')} onClick={() => onChange(addMonths(month, -1))}>
+      <Arrow label={t('calendar.previous')} disabled={first !== undefined && month <= first} onClick={() => onChange(addMonths(month, -1))}>
         <ChevronLeft className="size-6" aria-hidden />
       </Arrow>
-      <h2 aria-live="polite" className="text-xl font-bold text-ink">
+      <h2 aria-live="polite" className="text-xl font-semibold text-ink">
         {formatMonth(month, language)}
       </h2>
-      <Arrow label={t('calendar.next')} onClick={() => onChange(addMonths(month, 1))}>
+      <Arrow label={t('calendar.next')} disabled={last !== undefined && month >= last} onClick={() => onChange(addMonths(month, 1))}>
         <ChevronRight className="size-6" aria-hidden />
       </Arrow>
     </div>

@@ -5,6 +5,8 @@
   sign in with it. No account is ever created for them.
 * The organisation is never told whether a number already has an account.
 * Nothing starts before the worker says yes, and the worker can leave any time.
+* A worker can switch invitations off. The organisation sees no difference: the
+  invitation waits, exactly as for a number without an account.
 * Entries are closed with a status and a date, never deleted.
 """
 
@@ -102,7 +104,7 @@ def invite(
         **staff_details,
     )
     worker = ProfileRepository(db).by_verified_phone(data.phone)
-    if worker is not None and worker.role == Role.WORKER.value:
+    if worker is not None and _wants_invitations(db, worker):
         entry.worker_id = worker.id
     db.add(entry)
     try:
@@ -120,6 +122,11 @@ def invite(
     return entry
 
 
+def _wants_invitations(db: Session, profile: Profile) -> bool:
+    worker = ProfileRepository(db).get_worker(profile.id) if profile.role == Role.WORKER.value else None
+    return worker is not None and worker.allow_invitations
+
+
 def _ask_worker(db: Session, entry: OrganisationWorker, organisation: Organisation) -> None:
     notify(db, entry.worker_id, "organisation_invited", {"organisation": organisation.name}, WORKER_PAGE)
 
@@ -130,26 +137,33 @@ def end_entry(
     entry = get_entry(db, organisation, entry_id, lock=True)
     if entry.status not in (RosterStatus.INVITED.value, RosterStatus.ACTIVE.value):
         raise ConflictError("This worker is no longer on your list.", code="roster_entry_closed")
-    was_active = entry.status == RosterStatus.ACTIVE.value
-    name = entry_name(db, entry)
-    _close(entry, "organisation", reason)
-    close_for_roster_entry(db, entry, actor, reason)
-    society_links.close_for_entry(db, entry, actor)
-    if was_active:
-        notify(db, entry.worker_id, "organisation_removed_you", {"organisation": organisation.name}, WORKER_PAGE)
-    audit.record(
-        db, actor, "worker_removed", "organisation_worker", entry.id, organisation_id=organisation.id, worker=name
-    )
+    remove(db, actor, organisation, entry, reason)
     db.commit()
     db.refresh(entry)
     return entry
 
 
-def _close(entry: OrganisationWorker, by: str, reason: str | None) -> None:
+def remove(
+    db: Session, actor: Profile, organisation: Organisation, entry: OrganisationWorker, reason: str | None
+) -> None:
+    """The organisation ends it. Adds to the caller's transaction."""
+    was_active = entry.status == RosterStatus.ACTIVE.value
+    name = entry_name(db, entry)
+    _close(db, entry, actor, "organisation", reason)
+    if was_active:
+        notify(db, entry.worker_id, "organisation_removed_you", {"organisation": organisation.name}, WORKER_PAGE)
+    audit.record(
+        db, actor, "worker_removed", "organisation_worker", entry.id, organisation_id=organisation.id, worker=name
+    )
+
+
+def _close(db: Session, entry: OrganisationWorker, actor: Profile, by: str, reason: str | None) -> None:
     entry.status = RosterStatus.ENDED.value
     entry.ended_at = utcnow()
     entry.ended_by = by
     entry.end_reason = reason
+    close_for_roster_entry(db, entry, actor, reason)
+    society_links.close_for_entry(db, entry, actor)
 
 
 def entry_name(db: Session, entry: OrganisationWorker) -> str:
@@ -172,7 +186,7 @@ def entry_out(db: Session, entry: OrganisationWorker) -> RosterWorkerOut:
         ended_at=entry.ended_at,
         ended_by=entry.ended_by,
         end_reason=entry.end_reason,
-        general_location=worker.general_location if worker else None,
+        general_location=worker.general_location if worker and worker.share_location else None,
         verification_status=worker.verification_status if worker else None,
     )
 
@@ -181,7 +195,7 @@ def entry_out(db: Session, entry: OrganisationWorker) -> RosterWorkerOut:
 def link_invitations(db: Session, profile: Profile) -> None:
     """Called when a worker's number is confirmed: show invitations sent to that number.
     Adds to the caller's transaction; does not commit."""
-    if profile.role != Role.WORKER.value or not profile.phone_verified:
+    if not profile.phone_verified or not _wants_invitations(db, profile):
         return
     waiting = db.scalars(
         select(OrganisationWorker).where(
@@ -258,10 +272,16 @@ def leave(db: Session, worker: Profile, entry_id: uuid.UUID, reason: str | None)
     entry = _worker_entry(db, worker, entry_id)
     if entry.status != RosterStatus.ACTIVE.value:
         raise ConflictError("You are not on this list.", code="roster_entry_closed")
+    leave_list(db, worker, entry, reason)
+    db.commit()
+    db.refresh(entry)
+    return entry
+
+
+def leave_list(db: Session, worker: Profile, entry: OrganisationWorker, reason: str | None) -> None:
+    """Adds to the caller's transaction."""
     organisation = of_entry(db, entry)
-    _close(entry, "worker", reason)
-    close_for_roster_entry(db, entry, worker, reason)
-    society_links.close_for_entry(db, entry, worker)
+    _close(db, entry, worker, "worker", reason)
     _tell_organisation(db, organisation, "list_left", worker.full_name)
     audit.record(
         db,
@@ -272,9 +292,6 @@ def leave(db: Session, worker: Profile, entry_id: uuid.UUID, reason: str | None)
         organisation_id=organisation.id,
         worker=worker.full_name,
     )
-    db.commit()
-    db.refresh(entry)
-    return entry
 
 
 def worker_view(db: Session, entry: OrganisationWorker) -> WorkerOrganisationOut:

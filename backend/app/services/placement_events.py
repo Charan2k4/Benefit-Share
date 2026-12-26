@@ -89,7 +89,11 @@ def request_approved(db: Session, employer: Profile, request: ConnectionRequest,
     log(db, employer, "placement_active", placement)
 
     replaced = db.get(Placement, placement.replaces_id) if placement.replaces_id else None
-    if replaced is not None and replaced.status in (PlacementStatus.ACTIVE.value, PlacementStatus.ON_LEAVE.value):
+    if replaced is None or replaced.status not in (PlacementStatus.ACTIVE.value, PlacementStatus.ON_LEAVE.value):
+        return
+    if placement.stand_in:  # the worker on leave keeps the place
+        close_open_replacements(db, replaced, "filled", placement)
+    else:
         close(replaced, PlacementStatus.REPLACED)
         close_open_replacements(db, replaced, "filled", placement)
         notify(

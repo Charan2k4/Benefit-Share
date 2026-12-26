@@ -1,8 +1,8 @@
-"""The Supabase Auth admin calls for moving an account to a new number, and for demo accounts.
+"""The Supabase admin calls for moving an account to a new number, closing an account, and demo accounts.
 
 Uses the project's SECRET key, which bypasses every access rule. It is read
-from backend/.env, used only by the operator's command line, and must never
-reach the frontend or the repository.
+from backend/.env, used only by the operator's command line and the regular
+jobs, and must never reach the frontend or the repository.
 """
 
 import uuid
@@ -23,6 +23,7 @@ class SupabaseAdmin:
             )
         self._client = client or httpx.Client(timeout=15)
         self._base = f"{settings.supabase_url}/auth/v1/admin/users"
+        self._storage = f"{settings.supabase_url}/storage/v1/object"
         self._headers = {"apikey": key, "Authorization": f"Bearer {key}"}
 
     def _call(self, method: str, user_id: uuid.UUID | None, **kwargs) -> httpx.Response:
@@ -49,6 +50,27 @@ class SupabaseAdmin:
         response = self._call("DELETE", user_id)
         if response.status_code not in (200, 204, 404):  # 404: already removed by an earlier try
             raise ServiceUnavailableError(f"Supabase refused to remove the empty login (HTTP {response.status_code}).")
+
+    def close_login(self, user_id: uuid.UUID) -> None:
+        """The person can never log in again, and Supabase replaces the email and the number by a code.
+
+        The row itself must stay: profiles.id points to it, and a real deletion would take the
+        salary records of the other side with it."""
+        response = self._call("DELETE", user_id, json={"should_soft_delete": True})
+        if response.status_code not in (200, 204, 404):  # 404: already closed by an earlier try
+            raise ServiceUnavailableError(f"Supabase refused to close the login (HTTP {response.status_code}).")
+
+    def delete_files(self, bucket: str, paths: list[str]) -> None:
+        if not paths:
+            return
+        try:
+            response = self._client.request(
+                "DELETE", f"{self._storage}/{bucket}", headers=self._headers, json={"prefixes": paths}
+            )
+        except httpx.HTTPError as exc:
+            raise ServiceUnavailableError("Supabase could not be reached. Nothing was changed.") from exc
+        if response.status_code not in (200, 404):  # 404: the bucket does not exist, so neither do the files
+            raise ServiceUnavailableError(f"Supabase refused to remove the files (HTTP {response.status_code}).")
 
     def set_phone(self, user_id: uuid.UUID, phone: str) -> None:
         response = self._call("PUT", user_id, json={"phone": phone.lstrip("+"), "phone_confirm": True})

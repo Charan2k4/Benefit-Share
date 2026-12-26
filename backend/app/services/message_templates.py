@@ -1,4 +1,4 @@
-"""WhatsApp message templates: the only texts that can leave the app this way.
+"""Message templates: the only texts that can leave the app, by WhatsApp and by SMS.
 
 WhatsApp delivers messages that a business starts only when they use a template
 that Meta has approved. This file is the single source for those templates:
@@ -6,9 +6,12 @@ that Meta has approved. This file is the single source for those templates:
 * `python -m app.cli whatsapp-templates` prints them, ready to copy into
   WhatsApp Manager (category "Utility", languages English and Hindi).
 * `messaging.py` sends the template name plus the values for {{1}}, {{2}}...
+  An SMS carries the same sentence as plain text.
 
-Rules for texts: at most 1024 characters, no variable at the very start or end,
-no salary or other private value beyond what the reader must act on.
+Rules for texts: at most 1024 characters, no variable at the very start or end.
+A message can be read on a locked phone by somebody else. So it never holds an
+amount, says nothing about papers or checks, and does not say what kind of help
+somebody asked for. That is on the page in the app.
 """
 
 from dataclasses import dataclass
@@ -73,6 +76,60 @@ TEMPLATES: dict[str, MessageTemplate] = {
         "BenefitShare: {{1}} ended the work. Your records stay in the app.",
         "BenefitShare: {{1}} ने काम समाप्त कर दिया है। आपके रिकॉर्ड ऐप में बने रहेंगे।",
     ),
+    "employment_end_confirmed": MessageTemplate(
+        "work",
+        ("name",),
+        "BenefitShare: {{1}} confirmed the last working day. Open the app to see it.",
+        "BenefitShare: {{1}} ने काम के आखिरी दिन की पुष्टि कर दी है। देखने के लिए ऐप खोलें।",
+    ),
+    "other_account_closed": MessageTemplate(
+        "work",
+        ("name",),
+        "BenefitShare: {{1}} closed the account, so the work has ended in the app. Your records stay.",
+        "BenefitShare: {{1}} ने अपना खाता बंद कर दिया है, इसलिए ऐप में काम समाप्त हो गया है। आपके रिकॉर्ड बने रहेंगे।",
+    ),
+    "employment_questioned": MessageTemplate(
+        "work",
+        ("worker_name",),
+        "BenefitShare: {{1}} says that a detail of the work is not right. Open the app to answer.",
+        "BenefitShare: {{1}} का कहना है कि काम की एक जानकारी सही नहीं है। जवाब देने के लिए ऐप खोलें।",
+    ),
+    "employment_question_answered": MessageTemplate(
+        "work",
+        ("employer_name",),
+        "BenefitShare: {{1}} answered your question about the work details. Open the app to read it.",
+        "BenefitShare: {{1}} ने काम की जानकारी के बारे में आपके सवाल का जवाब दिया है। पढ़ने के लिए ऐप खोलें।",
+    ),
+    "schedule_change_asked": MessageTemplate(
+        "work",
+        ("name", "from_date"),
+        "BenefitShare: {{1}} suggests new working times from {{2}}. Open the app to say yes or no.",
+        "BenefitShare: {{1}} ने {{2}} से काम का नया समय सुझाया है। हाँ या ना कहने के लिए ऐप खोलें।",
+    ),
+    "schedule_change_accepted": MessageTemplate(
+        "work",
+        ("name", "from_date"),
+        "BenefitShare: {{1}} agreed to the new working times from {{2}}. Open the app to see them.",
+        "BenefitShare: {{1}} {{2}} से काम के नए समय के लिए मान गए हैं। देखने के लिए ऐप खोलें।",
+    ),
+    "schedule_change_declined": MessageTemplate(
+        "work",
+        ("name", "from_date"),
+        "BenefitShare: {{1}} did not agree to the new working times from {{2}}. The old times stay.",
+        "BenefitShare: {{1}} {{2}} से काम के नए समय के लिए नहीं माने। पुराना समय बना रहेगा।",
+    ),
+    "letter_created": MessageTemplate(
+        "work",
+        ("employer_name",),
+        "Good news from BenefitShare: {{1}} created your employment letter. Open the app to read or print it.",
+        "BenefitShare से अच्छी खबर: {{1}} ने आपका काम का पत्र बना दिया है। पढ़ने या छापने के लिए ऐप खोलें।",
+    ),
+    "letter_requested": MessageTemplate(
+        "work",
+        ("worker_name",),
+        "BenefitShare: {{1}} asks for an employment letter. Open the app to create it.",
+        "BenefitShare: {{1}} ने काम का पत्र माँगा है। बनाने के लिए ऐप खोलें।",
+    ),
     "organisation_invited": MessageTemplate(
         "work",
         ("organisation",),
@@ -84,6 +141,12 @@ TEMPLATES: dict[str, MessageTemplate] = {
         ("agency", "household"),
         "BenefitShare: {{1}} suggests work for you at {{2}}. Open the app to say yes or no.",
         "BenefitShare: {{1}} ने आपके लिए {{2}} में काम सुझाया है। हाँ या ना कहने के लिए ऐप खोलें।",
+    ),
+    "placement_on_leave": MessageTemplate(
+        "work",
+        ("agency", "worker", "from_date"),
+        "BenefitShare: {{1}} tells you that {{2}} is on leave from {{3}}. Open the app to see more.",
+        "BenefitShare: {{1}} ने बताया है कि {{2}} {{3}} से छुट्टी पर हैं। ज़्यादा जानने के लिए ऐप खोलें।",
     ),
     "not_checked_in": MessageTemplate(
         "work",
@@ -143,8 +206,8 @@ TEMPLATES: dict[str, MessageTemplate] = {
     "check_recorded": MessageTemplate(
         "work",
         ("society",),
-        "BenefitShare: {{1}} wrote down that they checked your papers. Open the app to see it.",
-        "BenefitShare: {{1}} ने लिखा है कि आपके कागज़ देखे गए हैं। देखने के लिए ऐप खोलें।",
+        "BenefitShare: {{1}} added a note about you to its list. Open the app to see it.",
+        "BenefitShare: {{1}} ने अपनी सूची में आपके बारे में कुछ लिखा है। देखने के लिए ऐप खोलें।",
     ),
     # --- leave --------------------------------------------------------------------------
     "leave_requested": MessageTemplate(
@@ -214,6 +277,24 @@ TEMPLATES: dict[str, MessageTemplate] = {
         "BenefitShare: The salary for {{1}} is due today. Open the app to record the payment.",
         "BenefitShare: {{1}} का वेतन आज देना है। भुगतान लिखने के लिए ऐप खोलें।",
     ),
+    "payment_to_confirm": MessageTemplate(
+        "money",
+        ("household",),
+        "BenefitShare: {{1}} is waiting for your answer. Please open the app and check the last entry.",
+        "BenefitShare: {{1}} आपके जवाब का इंतज़ार कर रहे हैं। कृपया ऐप खोलकर आखिरी रिकॉर्ड देख लें।",
+    ),
+    "record_corrected": MessageTemplate(
+        "money",
+        ("employer_name",),
+        "BenefitShare: {{1}} corrected a money record. Please open the app and check it.",
+        "BenefitShare: {{1}} ने पैसों का एक रिकॉर्ड ठीक किया है। कृपया ऐप खोलकर देख लें।",
+    ),
+    "record_answered": MessageTemplate(
+        "money",
+        ("employer_name",),
+        "BenefitShare: {{1}} answered you about a money record. Open the app to read it.",
+        "BenefitShare: {{1}} ने पैसों के एक रिकॉर्ड के बारे में आपको जवाब दिया है। पढ़ने के लिए ऐप खोलें।",
+    ),
     "record_disputed": MessageTemplate(
         "money",
         ("worker_name",),
@@ -224,20 +305,32 @@ TEMPLATES: dict[str, MessageTemplate] = {
     "assistance_asked": MessageTemplate(
         "help",
         ("worker_name",),
-        "BenefitShare: {{1}} asks for your help with money. Helping is voluntary. Open the app to see more.",
-        "BenefitShare: {{1}} ने आपसे पैसों की मदद माँगी है। मदद करना आपकी मर्ज़ी है। ज़्यादा जानने के लिए ऐप खोलें।",
+        "BenefitShare: {{1}} sent you a request. Open the app to read it.",
+        "BenefitShare: {{1}} ने आपको एक अनुरोध भेजा है। पढ़ने के लिए ऐप खोलें।",
     ),
     "assistance_pledged": MessageTemplate(
         "help",
         ("employer_name",),
-        "Good news from BenefitShare: {{1}} wants to help you with money. Open the app to see more.",
-        "BenefitShare से अच्छी खबर: {{1}} पैसों से आपकी मदद करना चाहते हैं। ज़्यादा जानने के लिए ऐप खोलें।",
+        "Good news from BenefitShare: {{1}} answered your request. Open the app to see more.",
+        "BenefitShare से अच्छी खबर: {{1}} ने आपके अनुरोध का जवाब दिया है। ज़्यादा जानने के लिए ऐप खोलें।",
     ),
     "assistance_received": MessageTemplate(
         "help",
         ("employer_name",),
-        "BenefitShare: {{1}} wrote down money they gave you as help. Please open the app and check it.",
-        "BenefitShare: {{1}} ने मदद में आपको दिए पैसे लिखे हैं। कृपया ऐप खोलकर देख लें।",
+        "BenefitShare: {{1}} added something to your request. Please open the app and check it.",
+        "BenefitShare: {{1}} ने आपके अनुरोध में कुछ लिखा है। कृपया ऐप खोलकर देख लें।",
+    ),
+    "scheme_follow_up": MessageTemplate(
+        "help",
+        (),
+        "BenefitShare: You wanted to be reminded of something today. Open the app to see it.",
+        "BenefitShare: आप चाहते थे कि आज आपको एक बात याद दिलाई जाए। देखने के लिए ऐप खोलें।",
+    ),
+    "file_shared": MessageTemplate(
+        "help",
+        ("worker_name",),
+        "BenefitShare: {{1}} shared something with you. Open the app to see it.",
+        "BenefitShare: {{1}} ने आपके साथ कुछ साझा किया है। देखने के लिए ऐप खोलें।",
     ),
     "paper_help_wanted": MessageTemplate(
         "help",

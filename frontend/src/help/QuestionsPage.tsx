@@ -90,7 +90,7 @@ function Questions({ saved }: { saved: Eligibility }) {
       <div className="space-y-5">
         <div>
           <p className="text-sm text-muted">{t('questions.progress', { number: index + 1, total: questions.length })}</p>
-          <h2 ref={heading} tabIndex={-1} className="mt-1 text-2xl font-bold outline-none">
+          <h2 ref={heading} tabIndex={-1} className="mt-1 text-2xl font-semibold outline-none">
             {t(`questions.${question.key}` as TranslationKey)}
           </h2>
           {hint && question.kind !== 'number' && <p className="mt-1 text-muted">{hint}</p>}

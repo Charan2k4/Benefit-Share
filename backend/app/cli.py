@@ -19,13 +19,15 @@ Usage (from backend/, with the virtualenv active and backend/.env filled in):
     python -m app.cli approve-recovery --id <uuid> --identity-checked
     python -m app.cli reject-recovery --id <uuid> --reason "We could not reach you"
 
+    python -m app.cli list-deletions        (accounts that wait to be closed)
+
     python -m app.cli list-volunteers
     python -m app.cli approve-volunteer --id <uuid> --identity-checked
     python -m app.cli reject-volunteer --id <uuid> --reason "We could not reach you"
     python -m app.cli stop-volunteer --id <uuid> --reason "Asked a worker for money"
 
     python -m app.cli load-schemes          (government schemes from app/data/welfare_schemes.json)
-    python -m app.cli run-jobs              (reminders and WhatsApp messages, for a scheduler)
+    python -m app.cli run-jobs              (reminders, messages and closing accounts, for a scheduler)
     python -m app.cli whatsapp-templates    (texts to register in WhatsApp Manager)
     python -m app.cli seed-demo --confirm   (sample accounts, never in production)
 
@@ -46,7 +48,7 @@ from app.core.errors import AppError
 from app.integrations.supabase_admin import SupabaseAdmin
 from app.models import Employment, Society
 from app.repositories.employment import EmploymentRepository
-from app.services import applications, demo, jobs, recovery, scheme_loader, volunteers
+from app.services import account_deletion, applications, demo, jobs, recovery, scheme_loader, volunteers
 from app.services.invitations import create_invitation
 from app.services.message_templates import TEMPLATES, template_name
 
@@ -96,7 +98,7 @@ def _list_applications(db: Session, _: argparse.Namespace) -> None:
     for item in waiting:
         print(f"\n{item.id}  {item.kind}  sent {item.created_at:%Y-%m-%d}")
         print(f"  Name:     {item.organisation_name}, {item.city}{f', {item.state}' if item.state else ''}")
-        print(f"  Contact:  {item.applicant_name}, {item.contact_phone}, {item.applicant_email}")
+        print(f"  Contact:  {item.applicant_name}, {item.contact_phone}, {item.applicant_email or 'no email'}")
         for label, value in [
             ("Address:", item.address),
             ("Areas:", item.service_areas),
@@ -109,7 +111,8 @@ def _list_applications(db: Session, _: argparse.Namespace) -> None:
 
 def _approve_application(db: Session, args: argparse.Namespace) -> None:
     profile = applications.approve(db, args.id)
-    print(f"Approved. {profile.full_name} ({profile.email}) can now log in as {profile.role.replace('_', ' ')}.")
+    login = profile.phone if profile.phone_verified else profile.email
+    print(f"Approved. {profile.full_name} ({login}) can now log in as {profile.role.replace('_', ' ')}.")
 
 
 def _reject_application(db: Session, args: argparse.Namespace) -> None:
@@ -150,6 +153,19 @@ def _approve_recovery(db: Session, args: argparse.Namespace) -> None:
 def _reject_recovery(db: Session, args: argparse.Namespace) -> None:
     recovery.reject(db, args.id, args.reason)
     print("Rejected. The person sees your reason.")
+
+
+# --------------------------------------------------------------------------- closing accounts
+def _list_deletions(db: Session, _: argparse.Namespace) -> None:
+    waiting = account_deletion.waiting(db)
+    if not waiting:
+        print("No account is waiting to be closed.")
+    for request in waiting:
+        print(f"{request.user_id}  asked {request.created_at:%Y-%m-%d}, closes on {request.scheduled_for:%Y-%m-%d}")
+        if request.problem:
+            print(f"  Problem:  {request.problem}")
+    if waiting:
+        print("\n'run-jobs' (or BACKGROUND_JOBS=true) closes them on that day.")
 
 
 # --------------------------------------------------------------------------- volunteers
@@ -200,8 +216,10 @@ def _load_schemes(db: Session, _: argparse.Namespace) -> None:
 def _run_jobs(_: Session, __: argparse.Namespace) -> None:
     results = jobs.run_jobs()
     print(", ".join(f"{name}: {count}" for name, count in results.items()))
-    if get_settings().whatsapp_mode == "off":
-        print("WhatsApp is off (WHATSAPP_MODE), so no message was sent.")
+    settings = get_settings()
+    for name, mode in (("WhatsApp", settings.whatsapp_mode), ("SMS", settings.sms_mode)):
+        if mode != "live":
+            print(f"{name} is not live ({mode}), so no {name} message was really sent.")
 
 
 def _whatsapp_templates(_: Session, __: argparse.Namespace) -> None:
@@ -267,6 +285,8 @@ def _parser() -> argparse.ArgumentParser:
     p = command("reject-recovery", _reject_recovery, "Reject, with a reason the person can read")
     p.add_argument("--id", required=True, type=uuid.UUID)
     p.add_argument("--reason", required=True)
+
+    command("list-deletions", _list_deletions, "Accounts that wait to be closed, and what is missing")
 
     command("list-volunteers", _list_volunteers, "Volunteers, those waiting for approval first")
     p = command("approve-volunteer", _approve_volunteer, "Let a volunteer see workers who need help")

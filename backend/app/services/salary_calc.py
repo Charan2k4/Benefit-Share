@@ -11,6 +11,14 @@ For one employment and one salary month M:
     advance_deductions = sum of non-voided 'advance_deduction' rows for M
     outstanding        = max(due - payments - advance_deductions, 0)
 
+What the household wrote down is not proof that the money arrived, so the
+worker's side is counted separately:
+
+    confirmed          = payments the worker confirmed. If the worker says "I got a
+                         different amount", that amount counts (never more than recorded)
+    waiting            = payments the worker has not answered yet
+    to_receive         = max(due - confirmed - advance_deductions, 0)
+
     bonuses            = sum of non-voided 'bonus' rows for M     (NOT part of salary)
     advances_given     = advances handed over during M            (shown, not deducted)
     total_received     = payments + bonuses + advances_given      (cash the worker got in M)
@@ -29,7 +37,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.core.constants import TransactionType
+from app.core.constants import TransactionType, WorkerResponse
 from app.core.dates import format_month, month_range, month_start
 from app.models import Employment, SalaryAdvance, SalaryArrangement, SalaryTransaction
 
@@ -58,10 +66,17 @@ class MonthFigures:
     outstanding: Decimal
     bonuses: Decimal
     advances_given: Decimal
+    confirmed: Decimal
+    waiting: Decimal
 
     @property
     def total_received(self) -> Decimal:
         return self.payments + self.bonuses + self.advances_given
+
+    @property
+    def to_receive(self) -> Decimal:
+        """Salary the worker has not confirmed as received, whatever was written down."""
+        return max(self.due - self.confirmed - self.advance_deductions, ZERO)
 
     @property
     def settled(self) -> Decimal:
@@ -83,7 +98,21 @@ class MonthFigures:
             "bonuses": self.bonuses,
             "advances_given": self.advances_given,
             "total_received": self.total_received,
+            "confirmed": self.confirmed,
+            "waiting": self.waiting,
+            "to_receive": self.to_receive,
         }
+
+
+def received_by_worker(record: SalaryTransaction | SalaryAdvance) -> Decimal:
+    """How much of a recorded amount really arrived, in the worker's own words."""
+    if record.voided_at is not None:
+        return ZERO
+    if record.worker_status == WorkerResponse.ACKNOWLEDGED.value:
+        return money(record.amount)
+    if record.worker_status == WorkerResponse.DISPUTED.value and record.worker_amount is not None:
+        return min(money(record.worker_amount), money(record.amount))
+    return ZERO
 
 
 def arrangement_for_month(arrangements: Iterable[SalaryArrangement], month: date) -> SalaryArrangement | None:
@@ -129,9 +158,14 @@ def compute_month(
     active = is_active_month(employment, month, today)
     agreed = salary_for_month(arrangements, month) if active else None
     sums = {t.value: ZERO for t in TransactionType}
+    confirmed = waiting = ZERO
     for txn in transactions:
         if txn.voided_at is None and txn.period_month == month:
             sums[txn.transaction_type] += money(txn.amount)
+            if txn.transaction_type == TransactionType.SALARY_PAYMENT.value:
+                confirmed += received_by_worker(txn)
+                if txn.worker_status == WorkerResponse.PENDING.value:
+                    waiting += money(txn.amount)
     advances_given = sum(
         (money(a.amount) for a in advances if a.voided_at is None and month_start(a.given_on) == month), ZERO
     )
@@ -154,6 +188,8 @@ def compute_month(
         outstanding=max(due - payments - deductions, ZERO),
         bonuses=sums[TransactionType.BONUS.value],
         advances_given=advances_given,
+        confirmed=confirmed,
+        waiting=waiting,
     )
 
 

@@ -1,13 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { AccountLinks } from '@/account/AccountLinks'
 import { LoginDetailsCard } from '@/account/LoginDetailsCard'
-import { VolunteerLink } from '@/assistance/VolunteerLink'
 import { AccountDetailsForm } from '@/components/forms/AccountDetailsForm'
 import { LogoutButton } from '@/components/LogoutButton'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, SectionHeader } from '@/components/ui/Card'
+import { Block, SectionHeader } from '@/components/ui/Section'
 import { SelectField, TextAreaField, TextField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'
 import { useAuth } from '@/contexts/AuthContext'
@@ -16,7 +16,7 @@ import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { HouseholdCodeCard } from '@/dashboards/employer/HouseholdCodeCard'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
-import { WhatsAppCard } from '@/notifications/WhatsAppCard'
+import { MessagesCard } from '@/notifications/MessagesCard'
 import { InstallApp } from '@/phone/InstallApp'
 import { api } from '@/services/api'
 import { MySociety } from '@/society/MySociety'
@@ -75,7 +75,7 @@ function HouseholdForm({ employer, societies, unit, onSaved }: HouseholdFormProp
   ]
 
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('employer.household')} description={t('employer.householdHint')} />
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <TextField label={t('fields.householdName')} hint={t('fields.householdNameHint')} optional error={errors.householdName?.message} {...register('householdName')} />
@@ -90,7 +90,7 @@ function HouseholdForm({ employer, societies, unit, onSaved }: HouseholdFormProp
           {t('common.save')}
         </Button>
       </form>
-    </Card>
+    </Block>
   )
 }
 
@@ -111,8 +111,8 @@ export function EmployerProfilePage() {
       <HouseholdCodeCard employer={employer} manage />
       <AccountDetailsForm profile={profile} />
       <LoginDetailsCard profile={profile} />
-      <WhatsAppCard key={String(profile.phone_verified)} />
-      <VolunteerLink />
+      <MessagesCard key={String(profile.phone_verified)} />
+      <AccountLinks />
       <InstallApp />
       <LogoutButton />
     </div>

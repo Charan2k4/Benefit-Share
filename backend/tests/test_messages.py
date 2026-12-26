@@ -1,6 +1,6 @@
-"""WhatsApp messages, preferences, delivery reports and reminders.
+"""WhatsApp messages and SMS, preferences, delivery reports and reminders.
 
-No test talks to WhatsApp: `Outbox` stands in for the provider."""
+No test talks to WhatsApp or Twilio: `Outbox` stands in for the provider."""
 
 import hashlib
 import hmac
@@ -15,8 +15,11 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.config import get_settings
+from app.core.constants import MessageChannel
 from app.core.dates import add_months, at_business_time, month_end
-from app.integrations.whatsapp import SendResult, WhatsAppClient
+from app.integrations.messages import SendResult, StatusUpdate
+from app.integrations.sms import SmsClient
+from app.integrations.whatsapp import WhatsAppClient
 from app.models import Employment, MessageDelivery, Notification
 from app.services import messaging, reminders
 from app.services.message_templates import TEMPLATES, render, template_name
@@ -27,17 +30,22 @@ API = "/api/v1"
 
 
 class Outbox:
-    """Answers like WhatsApp: a message id, or an error."""
+    """Answers like WhatsApp or Twilio: a message id, or an error."""
 
-    def __init__(self, *errors: SendResult) -> None:
-        self.sent: list[dict] = []
+    def __init__(self, *errors: SendResult, prefix: str = "wamid") -> None:
+        self.sent: list[messaging.Outgoing] = []
         self._errors = list(errors)
+        self._prefix = prefix
 
-    def __call__(self, **message) -> SendResult:
+    def __call__(self, message: messaging.Outgoing) -> SendResult:
         if self._errors:
             return self._errors.pop(0)
         self.sent.append(message)
-        return SendResult(message_id=f"wamid.{len(self.sent)}")
+        return SendResult(message_id=f"{self._prefix}.{len(self.sent)}")
+
+
+def send(db, outbox: Outbox, channel: MessageChannel = MessageChannel.WHATSAPP) -> dict[str, int]:
+    return messaging.send_queued(db, {channel: outbox})
 
 
 def want(client, user, **overrides):
@@ -114,18 +122,15 @@ def test_a_message_counts_as_sent_only_with_an_id_from_whatsapp(client, db, onbo
     approved(db, worker)
     assert deliveries(db)[0].status == "queued"
     outbox = Outbox()
-    assert messaging.send_queued(db, outbox) == {"sent": 1}
+    assert send(db, outbox) == {"sent": 1}
     assert outbox.sent == [
-        {
-            "to": worker.phone,
-            "template": "benefitshare_connection_approved",
-            "language": "hi",
-            "values": ["Ravi Kumar"],
-        }
+        messaging.Outgoing(
+            to=worker.phone, code="connection_approved", params={"employer_name": "Ravi Kumar"}, language="hi"
+        )
     ]
     delivery = deliveries(db)[0]
     assert (delivery.status, delivery.provider_message_id) == ("sent", "wamid.1")
-    assert messaging.send_queued(db, outbox) == {}  # never twice
+    assert send(db, outbox) == {}  # never twice
 
 
 def test_test_mode_never_claims_that_something_was_sent(client, db, onboard, whatsapp):
@@ -143,11 +148,11 @@ def test_temporary_problems_are_tried_again_and_final_ones_are_not(client, db, o
     worker = onboard("worker")
     want(client, worker)
     approved(db, worker)
-    assert messaging.send_queued(db, Outbox(SendResult(error_code="http_503", retry=True))) == {"queued": 1}
-    assert messaging.send_queued(db, Outbox()) == {}  # waits before the next try
+    assert send(db, Outbox(SendResult(error_code="http_503", retry=True))) == {"queued": 1}
+    assert send(db, Outbox()) == {}  # waits before the next try
     db.execute(update(MessageDelivery).values(next_attempt_at=datetime.now(UTC) - timedelta(minutes=1)))
     db.commit()
-    assert messaging.send_queued(db, Outbox(SendResult(error_code="132001"))) == {"failed": 1}
+    assert send(db, Outbox(SendResult(error_code="132001"))) == {"failed": 1}
     delivery = deliveries(db)[0]
     assert (delivery.status, delivery.error_code, delivery.attempts) == ("failed", "132001", 2)
 
@@ -159,7 +164,7 @@ def test_saying_no_also_stops_messages_that_are_waiting(client, db, onboard, wha
     approved(db, worker)
     want(client, worker, whatsapp_on=False)
     outbox = Outbox()
-    assert messaging.send_queued(db, outbox) == {"skipped": 1}
+    assert send(db, outbox) == {"skipped": 1}
     assert outbox.sent == []
 
 
@@ -191,6 +196,8 @@ def test_the_client_speaks_the_format_of_the_cloud_api(whatsapp):
         "language": {"code": "en"},
         "components": [{"type": "body", "parameters": [{"type": "text", "text": "Ravi"}]}],
     }
+    client.send_template(to="+919876543210", template="t", language="en", values=[])
+    assert seen["body"]["template"] == {"name": "t", "language": {"code": "en"}}
 
 
 @pytest.mark.parametrize(
@@ -235,7 +242,7 @@ def sent_message(client, db, onboard, whatsapp):
     worker = onboard("worker")
     want(client, worker)
     approved(db, worker)
-    messaging.send_queued(db, Outbox())
+    send(db, Outbox())
     return worker
 
 
@@ -291,6 +298,86 @@ def test_the_database_refuses_sent_without_proof(client, db, onboard, whatsapp):
     approved(db, worker)
     with pytest.raises(DBAPIError):
         db.execute(update(MessageDelivery).values(status="sent"))
+
+
+# --------------------------------------------------------------------------- SMS
+@pytest.fixture
+def sms(monkeypatch):
+    """Switch SMS on for one test."""
+
+    def switch(mode: str = "live") -> None:
+        settings = get_settings()
+        monkeypatch.setattr(settings, "sms_mode", mode)
+        monkeypatch.setattr(settings, "twilio_account_sid", "AC123")
+        monkeypatch.setattr(settings, "twilio_auth_token", SecretStr("test-twilio"))
+        monkeypatch.setattr(settings, "twilio_sender", "+15005550006")
+
+    return switch
+
+
+def test_sms_and_whatsapp_are_separate_choices(client, db, onboard, whatsapp, sms):
+    whatsapp()
+    sms()
+    worker = onboard("worker")
+    answer = want(client, worker, whatsapp_on=False, sms_on=True).json()
+    assert answer["sms_available"] is True and (answer["sms_on"], answer["whatsapp_on"]) == (True, False)
+    approved(db, worker)
+    assert [d.channel for d in deliveries(db)] == ["sms"]
+    # An older version of the app does not know the switch: saving there does not change it.
+    assert want(client, worker).json()["sms_on"] is True
+    approved(db, worker)
+    assert sorted(d.channel for d in deliveries(db)) == ["sms", "sms", "whatsapp"]
+
+
+def test_an_sms_is_sent_as_plain_words_and_its_report_is_asked_for(client, db, onboard, sms):
+    sms()
+    worker = onboard("worker")
+    want(client, worker, whatsapp_on=False, sms_on=True)
+    approved(db, worker)
+    outbox = Outbox(prefix="SM")
+    assert send(db, outbox, MessageChannel.SMS) == {"sent": 1}
+    assert messaging.check_sms(db, lambda _: None) == 0  # too early to ask
+    db.execute(update(MessageDelivery).values(next_attempt_at=datetime.now(UTC) - timedelta(minutes=1)))
+    db.commit()
+    assert messaging.check_sms(db, lambda sid: StatusUpdate(sid, "delivered", None)) == 1
+    assert deliveries(db)[0].status == "delivered"
+    shown = client.get(f"{API}/notifications/deliveries", headers=worker.headers).json()
+    assert [(d["channel"], d["status"], d["code"]) for d in shown] == [("sms", "delivered", "connection_approved")]
+
+
+def test_sms_test_mode_sends_nothing(client, db, onboard, sms):
+    sms("dry-run")
+    worker = onboard("worker")
+    assert want(client, worker, whatsapp_on=False, sms_on=True).json()["sms_test_mode"] is True
+    approved(db, worker)
+    assert messaging.send_queued(db) == {"simulated": 1}
+    assert messaging.check_sms(db) == 0
+
+
+def test_the_sms_client_speaks_the_format_of_twilio(sms):
+    sms()
+    seen = {}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.update(url=str(request.url), body=request.content.decode(), auth=request.headers["Authorization"])
+        if request.method == "GET":
+            return httpx.Response(200, json={"status": "undelivered", "error_code": 30003})
+        return httpx.Response(201, json={"sid": "SM1", "status": "queued"})
+
+    client = SmsClient(get_settings(), httpx.Client(transport=httpx.MockTransport(answer)))
+    assert client.send_text(to="+919876543210", text="Hello") == SendResult(message_id="SM1")
+    assert seen["url"] == "https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json"
+    assert "To=%2B919876543210" in seen["body"] and "From=%2B15005550006" in seen["body"]
+    assert seen["auth"].startswith("Basic ")
+    assert client.report("SM1") == StatusUpdate("SM1", "failed", "30003")
+
+
+def test_no_message_outside_the_app_holds_money_or_papers():
+    """It can be read on a locked phone by somebody else."""
+    secret = {"amount", "saved_amount", "hours", "check", "scheme", "purpose"}
+    for code, template in TEMPLATES.items():
+        assert not secret & set(template.params), code
+        assert "₹" not in template.en + template.hi, code
 
 
 # --------------------------------------------------------------------------- reminders

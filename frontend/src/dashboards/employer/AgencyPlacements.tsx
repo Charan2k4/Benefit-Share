@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { RowList, Section } from '@/components/ui/Card'
+import { RowList, Section } from '@/components/ui/Section'
 import { TextField } from '@/components/ui/Field'
 import { ReasonForm } from '@/components/ui/ReasonForm'
 import { useI18n } from '@/contexts/I18nContext'

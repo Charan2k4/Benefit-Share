@@ -122,6 +122,12 @@ def dispute_attendance(
     return attendance.dispute(db, profile, record_id, data.reason)
 
 
+@employer_router.post("/attendance/{record_id}/reopen", response_model=AttendanceOut)
+def undo_confirmation(record_id: uuid.UUID, profile: EmployerProfileDep, db: DbSession) -> AttendanceOut:
+    """Take back a confirmation, so the times can be corrected."""
+    return attendance.reopen(db, profile, record_id)
+
+
 @employer_router.put("/employments/{employment_id}/arrival-alerts", response_model=EmploymentDetail)
 def set_arrival_alerts(
     employment_id: uuid.UUID, data: ArrivalAlerts, profile: EmployerProfileDep, db: DbSession

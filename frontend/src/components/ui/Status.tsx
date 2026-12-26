@@ -5,9 +5,9 @@ export type StatusTone = 'neutral' | 'success' | 'warning' | 'error'
 
 const tones: Record<StatusTone, string> = {
   neutral: 'text-muted',
-  success: 'text-emerald-800',
-  warning: 'text-marigold-800',
-  error: 'text-red-800',
+  success: 'text-brand-700',
+  warning: 'text-terracotta-800',
+  error: 'text-danger-800',
 }
 
 /**

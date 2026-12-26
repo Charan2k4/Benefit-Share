@@ -4,11 +4,11 @@ export const auth: Record<keyof typeof en, string> = {
   'landing.title': 'घरेलू कामगारों और जिन घरों में वे काम करते हैं, उनके काम और वेतन का हिसाब।',
   'landing.who': 'आप कौन हैं?',
   'landing.worker': 'मैं घरों में काम करता/करती हूँ',
-  'landing.workerHint': 'अपने मोबाइल नंबर से लॉग इन करें या जुड़ें।',
+  'landing.how': 'आगे अपने मोबाइल नंबर से लॉग इन करें या जुड़ें।',
   'landing.employer': 'मेरे घर में कोई काम करता है',
-  'landing.employerHint': 'अपने ईमेल से लॉग इन करें या जुड़ें।',
+
   'landing.organisation': 'मैं सोसाइटी या स्टाफ़िंग एजेंसी संभालता/संभालती हूँ',
-  'landing.organisationHint': 'लॉग इन करें, या जुड़ने के लिए कहें।',
+
   'landing.privacy': 'आपकी जानकारी निजी है। हर व्यक्ति को सिर्फ़ वही दिखता है जिसकी उसे अनुमति है।',
 
   'auth.login': 'लॉग इन करें',
@@ -18,6 +18,7 @@ export const auth: Record<keyof typeof en, string> = {
   'auth.signedOut': 'आप लॉग आउट हो गए हैं।',
 
   'login.title': 'लॉग इन करें या जुड़ें',
+  'login.phoneHint': 'पहली बार आए हैं? जुड़ने का तरीका भी यही है।',
   'login.organisationTitle': 'सोसाइटी और स्टाफ़िंग एजेंसी',
   'login.how': 'आप कैसे लॉग इन करना चाहते हैं?',
   'login.withPhone': 'मोबाइल नंबर',
@@ -64,7 +65,7 @@ export const auth: Record<keyof typeof en, string> = {
   'authErrors.weak_password': 'कृपया ज़्यादा मज़बूत पासवर्ड चुनें।',
   'authErrors.same_password': 'पुराने पासवर्ड से अलग पासवर्ड चुनें।',
   'authErrors.code_wrong': 'यह कोड सही नहीं है या पुराना हो गया है। SMS देखें या नया कोड माँगें।',
-  'authErrors.sms_unavailable': 'SMS से लॉग इन अभी चालू नहीं है। कृपया BenefitShare टीम को बताएँ।',
+  'authErrors.sms_unavailable': 'SMS से लॉग इन अभी चालू नहीं है, इसलिए कोई कोड नहीं भेजा गया। आप अपने ईमेल से लॉग इन कर सकते हैं।',
   'authErrors.sms_failed': 'SMS नहीं भेजा जा सका। नंबर देखें और कुछ मिनट बाद फिर कोशिश करें।',
   'authErrors.phone_in_use': 'यह नंबर यहाँ नहीं चलेगा। शायद यह किसी दूसरे खाते में है।',
   'authErrors.email_in_use': 'यह ईमेल यहाँ नहीं चलेगा। शायद यह किसी दूसरे खाते में है।',
@@ -72,8 +73,8 @@ export const auth: Record<keyof typeof en, string> = {
   'authErrors.network': 'हम जुड़ नहीं सके। अपना इंटरनेट देखें और फिर कोशिश करें।',
   'authErrors.unknown': 'कुछ गड़बड़ हो गई। कृपया फिर से कोशिश करें।',
 
-  'register.chooseTitle': 'खाता बनाएँ',
-  'register.employerHint': 'अपने ईमेल से जुड़ें।',
+  'register.chooseTitle': 'ईमेल से नया खाता',
+  'register.workerHint': 'कामगार अपने मोबाइल नंबर से जुड़ते हैं।',
   'register.society': 'मैं आवासीय सोसाइटी संभालता/संभालती हूँ',
   'register.societyHint': 'जुड़ने के लिए कहें। हम हर सोसाइटी की पहले जाँच करते हैं।',
   'register.agency': 'मैं स्टाफ़िंग एजेंसी चलाता/चलाती हूँ',
@@ -121,6 +122,7 @@ export const auth: Record<keyof typeof en, string> = {
   'onboarding.yourName': 'आपका नाम क्या है?',
   'onboarding.phoneConfirmed': '{phone} की जाँच हो गई।',
   'onboarding.contactPhoneHint': 'जो कामगार आपके घर से जुड़ेंगे, वे आपको फ़ोन कर सकेंगे।',
+  'onboarding.employerPhoneHint': 'जो कामगार आपके घर से जुड़ेंगे, उन्हें यह नंबर दिखेगा।',
   'onboarding.verifyPhoneTitle': 'अपने मोबाइल नंबर की जाँच करें',
   'onboarding.verifyPhoneHint': 'कामगार मोबाइल नंबर से लॉग इन करते हैं, ताकि आपका खाता सिर्फ़ आप खोल सकें।',
   'onboarding.finish': 'आगे बढ़ें',

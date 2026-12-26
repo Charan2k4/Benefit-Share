@@ -1,5 +1,5 @@
 import { apiRequest } from '@/services/apiClient'
-import type { Attendance, CalendarData, EmploymentDetail, Holiday, Leave, LeaveStatus, WaitingAttendance } from '@/types/api'
+import type { Attendance, CalendarData, EmploymentDetail, Holiday, Leave, LeaveReason, LeaveStatus, WaitingAttendance } from '@/types/api'
 
 /** Attendance, leave, holidays and calendars. Part of `api`. */
 export const workdaysApi = {
@@ -19,7 +19,7 @@ export const workdaysApi = {
     apiRequest<Attendance>(`/worker/attendance/${id}/correct`, { method: 'POST', body }),
   cancelWorkDay: (id: string) => apiRequest<void>(`/worker/attendance/${id}/cancel`, { method: 'POST' }),
   workerLeave: () => apiRequest<Leave[]>('/worker/leave'),
-  askForLeave: (body: { employment_ids: string[]; start_date: string; end_date: string; reason: string | null }) =>
+  askForLeave: (body: { employment_ids: string[]; start_date: string; end_date: string; reason_kind: LeaveReason | null; reason: string | null }) =>
     apiRequest<Leave[]>('/worker/leave', { method: 'POST', body }),
   cancelLeave: (id: string) => apiRequest<Leave>(`/worker/leave/${id}/cancel`, { method: 'POST' }),
 
@@ -33,6 +33,8 @@ export const workdaysApi = {
     }),
   disputeWorkDay: (id: string, reason: string) =>
     apiRequest<Attendance>(`/employer/attendance/${id}/dispute`, { method: 'POST', body: { reason } }),
+  /** Takes a confirmation back, so that the day can be checked again. */
+  reopenWorkDay: (id: string) => apiRequest<Attendance>(`/employer/attendance/${id}/reopen`, { method: 'POST' }),
   setArrivalAlerts: (employmentId: string, on: boolean) =>
     apiRequest<EmploymentDetail>(`/employer/employments/${employmentId}/arrival-alerts`, { method: 'PUT', body: { on } }),
   employerLeave: (status?: LeaveStatus) => apiRequest<Leave[]>(`/employer/leave${status ? `?status=${status}` : ''}`),

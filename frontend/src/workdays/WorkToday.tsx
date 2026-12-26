@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { RowList, Section } from '@/components/ui/Card'
+import { RowList, Section } from '@/components/ui/Section'
 import { Disclosure } from '@/components/ui/Disclosure'
 import { RowLink } from '@/components/ui/RowLink'
 import { StatusText } from '@/components/ui/Status'
@@ -39,8 +39,8 @@ function TodayJob({ job, onChanged }: { job: TodayWork; onChanged: () => void })
   return (
     <li className="space-y-3 py-4">
       <div>
-        <p className="text-lg font-bold">{job.name}</p>
-        {open && !open.end_time_needed && <p className="font-medium text-emerald-800">{t('today.started', { time: text.clock(open.check_in_at) })}</p>}
+        <p className="text-lg font-semibold">{job.name}</p>
+        {open && !open.end_time_needed && <p className="font-medium text-brand-700">{t('today.started', { time: text.clock(open.check_in_at) })}</p>}
         {!open && job.holiday && <p>{t('today.holiday', { title: job.holiday })}</p>}
         {!open && !job.holiday && job.leave === 'approved' && <p>{t('today.leaveApproved')}</p>}
         {!open && !dayOff && (

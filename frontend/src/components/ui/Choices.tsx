@@ -34,7 +34,7 @@ function Question({ label, hint, optional, error, twoColumns, children }: Questi
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-1.5 text-sm font-medium text-red-700">
+        <p role="alert" className="mt-1.5 text-sm font-medium text-danger-700">
           {error}
         </p>
       )}
@@ -44,7 +44,7 @@ function Question({ label, hint, optional, error, twoColumns, children }: Questi
 
 function Answer({ type, name, option, checked, onChange }: { type: 'radio' | 'checkbox'; name: string; option: Option<string>; checked: boolean; onChange: () => void }) {
   return (
-    <label className="relative flex min-h-14 cursor-pointer items-center gap-2.5 rounded-xl border-2 border-sand-200 bg-white px-3 py-2 font-medium leading-snug hover:border-brand-600 has-checked:border-brand-700 has-checked:bg-brand-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-600">
+    <label className="relative flex min-h-14 cursor-pointer items-center gap-2.5 rounded-lg border border-edge bg-white px-3 py-2 font-medium leading-snug hover:border-brand-600 has-checked:border-brand-700 has-checked:bg-brand-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-600">
       <input type={type} name={name} checked={checked} onChange={onChange} className="sr-only" />
       {option.icon && <span className="shrink-0 text-brand-700">{option.icon}</span>}
       <span className="min-w-0 flex-1">{option.label}</span>
@@ -52,7 +52,7 @@ function Answer({ type, name, option, checked, onChange }: { type: 'radio' | 'ch
         <Check className="size-5 shrink-0 text-brand-700" aria-hidden />
       ) : (
         // An empty box says that several answers are possible.
-        type === 'checkbox' && <span className="size-5 shrink-0 rounded border-2 border-sand-300" aria-hidden />
+        type === 'checkbox' && <span className="size-5 shrink-0 rounded border border-edge" aria-hidden />
       )}
     </label>
   )

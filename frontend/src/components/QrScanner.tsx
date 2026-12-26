@@ -112,9 +112,9 @@ export function QrScanner({ onRead, onClose }: QrScannerProps) {
       {cameraWorks ? (
         <div>
           <p className="mb-2 font-semibold">{t(state === 'starting' ? 'scan.starting' : 'scan.title')}</p>
-          <div className="relative overflow-hidden rounded-2xl bg-ink">
+          <div className="relative overflow-hidden rounded-lg bg-ink">
             <video ref={video} playsInline muted className="aspect-square w-full object-cover" />
-            <div aria-hidden className="pointer-events-none absolute inset-[15%] rounded-2xl border-4 border-white/90" />
+            <div aria-hidden className="pointer-events-none absolute inset-[15%] rounded-lg border-4 border-white/90" />
           </div>
         </div>
       ) : (
@@ -123,7 +123,7 @@ export function QrScanner({ onRead, onClose }: QrScannerProps) {
       {problem && <Alert tone="warning">{t(problem)}</Alert>}
       <div className="flex flex-wrap gap-3">
         {!cameraWorks && (
-          <label className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand-700 px-5 font-semibold text-white focus-within:ring-4 focus-within:ring-brand-200 hover:bg-brand-800">
+          <label className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand-700 px-5 font-semibold text-white focus-within:ring-4 focus-within:ring-brand-200 hover:bg-brand-800">
             <Camera className="size-5" aria-hidden />
             {t('scan.photo')}
             <input type="file" accept="image/*" capture="environment" onChange={(event) => void readPhoto(event)} className="sr-only" />

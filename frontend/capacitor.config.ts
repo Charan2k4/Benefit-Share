@@ -6,7 +6,7 @@ const config: CapacitorConfig = {
   appId: 'in.benefitshare.app',
   appName: 'BenefitShare',
   webDir: 'dist',
-  backgroundColor: '#fdfaf5',
+  backgroundColor: '#f8f6f0',
   // Pages of others (WhatsApp, government websites) open in the phone's browser, never inside the app.
   plugins: {
     // Hidden as soon as the first page is there (src/phone/phoneApp.ts), after 5 seconds at the latest.

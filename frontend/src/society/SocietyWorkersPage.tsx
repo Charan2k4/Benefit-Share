@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Card, RowList, Section } from '@/components/ui/Card'
+import { ListSearch } from '@/components/ListSearch'
+import { Block, RowList, Section } from '@/components/ui/Section'
 import { Choices } from '@/components/ui/Choices'
 import { Disclosure } from '@/components/ui/Disclosure'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -15,6 +16,7 @@ import { api } from '@/services/api'
 import { readStaff, staffDraft } from '@/society/staff'
 import { StaffFields } from '@/society/StaffFields'
 import type { SocietyWorker } from '@/types/api'
+import { matches } from '@/utils/search'
 
 /** Works in homes here, or for the society itself. Both must say yes in the app. */
 function AddWorker({ onAdded }: { onAdded: () => void }) {
@@ -30,7 +32,7 @@ function AddWorker({ onAdded }: { onAdded: () => void }) {
     onAdded()
   }
   return (
-    <Card>
+    <Block>
       <InviteWorkerForm
         invite={(body) => (isStaff && job ? api.inviteSocietyStaff({ ...body, ...job }) : api.inviteSocietyWorker(body))}
         ready={() => {
@@ -50,7 +52,7 @@ function AddWorker({ onAdded }: { onAdded: () => void }) {
         />
         {isStaff && <StaffFields value={staff} onChange={setStaff} missing={missing} />}
       </InviteWorkerForm>
-    </Card>
+    </Block>
   )
 }
 
@@ -74,9 +76,11 @@ function WorkerRow({ worker }: { worker: SocietyWorker }) {
 /** Everybody on the society's list. Details, homes and checks are one tap away. */
 export function SocietyWorkersPage() {
   const { t } = useI18n()
-  const { data: workers, error, loading, reload } = useAsync(api.societyWorkers)
-  if (loading && !workers) return <Spinner />
-  if (error || !workers) return <LoadError error={error!} onRetry={reload} />
+  const { data: everybody, error, loading, reload } = useAsync(api.societyWorkers)
+  const [search, setSearch] = useState('')
+  if (loading && !everybody) return <Spinner />
+  if (error || !everybody) return <LoadError error={error!} onRetry={reload} />
+  const workers = everybody.filter((worker) => matches(search, [worker.name, worker.phone, worker.job_title, ...worker.homes.flatMap((home) => [home.household, home.place])]))
   const active = workers.filter((worker) => worker.status === 'active')
   const groups = [
     { title: t('societyWorkers.staff'), people: active.filter((worker) => worker.relationship === 'housekeeping_staff') },
@@ -88,7 +92,8 @@ export function SocietyWorkersPage() {
   return (
     <div className="max-w-3xl space-y-8">
       <PageTitle title={t('nav.agencyWorkers')} />
-      {active.length === 0 && <EmptyState title={t('roster.empty')} description={t('roster.emptyHint')} />}
+      <ListSearch label={t('roster.search')} value={search} onChange={setSearch} total={everybody.length} found={workers.length} />
+      {!search && active.length === 0 && <EmptyState title={t('roster.empty')} description={t('roster.emptyHint')} />}
       {groups
         .filter(({ people }) => people.length > 0)
         .map(({ title, people }) => (
@@ -106,7 +111,7 @@ export function SocietyWorkersPage() {
       </Section>
 
       {earlier.length > 0 && (
-        <Disclosure title={t('roster.earlier')}>
+        <Disclosure title={t('roster.earlier')} open={search.trim() ? true : undefined}>
           <ul className="-my-4 divide-y divide-sand-200">
             {earlier.map((worker) => (
               <WorkerRow key={worker.id} worker={worker} />

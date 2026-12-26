@@ -97,12 +97,3 @@ def optional_text(max_length: int):
 
 def required_text(max_length: int, min_length: int = 2):
     return Annotated[str, Field(min_length=min_length, max_length=max_length), AfterValidator(_clean_text)]
-
-
-class ErrorDetail(BaseModel):
-    code: str
-    message: str
-
-
-class ErrorResponse(BaseModel):
-    error: ErrorDetail

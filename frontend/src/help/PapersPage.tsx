@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Alert } from '@/components/ui/Alert'
-import { RowList, Section } from '@/components/ui/Card'
+import { RowLink } from '@/components/ui/RowLink'
+import { RowList, Section } from '@/components/ui/Section'
 import { TextField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'
 import { StatusText } from '@/components/ui/Status'
-import { TextLink } from '@/components/ui/TextLink'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { PaperSwitch } from '@/help/PaperSwitch'
@@ -74,19 +74,28 @@ function PaperList({ saved }: { saved: Paper[] }) {
   )
 }
 
-/** Worker: a checklist of papers. BenefitShare never stores copies or numbers. */
+/** Worker: which papers there are at home, copies of them, and a volunteer for the missing ones. */
 export function PapersPage() {
   const { t } = useI18n()
   const { data, error, loading, reload } = useAsync(api.papers)
   return (
     <div className="max-w-3xl space-y-6">
       <PageTitle title={t('papers.title')} subtitle={t('papers.hint')} backTo="/worker/help" />
+      <RowList>
+        <li>
+          <RowLink to="/worker/help/copies" title={t('files.title')}>
+            {t('files.linkHint')}
+          </RowLink>
+        </li>
+        <li>
+          <RowLink to="/worker/help/paper-help" title={t('help.paperHelp')}>
+            {t('help.paperHelpHint')}
+          </RowLink>
+        </li>
+      </RowList>
       <Section title={t('papers.have')} description={t('papers.private')}>
         {loading && !data ? <Spinner /> : error || !data ? <LoadError error={error!} onRetry={reload} /> : <PaperList saved={data} />}
       </Section>
-      <TextLink to="/worker/help/paper-help">
-        {t('paperHelp.fromPapers')}
-      </TextLink>
     </div>
   )
 }

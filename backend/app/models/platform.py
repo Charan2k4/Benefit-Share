@@ -1,5 +1,6 @@
 """Cross-cutting records: audit history, account recovery, rate limits and messages.
-Mirrors database/migrations/0006_accounts_and_agencies.sql and 0007_household_links_schedules_messages.sql.
+Mirrors database/migrations/0006_accounts_and_agencies.sql, 0007_household_links_schedules_messages.sql
+and 0012_shared_records_and_consent.sql.
 """
 
 import uuid
@@ -20,7 +21,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.constants import DeliveryStatus, in_list
+from app.core.constants import DeliveryStatus, MessageChannel, in_list
 from app.models.base import Base, JsonType, TimestampMixin, utcnow, uuid_pk
 
 
@@ -84,12 +85,16 @@ class RateLimit(Base):
 
 
 class NotificationPreference(TimestampMixin, Base):
-    """What a user wants to receive on WhatsApp. No row, or no date: nothing."""
+    """What a user wants to receive outside the app. No row, or no date: nothing.
+
+    The four topics count for WhatsApp and SMS.
+    """
 
     __tablename__ = "notification_preferences"
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
     whatsapp_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sms_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     whatsapp_work: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     whatsapp_money: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     whatsapp_leave: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -97,12 +102,12 @@ class NotificationPreference(TimestampMixin, Base):
 
 
 class MessageDelivery(TimestampMixin, Base):
-    """One WhatsApp message and what the provider reported about it."""
+    """One WhatsApp message or SMS and what the provider reported about it."""
 
     __tablename__ = "message_deliveries"
     __table_args__ = (
         UniqueConstraint("notification_id", "channel", name="uq_message_deliveries_notification"),
-        CheckConstraint("channel IN ('whatsapp')", name="channel_valid"),
+        CheckConstraint(in_list("channel", MessageChannel), name="channel_valid"),
         CheckConstraint(in_list("status", DeliveryStatus), name="status_valid"),
         # Nothing may be called sent without the id that the provider returned for it.
         CheckConstraint(
@@ -137,3 +142,33 @@ class MessageDelivery(TimestampMixin, Base):
     provider_message_id: Mapped[str | None] = mapped_column(Text)
     error_code: Mapped[str | None] = mapped_column(Text)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AccountDeletionRequest(TimestampMixin, Base):
+    """Somebody wants to close their account. Until `scheduled_for` they can change their mind."""
+
+    __tablename__ = "account_deletion_requests"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'cancelled', 'done')", name="status_valid"),
+        CheckConstraint("(status = 'pending') = (finished_at IS NULL)", name="finished_consistency"),
+        Index(
+            "uq_account_deletion_requests_one_pending",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+        Index(
+            "ix_account_deletion_requests_due",
+            "scheduled_for",
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="pending")
+    scheduled_for: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    problem: Mapped[str | None] = mapped_column(Text)

@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import { useAuthAction } from '@/account/useAuthAction'
 import { Alert } from '@/components/ui/Alert'
 import { Button, ButtonLink } from '@/components/ui/Button'
-import { Section } from '@/components/ui/Card'
+import { Section } from '@/components/ui/Section'
 import { TextField } from '@/components/ui/Field'
 import { FullPageSpinner } from '@/components/ui/Spinner'
 import { useAuth } from '@/contexts/AuthContext'
@@ -72,7 +72,7 @@ export function LostNumberPage() {
           <EmailLinkForm send={sendLoginLink} button={t('help.sendLoginLink')} />
         </Section>
         <Section title={t('help.lostNoEmail')} description={t('help.lostNoEmailHint')}>
-          <ButtonLink to="/login?with=phone" variant="secondary" size="lg" className="w-full">
+          <ButtonLink to="/login" variant="secondary" size="lg" className="w-full">
             {t('help.useNewNumber')}
           </ButtonLink>
         </Section>

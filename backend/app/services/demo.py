@@ -1,16 +1,23 @@
-"""Sample accounts for trying out the app on a development project.
+"""Sample accounts: for a development project, and for the demo website (DEMO_MODE).
 
-`python -m app.cli seed-demo --confirm` creates NEW logins (names end with
-"(demo)") and lets them use the application through its own API, so the sample
-data obeys the same rules as everybody's data. Accounts that already exist are
-never read, changed or deleted, and it refuses to run in production.
+`python -m app.cli seed-demo --confirm` creates NEW logins and lets them use the
+application through its own API, so the sample data obeys the same rules as
+everybody's data. Accounts that already exist are never read, changed or
+deleted, and it refuses to run in production.
+
+Names end with "(demo)", so nobody mistakes them for real people. Only the demo
+website leaves that out: there the whole site says that it shows sample data.
+
+The story: Lakshmi works for the Kumar and the Iyer family. Sunita works for the
+Kumar family, came to the Iyer family through an agency, and goes on leave soon,
+so the agency looks for a stand-in. All amounts follow from the same records.
 """
 
 import logging
 import secrets
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -22,8 +29,8 @@ from app.core.dates import add_months, business_today, month_start
 from app.core.errors import AppError, ConflictError
 from app.core.security import AuthenticatedUser
 from app.integrations.supabase_admin import SupabaseAdmin
-from app.models import Profile
-from app.services import applications
+from app.models import Profile, WelfareScheme
+from app.services import applications, scheme_loader
 
 API = "/api/v1"
 # example.com belongs to nobody, so no email can reach a stranger.
@@ -35,6 +42,7 @@ EMAILS = {
 }
 DEFAULT_PHONES = ("+919000000001", "+919000000002")
 EVERY_DAY_BUT_SUNDAY = [1, 2, 3, 4, 5, 6]
+MONTHS = 3  # how long everybody has been working already
 
 
 @dataclass(frozen=True)
@@ -47,9 +55,12 @@ class DemoLogins:
 class _Demo:
     """Sends requests to the application as one of the demo people."""
 
-    def __init__(self, client: TestClient, users: dict[str, uuid.UUID]) -> None:
-        self._client, self._users = client, users
+    def __init__(self, client: TestClient, users: dict[str, uuid.UUID], mark: str) -> None:
+        self._client, self._users, self._mark = client, users, mark
         self._acting = next(iter(users.values()))
+
+    def name(self, name: str) -> str:
+        return f"{name}{self._mark}"
 
     def user(self) -> AuthenticatedUser:
         return AuthenticatedUser(user_id=self._acting, email=None)
@@ -81,17 +92,19 @@ def _create_logins(admin: SupabaseAdmin, phones: tuple[str, str], password: str)
 
 
 def _open_accounts(demo: _Demo, db: Session) -> None:
-    for who, name, place in [("worker", "Lakshmi (demo)", "Madhapur"), ("worker 2", "Sunita (demo)", "Kondapur")]:
-        demo.post(who, "/onboarding", {"account_type": "worker", "full_name": name, "general_location": place})
-    for who, name in [("employer", "Ravi Kumar (demo)"), ("employer 2", "Meera Iyer (demo)")]:
-        demo.post(who, "/onboarding", {"account_type": "employer", "full_name": name})
+    agreed = {"accept_terms": True}
+    for who, name, place in [("worker", "Lakshmi Devi", "Madhapur"), ("worker 2", "Sunita Yadav", "Kondapur")]:
+        body = {"account_type": "worker", "full_name": demo.name(name), "general_location": place, **agreed}
+        demo.post(who, "/onboarding", body)
+    for who, name in [("employer", "Ravi Kumar"), ("employer 2", "Meera Iyer")]:
+        demo.post(who, "/onboarding", {"account_type": "employer", "full_name": demo.name(name), **agreed})
     applicants = [
         (
             "society",
             {
                 "kind": "society",
-                "applicant_name": "Anita Shah (demo)",
-                "organisation_name": "Green Meadows (demo)",
+                "applicant_name": demo.name("Anita Shah"),
+                "organisation_name": demo.name("Green Meadows"),
                 "address": "Plot 12, MG Road",
                 "state": "Telangana",
             },
@@ -100,8 +113,8 @@ def _open_accounts(demo: _Demo, db: Session) -> None:
             "agency",
             {
                 "kind": "staffing_agency",
-                "applicant_name": "Asha Verma (demo)",
-                "organisation_name": "Helping Hands (demo)",
+                "applicant_name": demo.name("Asha Verma"),
+                "organisation_name": demo.name("Helping Hands"),
                 "service_areas": ["Madhapur", "Kondapur"],
             },
         ),
@@ -114,10 +127,13 @@ def _open_accounts(demo: _Demo, db: Session) -> None:
 
 def _work_in_homes(demo: _Demo) -> dict[tuple[str, str], str]:
     """Both workers work for the first household, Lakshmi also for the second one."""
-    start = add_months(month_start(business_today()), -1).isoformat()
+    start = add_months(month_start(business_today()), -MONTHS).isoformat()
     codes = {}
-    for who, name in [("employer", "Kumar family (demo)"), ("employer 2", "Iyer family (demo)")]:
-        demo.call(who, "PATCH", "/employer/profile", {"household_name": name})
+    for who, name, address in [
+        ("employer", "Kumar family", "Flat 402, Tower A, Green Meadows"),
+        ("employer 2", "Iyer family", "Flat 110, Tower B, Green Meadows"),
+    ]:
+        demo.call(who, "PATCH", "/employer/profile", {"household_name": demo.name(name), "household_address": address})
         codes[who] = demo.call(who, "GET", "/employer/profile")["employer"]["household_code"]
     jobs = {}
     for worker, employer, work, salary, start_time, end_time in [
@@ -141,51 +157,140 @@ def _work_in_homes(demo: _Demo) -> dict[tuple[str, str], str]:
     return jobs
 
 
-def _salary_and_days(demo: _Demo, jobs: dict[tuple[str, str], str]) -> None:
+def _salary(demo: _Demo, jobs: dict[tuple[str, str], str]) -> None:
+    """Older months are paid and confirmed. Last month Lakshmi still gets 1000 from the Kumar family,
+    1000 waits for her answer, and Sunita says that 500 of her payment did not arrive."""
     today = business_today()
-    last_month = add_months(month_start(today), -1)
+    this_month = month_start(today)
+    lakshmi, sunita = jobs["worker", "employer"], jobs["worker 2", "employer"]
+    iyer = jobs["worker", "employer 2"]
+
+    def record(employer: str, job: str, kind: str, body: dict) -> str:
+        body = {**body, "client_reference": str(uuid.uuid4())}
+        return demo.post(employer, f"/employer/employments/{job}/{kind}", body)["id"]
+
+    def answer(worker: str, kind: str, record_id: str, **body) -> None:
+        body = {"response": "acknowledged", **body}
+        demo.post(worker, f"/worker/salary-records/{kind}s/{record_id}/respond", body)
+
+    def pay(employer: str, job: str, amount: int, month: date, method: str) -> str:
+        paid_on = min(add_months(month, 1) + timedelta(days=4), today)
+        body = {"amount": amount, "payment_date": paid_on.isoformat(), "payment_method": method}
+        return record(employer, job, "payments", {**body, "period_month": f"{month:%Y-%m}"})
+
+    for back in range(MONTHS, 1, -1):
+        month = add_months(this_month, -back)
+        answer("worker", "transaction", pay("employer", lakshmi, 6000, month, "upi"))
+        answer("worker", "transaction", pay("employer 2", iyer, 3000, month, "upi"))
+        answer("worker 2", "transaction", pay("employer", sunita, 9000, month, "bank_transfer"))
+    last = add_months(this_month, -1)
+    answer("worker", "transaction", pay("employer", lakshmi, 4000, last, "cash"))
+    pay("employer", lakshmi, 1000, last, "cash")
+    answer("worker", "transaction", pay("employer 2", iyer, 3000, last, "upi"))
+    wrong = pay("employer", sunita, 9000, last, "cash")
+    answer("worker 2", "transaction", wrong, response="disputed", received_amount=8500, note="I got 8500, not 9000.")
+    advance = {"amount": 1000, "given_on": today.isoformat(), "reason": "School fees"}
+    answer("worker", "advance", record("employer", lakshmi, "advances", advance))
+    record("employer", sunita, "bonuses", {"amount": 500, "bonus_date": today.isoformat(), "reason": "Festival"})
+    demo.post("employer", f"/employer/employments/{lakshmi}/letter")
+
+
+def _days(demo: _Demo, jobs: dict[tuple[str, str], str]) -> None:
+    """The last working days: the older ones are confirmed, the newest one waits for the household."""
+    today, job = business_today(), jobs["worker", "employer"]
+    for minutes, back in enumerate(range(7, 0, -1)):
+        day = today - timedelta(days=back)
+        if day.isoweekday() not in EVERY_DAY_BUT_SUNDAY:
+            continue
+        waiting = demo.call("employer", "GET", "/employer/attendance/waiting")
+        seen = [{"id": r["id"], "updated_at": r["updated_at"]} for group in waiting for r in group["records"]]
+        if seen:
+            demo.post("employer", "/employer/attendance/confirm", {"records": seen})
+        times = {"work_date": day.isoformat(), "start_time": f"08:0{minutes}", "end_time": "10:00"}
+        demo.post("worker", "/worker/attendance", {"employment_id": job, **times})
+    for days_ahead, reason_kind, reason in [(7, "family", "Wedding in the family"), (21, "personal", None)]:
+        leave_day = (today + timedelta(days=days_ahead)).isoformat()
+        body = {"employment_ids": [job], "start_date": leave_day, "end_date": leave_day, "reason_kind": reason_kind}
+        requests = demo.post("worker", "/worker/leave", {**body, **({"reason": reason} if reason else {})})
+        if days_ahead == 21:
+            demo.post("employer", f"/employer/leave/{requests[0]['id']}/approve", {})
+
+
+def _help(demo: _Demo, db: Session, jobs: dict[tuple[str, str], str]) -> None:
+    """Money plan, a scheme application, a loan the household offers to give, and a shared passport."""
+    today = business_today()
     job = jobs["worker", "employer"]
 
-    def record(employer: str, employment: str, kind: str, body: dict):
-        return demo.post(
-            employer, f"/employer/employments/{employment}/{kind}", {**body, "client_reference": str(uuid.uuid4())}
-        )
+    def once() -> dict:
+        return {"client_reference": str(uuid.uuid4())}
 
-    def pay(employer: str, employment: str, amount: int, method: str):
-        body = {"amount": amount, "payment_date": today.isoformat(), "payment_method": method}
-        return record(employer, employment, "payments", {**body, "period_month": f"{last_month:%Y-%m}"})
-
-    pay("employer", job, 4000, "cash")
-    pay("employer", jobs["worker 2", "employer"], 9000, "upi")
-    pay("employer 2", jobs["worker", "employer 2"], 3000, "upi")
-    record("employer", job, "advances", {"amount": 1000, "given_on": today.isoformat(), "reason": "School fees"})
-    record("employer", job, "bonuses", {"amount": 500, "bonus_date": today.isoformat(), "reason": "Festival"})
-
-    # The three working days before today, still to be confirmed by the household.
-    day, added = today, 0
-    while added < 3 and day > last_month:
-        day -= timedelta(days=1)
-        if day.isoweekday() in EVERY_DAY_BUT_SUNDAY:
-            times = {"work_date": day.isoformat(), "start_time": "08:05", "end_time": "10:00"}
-            demo.post("worker", "/worker/attendance", {"employment_id": job, **times})
-            added += 1
-    leave_day = (today + timedelta(days=7)).isoformat()
-    leave = {"employment_ids": [job], "start_date": leave_day, "end_date": leave_day, "reason": "Wedding in the family"}
-    demo.post("worker", "/worker/leave", leave)
-
-    spent = {"kind": "expense", "category": "food", "amount": 850, "entry_date": today.isoformat()}
-    demo.post("worker", "/worker/money-plan/entries", {**spent, "client_reference": str(uuid.uuid4())})
+    spent_on = today.isoformat()
+    for category, amount in [("food", 2850), ("rent", 3500), ("travel", 400)]:
+        spent = {"kind": "expense", "category": category, "amount": amount, "entry_date": spent_on}
+        demo.post("worker", "/worker/money-plan/entries", {**spent, **once()})
     demo.post("worker", "/worker/money-plan/goals", {"name": "School fees", "target_amount": 5000})
+    goal = demo.call("worker", "GET", "/worker/money-plan")["savings"]["goals"][0]["id"]
+    saved = {"direction": "put_in", "amount": 1500, "entry_date": spent_on, "goal_id": goal}
+    demo.post("worker", "/worker/money-plan/savings", {**saved, **once()})
+
+    if db.scalar(select(WelfareScheme.id).limit(1)) is None:
+        scheme_loader.load(db)
+    applied = {
+        "status": "applied",
+        "applied_on": (today - timedelta(days=20)).isoformat(),
+        "follow_up_on": (today + timedelta(days=10)).isoformat(),
+    }
+    demo.call("worker", "PUT", "/worker/schemes/e-shram/application", applied)
+
+    loan = {"kind": "loan", "purpose": "school", "amount": 3000, "repay_plan": "500 every month from my salary"}
+    words = {"message": "The school fee is due next month."}
+    demo.post("worker", "/worker/assistance", {**loan, **words, "employment_ids": [job], **once()})
+    part = demo.call("employer", "GET", "/employer/assistance")[0]
+    demo.post("employer", f"/employer/assistance/{part['id']}/pledge", {"amount": 2000, "note": "After the 5th."})
+    passport = {"job_ids": [job], "sections": ["location", "attendance"], "days": 7, "shared_with": "New household"}
+    demo.post("worker", "/worker/passport/shares", passport)
 
 
 def _organisations(demo: _Demo, phones: tuple[str, str]) -> None:
+    today = business_today()
     society_id = demo.call("society", "GET", "/society/profile")["id"]
-    demo.call("employer", "PATCH", "/employer/profile", {"society_id": society_id, "society_unit": "402"})
-    home = demo.call("society", "GET", "/society/households")[0]
-    demo.post("society", f"/society/households/{home['id']}/answer", {"accept": True})
-    # Two questions that Sunita can answer.
-    demo.post("society", "/society/workers", {"name": "Sunita (demo)", "phone": phones[1]})
-    demo.post("agency", "/agency/workers", {"name": "Sunita (demo)", "phone": phones[1]})
+    for who, flat in [("employer", "402"), ("employer 2", "110")]:
+        demo.call(who, "PATCH", "/employer/profile", {"society_id": society_id, "society_unit": flat})
+    homes = {home["unit"]: home for home in demo.call("society", "GET", "/society/households")}
+    demo.post("society", f"/society/households/{homes['402']['id']}/answer", {"accept": True})
+    demo.post("society", "/society/buildings", {"name": "Tower A"})
+
+    sunita = {"name": demo.name("Sunita Yadav"), "phone": phones[1]}
+    on_society = demo.post("society", "/society/workers", sunita)["id"]
+    on_agency = demo.post("agency", "/agency/workers", sunita)["id"]
+    demo.post("society", "/society/workers", {"name": demo.name("Lakshmi Devi"), "phone": phones[0]})
+    for entry in demo.call("worker 2", "GET", "/worker/organisations"):
+        demo.post("worker 2", f"/worker/organisations/{entry['id']}/accept")
+    for kind, checked, valid in [("identity", 40, None), ("police", 345, 20)]:
+        check = {"kind": kind, "checked_on": (today - timedelta(days=checked)).isoformat()}
+        if valid:
+            check["valid_until"] = (today + timedelta(days=valid)).isoformat()
+        demo.post("society", f"/society/workers/{on_society}/checks", check)
+
+    code = demo.call("employer 2", "GET", "/employer/profile")["employer"]["household_code"]
+    placed = {"roster_id": on_agency, "household_code": code, "work_description": "Cooking in the evening"}
+    placement = demo.post("agency", "/agency/placements", {**placed, "work_days": [1, 2, 3, 4, 5]})
+    demo.post("worker 2", f"/worker/placements/{placement['id']}/accept")
+    request = demo.call("employer 2", "GET", "/employer/connection-requests?status=pending")[0]
+    terms = {
+        "work_description": "Cooking in the evening",
+        "start_date": (today - timedelta(days=10)).isoformat(),
+        "payment_day": 5,
+        "monthly_salary": 4000,
+        "confirm_details": True,
+    }
+    job = demo.post("employer 2", f"/employer/connection-requests/{request['id']}/approve", terms)
+    demo.post("worker 2", f"/worker/employments/{job['id']}/acknowledge")
+    leave = {
+        "leave_from": (today + timedelta(days=5)).isoformat(),
+        "leave_until": (today + timedelta(days=12)).isoformat(),
+    }
+    demo.post("agency", f"/agency/placements/{placement['id']}/leave", {**leave, "find_stand_in": True})
 
 
 def seed(db: Session, settings: Settings, admin: SupabaseAdmin, phones: tuple[str, str] = DEFAULT_PHONES) -> DemoLogins:
@@ -201,10 +306,12 @@ def seed(db: Session, settings: Settings, admin: SupabaseAdmin, phones: tuple[st
     users = _create_logins(admin, phones, password)
     app = create_app()
     logging.getLogger("httpx").setLevel(logging.WARNING)  # otherwise every request below is printed
-    demo = _Demo(TestClient(app), users)
+    demo = _Demo(TestClient(app), users, "" if settings.demo_mode else " (demo)")
     app.dependency_overrides[get_authenticated_user] = demo.user
     _open_accounts(demo, db)
     jobs = _work_in_homes(demo)
-    _salary_and_days(demo, jobs)
+    _salary(demo, jobs)
+    _days(demo, jobs)
     _organisations(demo, phones)
+    _help(demo, db, jobs)
     return DemoLogins(EMAILS, password, phones)

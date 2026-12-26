@@ -1,18 +1,20 @@
 import { CircleCheck, CircleHelp, PartyPopper, Plane, Circle } from 'lucide-react'
 import { useState } from 'react'
-import { Card, RowList, Section } from '@/components/ui/Card'
+import { Block, RowList, Section } from '@/components/ui/Section'
 import { RowLink } from '@/components/ui/RowLink'
+import { Alert } from '@/components/ui/Alert'
 import { Spinner } from '@/components/ui/Spinner'
+import { StatusText } from '@/components/ui/Status'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { WEEKDAYS, weekdayName } from '@/employment/schedule'
-import type { Viewer } from '@/employment/ui'
+import type { Viewer } from '@/employment/job'
 import { useAsync } from '@/hooks/useAsync'
 import type { TranslationKey } from '@/i18n'
 import { api } from '@/services/api'
 import type { CalendarData, DayEntry } from '@/types/api'
 import { cn } from '@/utils/cn'
-import { currentMonth, formatWeekday, parseDate } from '@/utils/money'
+import { currentMonth, formatTime, formatWeekday, parseDate } from '@/utils/money'
 import { Holidays } from '@/workdays/Holidays'
 import { MonthNav } from '@/workdays/MonthParts'
 import { RecordStatus } from '@/workdays/RecordRow'
@@ -20,11 +22,11 @@ import { useWorkText } from '@/workdays/text'
 
 /** Signs in the calendar. Each has its own shape, so colour is never the only difference. */
 const SIGNS = {
-  worked: { icon: CircleCheck, color: 'text-emerald-700', label: 'calendar.worked' },
+  worked: { icon: CircleCheck, color: 'text-brand-600', label: 'calendar.worked' },
   planned: { icon: Circle, color: 'text-brand-700', label: 'calendar.planned' },
-  noRecord: { icon: CircleHelp, color: 'text-marigold-800', label: 'calendar.noRecord' },
-  leave: { icon: Plane, color: 'text-violet-700', label: 'calendar.leave' },
-  holiday: { icon: PartyPopper, color: 'text-red-700', label: 'calendar.holiday' },
+  noRecord: { icon: CircleHelp, color: 'text-terracotta-800', label: 'calendar.noRecord' },
+  leave: { icon: Plane, color: 'text-ink', label: 'calendar.leave' },
+  holiday: { icon: PartyPopper, color: 'text-danger-700', label: 'calendar.holiday' },
 } as const satisfies Record<string, { icon: typeof Circle; color: string; label: TranslationKey }>
 
 type Sign = keyof typeof SIGNS
@@ -68,8 +70,8 @@ function MonthGrid({ data, selected, onSelect }: { data: CalendarData; selected:
             onClick={() => onSelect(day)}
             style={index === 0 ? { gridColumnStart: blanks + 1 } : undefined}
             className={cn(
-              'flex min-h-14 flex-col items-center gap-0.5 rounded-xl border border-transparent px-0.5 py-1.5 hover:bg-sand-100',
-              day === data.today && 'border-brand-700 font-bold',
+              'flex min-h-14 flex-col items-center gap-0.5 rounded-lg border border-transparent px-0.5 py-1.5 hover:bg-sand-100',
+              day === data.today && 'border-brand-700 font-semibold',
               day === selected && 'bg-brand-50 ring-2 ring-brand-700',
             )}
           >
@@ -115,7 +117,7 @@ function DayDetails({ data, day, viewer }: { data: CalendarData; day: string; vi
         <RowList>
           {entries.map((entry) => (
             <li key={entry.employment_id} className="space-y-1 py-4">
-              <p className="font-bold">{nameOf.get(entry.employment_id)}</p>
+              <p className="font-semibold">{nameOf.get(entry.employment_id)}</p>
               {entry.holiday && <p>{t('calendar.holidayNamed', { title: entry.holiday })}</p>}
               {entry.leave && <p>{t(entry.leave === 'approved' ? 'calendar.leaveApproved' : 'calendar.leavePending')}</p>}
               {entry.visits.length > 0 && (
@@ -123,6 +125,13 @@ function DayDetails({ data, day, viewer }: { data: CalendarData; day: string; vi
                   {t('calendar.planned')}: {text.visits(entry.visits)}
                 </p>
               )}
+              {entry.visits
+                .filter((visit) => visit.overlaps.length > 0)
+                .map((visit) => (
+                  <StatusText key={visit.start_time} tone="warning">
+                    {t('calendar.overlap', { time: formatTime(visit.start_time, language), homes: visit.overlaps.join(', ') })}
+                  </StatusText>
+                ))}
               {entry.records.map((record) => (
                 <div key={record.id}>
                   <p>
@@ -140,7 +149,7 @@ function DayDetails({ data, day, viewer }: { data: CalendarData; day: string; vi
 }
 
 function Month({ month, viewer }: { month: string; viewer: Viewer }) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const text = useWorkText()
   const { data, error, loading, reload } = useAsync(() => (viewer === 'worker' ? api.workerCalendar(month) : api.employerCalendar(month)))
   const [chosen, setChosen] = useState<string>()
@@ -148,12 +157,21 @@ function Month({ month, viewer }: { month: string; viewer: Viewer }) {
   if (error || !data) return <LoadError error={error!} onRetry={reload} />
   const selected = chosen ?? (data.today.startsWith(month) ? data.today : `${month}-01`)
   const base = viewer === 'worker' ? '/worker/work' : '/employer/workers'
+  // The first day from today on that has two homes at the same time. Past days cannot be changed any more.
+  const clash = data.days.find(({ day, entries }) => day >= data.today && entries.some((entry) => entry.visits.some((visit) => visit.overlaps.length > 0)))
   return (
     <div className="space-y-8">
-      <Card className="p-3 sm:p-6">
+      {clash && (
+        <Alert tone="warning" title={t('clash.now')}>
+          <button type="button" onClick={() => setChosen(clash.day)} className="min-h-12 text-left font-semibold underline underline-offset-4">
+            {t('calendar.overlapShow', { date: formatWeekday(clash.day, language) })}
+          </button>
+        </Alert>
+      )}
+      <Block>
         <MonthGrid data={data} selected={selected} onSelect={setChosen} />
         <Legend />
-      </Card>
+      </Block>
       <DayDetails data={data} day={selected} viewer={viewer} />
       {data.jobs.length > 0 && (
         <Section title={t('calendar.month')}>
@@ -182,7 +200,7 @@ export function CalendarPage({ viewer }: { viewer: Viewer }) {
   const [month, setMonth] = useState(currentMonth())
   return (
     <div className="max-w-3xl space-y-5">
-      <PageTitle title={t('calendar.title')} backTo={viewer === 'worker' ? '/worker/dashboard' : undefined} />
+      <PageTitle title={t('calendar.title')} backTo={viewer === 'worker' ? '/worker/work' : undefined} />
       <MonthNav month={month} onChange={setMonth} />
       <Month key={month} month={month} viewer={viewer} />
     </div>

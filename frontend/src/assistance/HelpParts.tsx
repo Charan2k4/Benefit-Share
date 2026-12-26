@@ -32,5 +32,5 @@ export function Rules({ title, rules }: { title: string; rules: TranslationKey[]
 
 /** Words of another person. */
 export function Quote({ children }: { children: string }) {
-  return <p className="whitespace-pre-line break-words rounded-xl bg-sand-50 p-3">{children}</p>
+  return <p className="whitespace-pre-line break-words rounded-lg bg-sand-50 p-3">{children}</p>
 }

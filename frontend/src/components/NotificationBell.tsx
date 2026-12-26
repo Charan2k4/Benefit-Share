@@ -24,10 +24,10 @@ export function NotificationBell({ to }: { to: string }) {
 
   const label = unread > 0 ? t('notifications.bellUnread', { count: unread }) : t('notifications.title')
   return (
-    <Link to={to} aria-label={label} className="relative flex size-12 items-center justify-center rounded-xl text-ink hover:bg-sand-100">
+    <Link to={to} aria-label={label} className="relative flex size-12 items-center justify-center rounded-lg text-ink hover:bg-sand-100">
       <Bell className="size-6" aria-hidden />
       {unread > 0 && (
-        <span className="absolute right-1 top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-700 px-1 text-xs font-bold text-white" aria-hidden>
+        <span className="absolute right-1 top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-700 px-1 text-xs font-semibold text-white" aria-hidden>
           {unread > 9 ? '9+' : unread}
         </span>
       )}

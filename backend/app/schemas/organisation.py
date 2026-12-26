@@ -23,6 +23,7 @@ from app.schemas.common import (
     required_text,
 )
 from app.schemas.employment import HouseholdCode, HouseholdPreview
+from app.schemas.schedule import Weekday
 
 _GST = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$")
 
@@ -92,7 +93,7 @@ class ApplicationOut(BaseModel):
 class AgencyProfileOut(BaseModel):
     company_name: str
     contact_person: str
-    contact_phone: str
+    contact_phone: str | None
     city: str
     service_areas: list[str]
     gst_number: str | None
@@ -121,7 +122,7 @@ class RosterWorkerOut(BaseModel):
 
     id: uuid.UUID
     name: str
-    phone: str
+    phone: str | None  # null: the worker closed the account
     status: str
     note: str | None
     invited_at: datetime
@@ -180,20 +181,41 @@ class WorkerOrganisationOut(BaseModel):
 
 
 # --------------------------------------------------------------------------- placements
+# 1 = Monday ... 7 = Sunday. The agency's own plan; it never sees the times both sides agreed on.
+PlannedDays = Annotated[
+    list[Weekday], Field(min_length=1, max_length=7), AfterValidator(lambda days: sorted(set(days)))
+]
+
+
 class PlacementCreate(StrictModel):
     roster_id: uuid.UUID
-    household_code: HouseholdCode
+    # Not needed for a replacement: then the household is already known.
+    household_code: HouseholdCode | None = None
     work_description: required_text(300)
     work_schedule: optional_text(300) = None
+    work_days: PlannedDays | None = None
     start_date: date | None = None
     message: optional_text(500) = None
-    # Set when this worker is the answer to a household's replacement request.
+    # Set when this worker is the answer to a replacement request.
     replacement_request_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _household_known(self) -> "PlacementCreate":
+        if self.household_code is None and self.replacement_request_id is None:
+            raise ValueError("Enter the Household Code.")
+        return self
+
+
+class PlacementDays(StrictModel):
+    work_days: PlannedDays
 
 
 class PlacementLeave(StrictModel):
     leave_from: date
     leave_until: date | None = None
+    # Look for somebody who works there until the worker is back.
+    find_stand_in: bool = False
+    note: optional_text(300) = None
 
     @model_validator(mode="after")
     def _in_order(self) -> "PlacementLeave":
@@ -211,12 +233,19 @@ class ReplacementRequestOut(BaseModel):
     id: uuid.UUID
     placement_id: uuid.UUID
     status: str
+    requested_by: str  # household, or agency when its worker is on leave
+    stand_in: bool  # only until the worker is back
     reason: str
     needed_from: date | None
+    needed_until: date | None
     created_at: datetime
     closed_at: datetime | None
+    close_note: str | None
     worker_name: str
+    filled_by: str | None  # the worker who came instead
+    offered_to: list[str]  # workers who were asked and have not said no
     household: HouseholdPreview
+    work_description: str
 
 
 class PlacementOut(BaseModel):
@@ -225,15 +254,20 @@ class PlacementOut(BaseModel):
     id: uuid.UUID
     status: str
     agency_name: str
-    agency_phone: str
+    agency_phone: str | None
     worker_name: str
     household: HouseholdPreview
     work_description: str
     work_schedule: str | None
+    work_days: list[int] | None  # as the agency planned them
     start_date: date | None
     message: str | None
     leave_from: date | None
     leave_until: date | None
+    # This worker comes only until somebody who is on leave is back.
+    stand_in: bool
+    stand_in_until: date | None
+    stands_in_for: str | None
     created_at: datetime
     activated_at: datetime | None
     closed_at: datetime | None
@@ -279,6 +313,36 @@ class AgencyStats(BaseModel):
     on_leave: int
     waiting_for_household: int
     open_replacements: int
+    working_today: int  # planned for today, not checked
+    placed_this_month: int  # different workers who were placed for at least one day of this month
+
+
+class PlannedPlacement(BaseModel):
+    """Today according to the agency's plan. Whether somebody arrived is between worker and household."""
+
+    state: Literal["planned", "day_off", "on_leave", "days_unknown", "not_started"]
+    placement: PlacementOut
+
+
+class PlacedPeriod(BaseModel):
+    placement_id: uuid.UUID
+    worker_name: str
+    household: str
+    first_day: date
+    last_day: date | None  # null: still placed
+    days: int  # calendar days of this month
+    stand_in: bool
+
+
+class MonthlyPlacements(BaseModel):
+    """What an agency needs for its monthly bill: who was placed where, and for how long. No wages."""
+
+    month: date
+    workers: int
+    households: int
+    started: int
+    ended: int
+    placements: list[PlacedPeriod]
 
 
 class HouseholdPlacements(BaseModel):

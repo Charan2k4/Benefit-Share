@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react'
 import { RowLink } from '@/components/ui/RowLink'
 import { useI18n } from '@/contexts/I18nContext'
 import type { EmploymentSummary } from '@/types/api'
 import { formatDate, formatMoney } from '@/utils/money'
 
-/** One employment as a tappable row: who, what work, since when, salary. */
-export function EmploymentLink({ employment, to }: { employment: EmploymentSummary; to: string }) {
+/** One employment as a tappable row: who, what work, since when, salary. `children`: one more line, for example what is owed. */
+export function EmploymentLink({ employment, to, children }: { employment: EmploymentSummary; to: string; children?: ReactNode }) {
   const { t, language } = useI18n()
   const counterpart = employment.employer
     ? (employment.employer.household_name ?? employment.employer.full_name)
@@ -18,6 +19,7 @@ export function EmploymentLink({ employment, to }: { employment: EmploymentSumma
           : t('work.endedOn', { date: formatDate(employment.end_date, language) })}
         {employment.current_salary && ` · ${t('work.perMonth', { amount: formatMoney(employment.current_salary, language) })}`}
       </span>
+      {children}
     </RowLink>
   )
 }

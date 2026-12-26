@@ -147,8 +147,8 @@ const profile: Volunteer = {
   about: null,
   decision_reason: null,
 }
-const wanted: OpenPaperHelp = { id: 'request-1', kind: 'bank', details: 'I want to open an account.', city: 'Hyderabad', area: 'Madhapur', times: [], created_at: '2026-12-10T10:00:00Z', near: true }
-const match: VolunteerMatch = { ...wanted, id: 'offer-1', status: 'offered', message: null, worker: null }
+const wanted: OpenPaperHelp = { id: 'request-1', kind: 'bank', city: 'Hyderabad', area: 'Madhapur', times: [], created_at: '2026-12-10T10:00:00Z', near: true }
+const match: VolunteerMatch = { ...wanted, id: 'offer-1', status: 'offered', message: null, worker: null, details: null, files: [] }
 
 describe('volunteer', () => {
   const open = (saved: Partial<VolunteerHome>, auth = signedInAs('employer')) => {
@@ -191,7 +191,6 @@ describe('volunteer', () => {
     const user = userEvent.setup()
     open({ profile, open_requests: [wanted] })
     expect(await screen.findByText('In your area')).toBeInTheDocument()
-    expect(screen.getByText('I want to open an account.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'I can help' }))
     await user.type(screen.getByLabelText(/A few words for the worker/), 'Saturday at the bank?')
     api.offerHelp.mockRejectedValueOnce(new ApiError(409, 'help_already_found', 'Somebody else is helping already. Thank you!'))
@@ -206,8 +205,9 @@ describe('volunteer', () => {
 
   it('sees the name and the number after the worker said yes, and can step back', async () => {
     const user = userEvent.setup()
-    open({ profile, matches: [{ ...match, status: 'accepted', worker: { name: 'Lakshmi Devi', phone: '+919876543210' } }] })
+    open({ profile, matches: [{ ...match, status: 'accepted', worker: { name: 'Lakshmi Devi', phone: '+919876543210' }, details: 'I want to open an account.' }] })
     expect(await screen.findByText('You help Lakshmi Devi.')).toBeInTheDocument()
+    expect(screen.getByText('I want to open an account.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /98765 43210/ })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'I cannot help any more' }))
     expect(screen.getByText('The worker will look for somebody else.')).toBeInTheDocument()
@@ -248,7 +248,8 @@ describe('becoming a volunteer', () => {
     const user = userEvent.setup()
     renderWithProviders(<AppRoutes />, { route: '/volunteer' })
     expect(await screen.findByRole('heading', { name: 'Help a worker with papers and forms' })).toBeInTheDocument()
-    await user.click(screen.getByRole('link', { name: 'Create an account' }))
+    expect(screen.getByRole('link', { name: 'Continue with my mobile number' })).toHaveAttribute('href', '/login?for=employer')
+    await user.click(screen.getByRole('link', { name: 'New account with an email' }))
     expect(await screen.findByRole('heading', { name: 'New account for volunteers' })).toBeInTheDocument()
     expect(wantsToVolunteer.read()).toBe('yes')
     await user.type(screen.getByLabelText('Your name'), 'Meera Joshi')

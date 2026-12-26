@@ -9,6 +9,7 @@ import { makeProfile } from '@/test/fixtures'
 import { authState, renderWithProviders } from '@/test/render'
 import type { OrganisationApplication, RecoveryRequest } from '@/types/api'
 import { RESEND_SECONDS } from '@/utils/codeRequests'
+import { accountChoice } from '@/utils/remember'
 
 const authService = vi.hoisted(() => ({
   signUp: vi.fn(),
@@ -40,6 +41,7 @@ vi.mock('@/services/api', () => ({ api }))
 
 const open = (route: string, auth = authState()) => renderWithProviders(<AppRoutes />, { route, auth })
 const newWorker = (overrides = {}) => authState({ status: 'needs-onboarding', confirmed: { email: null, phone: '+919876543210' }, ...overrides })
+const agree = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('checkbox', { name: /i agree/i }))
 const newEmailUser = (overrides = {}) => authState({ status: 'needs-onboarding', confirmed: { email: 'a@example.com', phone: null }, ...overrides })
 
 beforeEach(() => {
@@ -59,11 +61,17 @@ describe('first visit', () => {
     expect(document.documentElement.lang).toBe('hi')
   })
 
-  it('then asks who you are and offers a way in for all four kinds of users', () => {
+  it('then asks who you are, and everybody continues with the mobile number', async () => {
+    const user = userEvent.setup()
     open('/')
-    expect(screen.getByRole('link', { name: /i work in homes/i })).toHaveAttribute('href', '/login?with=phone')
-    expect(screen.getByRole('link', { name: /someone works in my home/i })).toHaveAttribute('href', '/login?with=email')
-    expect(screen.getByRole('link', { name: /society or a staffing agency/i })).toHaveAttribute('href', '/login?with=email&for=organisation')
+    expect(screen.getByRole('link', { name: /i work in homes/i })).toHaveAttribute('href', '/login?for=worker')
+    expect(screen.getByRole('link', { name: /someone works in my home/i })).toHaveAttribute('href', '/login?for=employer')
+    await user.click(screen.getByRole('link', { name: /society or a staffing agency/i }))
+    expect(screen.getByRole('heading', { name: 'Societies and staffing agencies' })).toBeInTheDocument()
+    expect(screen.getByLabelText(/your mobile number/i)).toBeInTheDocument()
+    // Email and password stay as the second way.
+    await user.click(screen.getByRole('button', { name: 'Email' }))
+    expect(screen.getByLabelText(/^password/i)).toBeInTheDocument()
   })
 })
 
@@ -153,7 +161,7 @@ describe('mobile number login', () => {
     await user.click(screen.getByRole('button', { name: /send me a login link/i }))
     expect(authService.sendLoginLink).toHaveBeenCalledWith('lakshmi@example.com')
     expect(await screen.findByText(/if lakshmi@example.com has an account/i)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /log in with my new number/i })).toHaveAttribute('href', '/login?with=phone')
+    expect(screen.getByRole('link', { name: /log in with my new number/i })).toHaveAttribute('href', expect.stringMatching(/^\/login/))
   })
 })
 
@@ -223,7 +231,7 @@ describe('registration with an email', () => {
 
   it('shows every kind of account; workers join with their mobile number', () => {
     open('/register')
-    expect(screen.getByRole('link', { name: /i work in homes/i })).toHaveAttribute('href', '/login?with=phone')
+    expect(screen.getByRole('link', { name: /i work in homes/i })).toHaveAttribute('href', '/login?for=worker')
     expect(screen.getByRole('link', { name: /someone works in my home/i })).toHaveAttribute('href', '/register?as=employer')
     expect(screen.getByRole('link', { name: /residential society/i })).toHaveAttribute('href', '/register?as=society')
     expect(screen.getByRole('link', { name: /staffing agency/i })).toHaveAttribute('href', '/register?as=staffing_agency')
@@ -256,7 +264,16 @@ describe('registration with an email', () => {
 })
 
 describe('onboarding', () => {
-  it('a verified mobile number leads straight to the worker form', async () => {
+  it('asks who you are when nobody has said it yet', async () => {
+    const user = userEvent.setup()
+    open('/onboarding', newWorker())
+    expect(screen.getByRole('heading', { name: /who are you/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /i work in homes/i }))
+    expect(screen.getByLabelText(/what is your name/i)).toBeInTheDocument()
+  })
+
+  it('leads a worker with a verified number straight to the form, and needs a yes to the terms', async () => {
+    accountChoice.save('worker')
     const created = makeProfile('worker')
     api.onboard.mockResolvedValue(created)
     const auth = newWorker()
@@ -266,12 +283,17 @@ describe('onboarding', () => {
     await user.type(screen.getByLabelText(/what is your name/i), 'Lakshmi Devi')
     await user.type(screen.getByLabelText(/area where you work/i), 'Madhapur')
     await user.click(screen.getByRole('button', { name: /continue/i }))
+    expect(await screen.findByText('Please tick the box first.')).toBeInTheDocument()
+    expect(api.onboard).not.toHaveBeenCalled()
+    await agree(user)
+    await user.click(screen.getByRole('button', { name: /continue/i }))
     await waitFor(() => expect(auth.setProfile).toHaveBeenCalledWith(created))
     // The number is never sent: the server takes the one Supabase confirmed.
     expect(api.onboard).toHaveBeenCalledWith({
       account_type: 'worker',
       full_name: 'Lakshmi Devi',
       preferred_language: 'en',
+      accept_terms: true,
       general_location: 'Madhapur',
       profile_information: null,
     })
@@ -296,8 +318,16 @@ describe('onboarding', () => {
     const user = userEvent.setup()
     open('/onboarding', auth)
     expect(screen.getByLabelText(/what is your name/i)).toHaveValue('Ravi Kumar')
+    await agree(user)
     await user.click(screen.getByRole('button', { name: /continue/i }))
-    await waitFor(() => expect(api.onboard).toHaveBeenCalledWith(expect.objectContaining({ account_type: 'employer', full_name: 'Ravi Kumar', phone: null })))
+    await waitFor(() => expect(api.onboard).toHaveBeenCalledWith(expect.objectContaining({ account_type: 'employer', full_name: 'Ravi Kumar', phone: null, accept_terms: true })))
+  })
+
+  it('does not ask an employer for the number that was just verified', () => {
+    accountChoice.save('employer')
+    open('/onboarding', newWorker())
+    expect(screen.getByText(/\+91 98765 43210 is verified/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/phone number/i)).not.toBeInTheDocument()
   })
 
   it('a role claimed in the login metadata never opens an account by itself', () => {
@@ -359,6 +389,7 @@ describe('onboarding', () => {
   })
 
   it('a worker with a new number can ask for the old account', async () => {
+    accountChoice.save('worker')
     const auth = newWorker()
     const user = userEvent.setup()
     open('/onboarding', auth)
@@ -371,6 +402,7 @@ describe('onboarding', () => {
   })
 
   it('shows the state of a request for an old account', async () => {
+    accountChoice.save('worker')
     const recovery: RecoveryRequest = { id: 'r-1', status: 'pending', old_phone: '+919123456780', decision_note: null, created_at: '2026-12-01T10:00:00Z' }
     const user = userEvent.setup()
     open('/onboarding', newWorker({ recovery }))
@@ -386,6 +418,7 @@ describe('onboarding', () => {
     const user = userEvent.setup()
     open('/onboarding', newEmailUser({ signupHints: { full_name: 'Anita Shah' } }))
     expect(await screen.findByText('Green Meadows')).toBeInTheDocument()
+    await agree(user)
     await user.click(screen.getByRole('button', { name: /continue/i }))
     await waitFor(() => expect(api.onboardSocietyAdmin).toHaveBeenCalledWith(expect.objectContaining({ invitation_token: 'invite-token-123456789012345' })))
     expect(localStorage.getItem('benefitshare.invitation')).toBeNull()

@@ -3,7 +3,7 @@ import { Quote, Rules, WhereAndWhen } from '@/assistance/HelpParts'
 import { HELP_KINDS, HELP_TIMES } from '@/assistance/options'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, RowList, Section } from '@/components/ui/Card'
+import { Block, RowList, Section } from '@/components/ui/Section'
 import { ManyChoices } from '@/components/ui/Choices'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Disclosure } from '@/components/ui/Disclosure'
@@ -16,6 +16,7 @@ import { StatusText } from '@/components/ui/Status'
 import { Switch } from '@/components/ui/Switch'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
+import { SharedCopies } from '@/files/SharedCopies'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
@@ -104,14 +105,13 @@ function OpenRequest({ request, onChanged }: { request: OpenPaperHelp; onChanged
   return (
     <li className="space-y-3 py-4">
       <div>
-        <p className="text-lg font-bold">{t(`helpKind.${request.kind}`)}</p>
+        <p className="text-lg font-semibold">{t(`helpKind.${request.kind}`)}</p>
         {request.near && <StatusText tone="success">{t('volunteer.near')}</StatusText>}
         <WhereAndWhen city={request.city} areas={request.area ? [request.area] : []} times={request.times} />
         <p className="text-sm text-muted">{t('aid.askedOn', { date: formatDate(request.created_at, language) })}</p>
       </div>
-      {request.details && <Quote>{request.details}</Quote>}
       {offering ? (
-        <form onSubmit={send} noValidate className="space-y-4 rounded-xl border border-sand-200 bg-sand-50 p-4">
+        <form onSubmit={send} noValidate className="space-y-4 rounded-lg border border-sand-200 bg-sand-50 p-4">
           <TextField label={t('volunteer.words')} hint={t('volunteer.wordsHint')} optional maxLength={300} value={words} onChange={(event) => setWords(event.target.value)} />
           {error && <Alert tone="error">{error}</Alert>}
           <div className="flex flex-wrap gap-3">
@@ -138,12 +138,13 @@ function MyHelp({ match, onChanged }: { match: VolunteerMatch; onChanged: Update
   return (
     <li className="space-y-3 py-4">
       <div>
-        <p className="text-lg font-bold">{worker ? t('volunteer.helping', { name: worker.name }) : t(`helpKind.${match.kind}`)}</p>
+        <p className="text-lg font-semibold">{worker ? t('volunteer.helping', { name: worker.name }) : t(`helpKind.${match.kind}`)}</p>
         {worker && <p>{t(`helpKind.${match.kind}`)}</p>}
         <WhereAndWhen city={match.city} areas={match.area ? [match.area] : []} times={match.times} />
       </div>
       {match.details && <Quote>{match.details}</Quote>}
       {worker?.phone && <PhoneLink phone={worker.phone} />}
+      <SharedCopies files={match.files} />
       <StatusText>{t(worker ? 'volunteer.helpingHint' : 'volunteer.offered')}</StatusText>
       <ConfirmAction
         flush
@@ -208,10 +209,10 @@ function Active({ home, profile, onChanged }: { home: VolunteerHome; profile: Vo
           )}
         </Section>
       )}
-      <Card>
+      <Block>
         <Switch label={t('volunteer.pause')} hint={t('volunteer.pauseHint')} checked={paused} disabled={busy} onChange={(on) => void pause(on)} />
         {error && <Alert tone="error">{error}</Alert>}
-      </Card>
+      </Block>
       <Rules title={t('volunteer.rules')} rules={RULES} />
       <Disclosure title={t('volunteer.details')} summary={t('volunteer.detailsHint')}>
         <DetailsForm saved={profile} button={t('common.save')} onSaved={onChanged} />
@@ -253,9 +254,9 @@ function NotActive({ profile, onChanged }: { profile: Volunteer | null; onChange
       )}
       <Rules title={t('volunteer.rules')} rules={RULES} />
       <p>{t('volunteer.first')}</p>
-      <Card>
+      <Block>
         <DetailsForm saved={profile} button={t('volunteer.send')} onSaved={onChanged} />
-      </Card>
+      </Block>
     </>
   )
 }

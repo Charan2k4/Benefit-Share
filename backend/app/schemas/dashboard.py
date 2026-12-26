@@ -9,8 +9,8 @@ from app.schemas.notification import NotificationList
 from app.schemas.organisation import AgencyProfileOut, AgencyStats, HouseholdPlacements
 from app.schemas.profile import EmployerProfileOut, ProfileOut, WorkerProfileOut
 from app.schemas.salary import ConsolidatedMonth
-from app.schemas.society import SocietyOut
-from app.schemas.workdays import TodayWork
+from app.schemas.society import EndingCheck, SocietyOut
+from app.schemas.workdays import NextWorkday, TodayWork
 
 
 class DashboardAlert(BaseModel):
@@ -28,6 +28,7 @@ class WorkerDashboard(BaseModel):
     worker: WorkerProfileOut
     alerts: list[DashboardAlert]
     today: list[TodayWork]  # today's plan and check-in, one per household
+    next_workday: NextWorkday | None  # from now on; null: no agreed times in the next two weeks
     households: list[EmploymentSummary]  # active employments only
     this_month: ConsolidatedMonth  # earnings across all households
     pending_requests: int
@@ -44,6 +45,9 @@ class EmployerDashboard(BaseModel):
     this_month: ConsolidatedMonth  # this employer's own workers only
     pending_requests: int
     open_disputes: int
+    leave_requests: int
+    letters_to_create: int
+    days_confirmed: int  # days of work the household confirmed this month
     notifications: NotificationList
 
 
@@ -74,4 +78,6 @@ class SocietyDashboard(BaseModel):
     society: SocietyOut
     stats: SocietyStats
     alerts: list[DashboardAlert]
+    # Police checks that end soon or have ended, the most urgent first.
+    ending_checks: list[EndingCheck]
     notifications: NotificationList

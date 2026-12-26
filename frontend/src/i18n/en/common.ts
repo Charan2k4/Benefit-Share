@@ -2,6 +2,7 @@
 export const common = {
   'common.optional': 'you can skip this',
   'common.loading': 'Loading…',
+  'common.loadingSlow': 'Still loading. The first time of the day it can take up to a minute.',
   'common.save': 'Save',
   'common.tryAgain': 'Try again',
   'common.copyLink': 'Copy link',
@@ -23,7 +24,6 @@ export const common = {
   'common.delete': 'Delete',
   'common.call': 'Call {phone}',
 
-  'status.offline': 'BenefitShare cannot be reached right now. Please try again in a few minutes.',
 
   'install.button': 'Put BenefitShare on my phone',
   'install.iphone': 'To put BenefitShare on your phone: press the Share button at the bottom, then “Add to Home Screen”.',
@@ -38,8 +38,8 @@ export const common = {
 
   'nav.main': 'Main menu',
   'nav.home': 'Home',
-  'nav.households': 'My Households',
-  'nav.earnings': 'Earnings',
+  'nav.work': 'Work',
+  'nav.money': 'Money',
   'nav.help': 'Help',
   'nav.profile': 'Profile',
   'nav.workers': 'My Workers',
@@ -50,6 +50,12 @@ export const common = {
   'nav.agency': 'Agency',
   'nav.agencyWorkers': 'Workers',
   'nav.placements': 'Placements',
+  'nav.replacements': 'Replacements',
+  'nav.workingToday': 'Working today',
+  'nav.placementsShort': 'Placed',
+  'nav.replacementsShort': 'Replace',
+  'nav.workingTodayShort': 'Today',
+  'nav.reports': 'Reports',
   'nav.logout': 'Log out',
   'nav.skipToContent': 'Skip to content',
   'nav.goHome': 'Go to the first page',
@@ -98,6 +104,9 @@ export const common = {
   'validation.tooLong': 'This is too long.',
   'validation.householdSize': 'Enter a number from 1 to 50.',
   'validation.householdName': 'Enter a name with 2 to 100 letters.',
+
+  'list.found': 'Found: {count}',
+  'list.noneFound': 'Nothing found. Try only a part of the name.',
 
   'errors.generic': 'Something went wrong. Please try again.',
   'errors.loadTitle': 'This page did not open',

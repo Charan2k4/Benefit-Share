@@ -2,7 +2,6 @@ import { apiRequest } from '@/services/apiClient'
 import type {
   Answers,
   ApplicationNote,
-  ApplicationStatus,
   Eligibility,
   MoneyEntry,
   MoneyEntryValues,
@@ -11,6 +10,7 @@ import type {
   Paper,
   PaperKind,
   Passport,
+  PassportChoice,
   PassportShare,
   SchemeDetail,
   SchemeSummary,
@@ -39,7 +39,7 @@ export const helpApi = {
   eligibility: () => apiRequest<Eligibility>('/worker/eligibility'),
   saveAnswers: (answers: Answers) => apiRequest<Eligibility>('/worker/eligibility', { method: 'PUT', body: answers }),
   deleteAnswers: () => apiRequest<void>('/worker/eligibility', { method: 'DELETE' }),
-  saveApplication: (slug: string, body: { status: ApplicationStatus; applied_on: string | null; note: string | null }) =>
+  saveApplication: (slug: string, body: Omit<ApplicationNote, 'updated_at'>) =>
     apiRequest<ApplicationNote>(`/worker/schemes/${encodeURIComponent(slug)}/application`, { method: 'PUT', body }),
   deleteApplication: (slug: string) => apiRequest<void>(`/worker/schemes/${encodeURIComponent(slug)}/application`, { method: 'DELETE' }),
 
@@ -61,9 +61,11 @@ export const helpApi = {
   deleteSavings: (id: string) => apiRequest<void>(`/worker/money-plan/savings/${id}`, { method: 'DELETE' }),
 
   // ---------------------------------------------------------------- Employment Passport
-  passport: (withSalary: boolean) => apiRequest<Passport>(`/worker/passport?salary=${withSalary}`),
+  passport: () => apiRequest<Passport>('/worker/passport'),
+  /** What a link with this choice would show. Nothing is shared yet. */
+  previewPassport: (body: PassportChoice) => apiRequest<Passport>('/worker/passport/preview', { method: 'POST', body }),
   passportShares: () => apiRequest<PassportShare[]>('/worker/passport/shares'),
-  sharePassport: (body: { days: ShareDays; include_salary: boolean; shared_with: string | null }) =>
+  sharePassport: (body: PassportChoice & { days: ShareDays; shared_with: string | null }) =>
     apiRequest<NewPassportShare>('/worker/passport/shares', { method: 'POST', body }),
   stopPassportShare: (id: string) => apiRequest<void>(`/worker/passport/shares/${id}/stop`, { method: 'POST' }),
   /** Opened by anybody who has the link, without logging in. */

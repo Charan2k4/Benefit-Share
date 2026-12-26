@@ -1,13 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { AccountLinks } from '@/account/AccountLinks'
 import { LoginDetailsCard } from '@/account/LoginDetailsCard'
-import { VolunteerLink } from '@/assistance/VolunteerLink'
+import { PrivacyCard } from '@/account/PrivacyCard'
 import { AccountDetailsForm } from '@/components/forms/AccountDetailsForm'
 import { LogoutButton } from '@/components/LogoutButton'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, RowList, SectionHeader } from '@/components/ui/Card'
+import { Block, RowList, SectionHeader } from '@/components/ui/Section'
 import { TextAreaField, TextField } from '@/components/ui/Field'
 import { RowLink } from '@/components/ui/RowLink'
 import { Spinner } from '@/components/ui/Spinner'
@@ -17,7 +18,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
-import { WhatsAppCard } from '@/notifications/WhatsAppCard'
+import { MessagesCard } from '@/notifications/MessagesCard'
 import { InstallApp } from '@/phone/InstallApp'
 import { api } from '@/services/api'
 import type { WorkerDetails } from '@/types/api'
@@ -53,7 +54,7 @@ function WorkerDetailsForm({ worker }: { worker: WorkerDetails }) {
   const tone: StatusTone = worker.verification_status === 'verified' ? 'success' : 'neutral'
 
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('worker.workDetails')} />
       <StatusText tone={tone} className="mb-4">
         {t(`verification.${worker.verification_status}`)}
@@ -67,7 +68,7 @@ function WorkerDetailsForm({ worker }: { worker: WorkerDetails }) {
           {t('common.save')}
         </Button>
       </form>
-    </Card>
+    </Block>
   )
 }
 
@@ -81,17 +82,23 @@ export function WorkerProfilePage() {
     <div className="max-w-2xl space-y-6">
       <PageTitle title={t('profile.myProfile')} />
       <LoginDetailsCard profile={profile} />
-      <WhatsAppCard key={String(profile.phone_verified)} />
+      <MessagesCard key={String(profile.phone_verified)} />
       <WorkerDetailsForm worker={data.worker} />
       <AccountDetailsForm profile={profile} />
+      <PrivacyCard worker={data.worker} />
       <RowList>
         <li>
           <RowLink to="/worker/organisations" title={t('organisations.title')}>
             {t('organisations.subtitle')}
           </RowLink>
         </li>
+        <li>
+          <RowLink to="/worker/work-history" title={t('jobs.title')}>
+            {t('jobs.link')}
+          </RowLink>
+        </li>
       </RowList>
-      <VolunteerLink />
+      <AccountLinks />
       <InstallApp />
       <LogoutButton />
     </div>

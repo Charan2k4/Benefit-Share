@@ -68,7 +68,7 @@ class HouseholdIncome(BaseModel):
 
 
 class IncomeOut(BaseModel):
-    """Money that came in during the month, by the day it was paid.
+    """Money the worker confirmed as received during the month, by the day it was paid.
 
     The Earnings page shows salary by the month it was earned for, so the two can differ.
     """
@@ -77,7 +77,9 @@ class IncomeOut(BaseModel):
     help: Decimal  # voluntary help from households, apart from the salary
     other: Decimal  # written down by the worker
     total: Decimal
-    # Payments the worker does not agree with. Not counted.
+    # Written down by a household, but the worker has not answered yet. Not counted.
+    waiting: Decimal
+    # The part of payments the worker does not agree with. Not counted.
     disputed: Decimal
 
 

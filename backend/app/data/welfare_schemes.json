@@ -5,6 +5,7 @@
       "category": "worker_card",
       "official_url": "https://eshram.gov.in",
       "apply_url": "https://register.eshram.gov.in",
+      "apply_at": "both",
       "phones": ["14434", "1800-889-6811"],
       "last_verified_on": "2026-12-24",
       "sources": [
@@ -79,6 +80,7 @@
       "category": "pension",
       "official_url": "https://maandhan.in",
       "apply_url": "https://maandhan.in/maandhan/login",
+      "apply_at": "both",
       "phones": ["14434", "1800-267-6888"],
       "last_verified_on": "2026-12-24",
       "sources": [
@@ -163,6 +165,7 @@
       "category": "insurance",
       "official_url": "https://jansuraksha.gov.in",
       "apply_url": null,
+      "apply_at": "office",
       "phones": ["1800-180-1111", "1800-110-001"],
       "last_verified_on": "2026-12-24",
       "sources": [
@@ -227,6 +230,7 @@
       "category": "insurance",
       "official_url": "https://jansuraksha.gov.in",
       "apply_url": null,
+      "apply_at": "office",
       "phones": ["1800-180-1111", "1800-110-001"],
       "last_verified_on": "2026-12-24",
       "sources": [
@@ -292,6 +296,7 @@
       "category": "health",
       "official_url": "https://nha.gov.in/PM-JAY",
       "apply_url": "https://beneficiary.nha.gov.in",
+      "apply_at": "both",
       "phones": ["14555", "1800-110-770"],
       "last_verified_on": "2026-12-24",
       "sources": [
@@ -352,6 +357,7 @@
       "category": "food",
       "official_url": "https://nfsa.gov.in",
       "apply_url": null,
+      "apply_at": "office",
       "phones": ["14445"],
       "last_verified_on": "2026-12-24",
       "sources": [
@@ -421,6 +427,7 @@
       "category": "family",
       "official_url": "https://pmmvy.wcd.gov.in",
       "apply_url": "https://pmmvy.wcd.gov.in",
+      "apply_at": "both",
       "phones": ["1515"],
       "last_verified_on": "2026-12-24",
       "sources": [
@@ -528,6 +535,7 @@
       "category": "savings",
       "official_url": "https://pmjdy.gov.in/scheme",
       "apply_url": null,
+      "apply_at": "office",
       "phones": ["1800-11-0001", "1800-180-1111"],
       "last_verified_on": "2026-12-24",
       "sources": [
@@ -599,6 +607,7 @@
       "category": "pension",
       "official_url": "https://www.pfrda.org.in/web/pfrda/w/faqs/atal-pension-yojana",
       "apply_url": null,
+      "apply_at": "office",
       "phones": ["1800-110-069"],
       "last_verified_on": "2026-12-24",
       "sources": [
@@ -678,6 +687,7 @@
       "category": "savings",
       "official_url": "https://www.indiapost.gov.in/banking-services/savings",
       "apply_url": null,
+      "apply_at": "office",
       "phones": [],
       "last_verified_on": "2026-12-24",
       "sources": [
@@ -753,6 +763,7 @@
       "category": "home",
       "official_url": "https://www.pmuy.gov.in",
       "apply_url": "https://www.pmuy.gov.in/ujjwala2.html",
+      "apply_at": "both",
       "phones": ["1800-266-6696"],
       "last_verified_on": "2026-12-24",
       "needs_check": true,
@@ -855,6 +866,7 @@
       "category": "home",
       "official_url": "https://pmaymis.gov.in/PMAYMIS2_2024/PmayDefault.aspx",
       "apply_url": "https://pmaymis.gov.in/PMAYMIS2_2024/PmayDefault.aspx",
+      "apply_at": "both",
       "phones": [],
       "last_verified_on": "2026-12-24",
       "needs_check": true,
@@ -925,6 +937,91 @@
           ],
           "notes": ["उन परिवारों के लिए नहीं जिन्हें पिछले 20 साल में किसी सरकारी योजना से घर मिला है।"],
           "check_note": "कौन से काग़ज़ चाहिए, यह हर राज्य में अलग है। अपनी नगरपालिका के दफ़्तर में पूछें।"
+        }
+      }
+    },
+    {
+      "slug": "school-scholarship",
+      "category": "education",
+      "official_url": "https://scholarships.gov.in",
+      "apply_url": "https://scholarships.gov.in",
+      "apply_at": "online",
+      "phones": ["0120-6619540"],
+      "last_verified_on": "2026-12-26",
+      "needs_check": true,
+      "sources": [
+        "https://scholarships.gov.in/public/schemeGuidelines/NMMSS_FAQ.pdf",
+        "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2330936"
+      ],
+      "have_rule": null,
+      "conditions": [
+        {
+          "rule": null,
+          "en": "Your child goes to a government, government-aided or local body school.",
+          "hi": "आपका बच्चा सरकारी, सरकारी सहायता वाले या नगर निकाय के स्कूल में पढ़ता है।"
+        },
+        {
+          "rule": { "q": "family_income", "in": ["up_to_3_lakh"], "unsure": ["up_to_8_lakh"] },
+          "en": "The parents together earn at most ₹3,50,000 a year.",
+          "hi": "माता-पिता की कुल कमाई साल में ₹3,50,000 तक है।"
+        },
+        {
+          "rule": null,
+          "en": "Your child got at least 55% in class 7 (50% for SC and ST students) and passes the selection test of the state.",
+          "hi": "आपके बच्चे को कक्षा 7 में कम से कम 55% अंक मिले हैं (SC और ST के लिए 50%) और वह राज्य की चयन परीक्षा पास करता है।"
+        }
+      ],
+      "documents": [
+        {
+          "kind": "income_certificate",
+          "en": "Income certificate of the parents",
+          "hi": "माता-पिता का आय प्रमाण पत्र"
+        },
+        {
+          "kind": null,
+          "en": "Caste certificate, if your child is an SC or ST student",
+          "hi": "जाति प्रमाण पत्र, अगर बच्चा SC या ST वर्ग से है"
+        },
+        {
+          "kind": "bank_passbook",
+          "en": "Passbook of a working bank account, best linked with Aadhaar",
+          "hi": "चालू बैंक खाते की पासबुक, हो सके तो आधार से जुड़ा खाता"
+        }
+      ],
+      "texts": {
+        "en": {
+          "name": "Scholarship for school children",
+          "official_name": "National Means-cum-Merit Scholarship Scheme (NMMSS)",
+          "purpose": "Money every year, so that a child who does well in class 8 can go on to class 12.",
+          "benefits": ["₹12,000 a year for the child, from class 9 to class 12."],
+          "steps": [
+            "Ask the teacher in class 7 or 8 when the selection test of your state is, and register your child for it.",
+            "After the child is selected, fill in the form on the National Scholarship Portal. Nothing has to be uploaded.",
+            "Give the income certificate to the school. The school and the district office check the form.",
+            "Keep the application number. You need it every year to apply again."
+          ],
+          "notes": [
+            "The money is paid only into a bank account that works. Ask the bank if yours is active.",
+            "Children in private schools cannot get this scholarship."
+          ],
+          "check_note": "Please ask the school about the amount and the last date for this year. The date was 15 November for 2026-27."
+        },
+        "hi": {
+          "name": "स्कूल के बच्चों के लिए छात्रवृत्ति",
+          "official_name": "राष्ट्रीय साधन-सह-मेधा छात्रवृत्ति योजना (NMMSS)",
+          "purpose": "हर साल पैसा, ताकि कक्षा 8 में अच्छा पढ़ने वाला बच्चा कक्षा 12 तक पढ़ सके।",
+          "benefits": ["कक्षा 9 से 12 तक बच्चे को साल में ₹12,000।"],
+          "steps": [
+            "कक्षा 7 या 8 में शिक्षक से पूछें कि आपके राज्य की चयन परीक्षा कब है, और बच्चे का नाम लिखवाएँ।",
+            "बच्चा चुने जाने के बाद राष्ट्रीय छात्रवृत्ति पोर्टल पर फ़ॉर्म भरें। कुछ अपलोड नहीं करना है।",
+            "आय प्रमाण पत्र स्कूल में दें। स्कूल और ज़िला कार्यालय फ़ॉर्म की जाँच करते हैं।",
+            "आवेदन नंबर सँभालकर रखें। हर साल दोबारा आवेदन के लिए इसकी ज़रूरत होती है।"
+          ],
+          "notes": [
+            "पैसा सिर्फ़ चालू बैंक खाते में आता है। बैंक से पूछ लें कि आपका खाता चालू है।",
+            "निजी स्कूल के बच्चों को यह छात्रवृत्ति नहीं मिलती।"
+          ],
+          "check_note": "इस साल की रकम और आख़िरी तारीख़ स्कूल से पूछ लें। 2026-27 के लिए तारीख़ 15 नवंबर थी।"
         }
       }
     }

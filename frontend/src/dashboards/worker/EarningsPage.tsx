@@ -1,10 +1,11 @@
 import { useI18n } from '@/contexts/I18nContext'
 import { PageTitle } from '@/dashboards/PageStates'
 import { ConsolidatedMonthView } from '@/employment/ConsolidatedMonthView'
-import { HourlyPay } from '@/employment/HourlyPay'
+import { RowLink } from '@/components/ui/RowLink'
+import { RowList } from '@/components/ui/Section'
 import { api } from '@/services/api'
 
-/** Worker: money from all households for one month, household by household, and the pay for one hour. */
+/** Worker: money from all households for one month, household by household. */
 export function EarningsPage() {
   const { t } = useI18n()
   return (
@@ -18,7 +19,18 @@ export function EarningsPage() {
         emptyTitle={t('earnings.none')}
         emptyHint={t('earnings.noneHint')}
       />
-      <HourlyPay />
+      <RowList>
+        <li>
+          <RowLink to="/worker/pay-per-hour" title={t('hourly.title')}>
+            {t('hourly.link')}
+          </RowLink>
+        </li>
+        <li>
+          <RowLink to="/worker/help/plan" title={t('help.plan')}>
+            {t('help.planHint')}
+          </RowLink>
+        </li>
+      </RowList>
     </div>
   )
 }

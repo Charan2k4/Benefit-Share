@@ -4,8 +4,8 @@
   them first (app/cli.py): workers may show them important papers.
 * A volunteer sees open requests that fit: the kind of help, the city and the
   time. Requests in the volunteer's own areas come first.
-* No name and no number is shown before the worker has said yes, and both
-  disappear again when the help is over.
+* No name, no number and none of the worker's own words are shown before the
+  worker has said yes, and they disappear again when the help is over.
 """
 
 import uuid
@@ -14,23 +14,17 @@ from collections.abc import Iterable
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.constants import AccountStatus, HelpTime, MatchStatus, PaperHelpStatus, Role, VolunteerStatus
+from app.core.constants import AccountStatus, HelpTime, MatchStatus, PaperHelpStatus, VolunteerStatus
 from app.core.errors import ConflictError, NotFoundError
 from app.models import PaperHelpRequest, Profile, VolunteerArea, VolunteerMatch, VolunteerProfile, VolunteerSkill
 from app.models.base import utcnow
 from app.schemas.help import Contact, OpenPaperHelp, VolunteerHome, VolunteerMatchOut, VolunteerOut, VolunteerSave
-from app.services import audit
+from app.services import audit, files
 from app.services.notifications import notify
 from app.services.places import same_area, same_city
 from app.services.rate_limits import limit_action
 
 WORKER_PAGE = "/worker/help/paper-help"
-_PAGES = {
-    Role.WORKER.value: "/worker/volunteer",
-    Role.EMPLOYER.value: "/employer/volunteer",
-    Role.SOCIETY_ADMIN.value: "/society/volunteer",
-    Role.STAFFING_AGENCY.value: "/agency/volunteer",
-}
 MOST_REQUESTS = 50
 OLDER_MATCHES = 10
 LIVE = (MatchStatus.OFFERED.value, MatchStatus.ACCEPTED.value)
@@ -79,10 +73,12 @@ def volunteers_for(db: Session, request: PaperHelpRequest, most: int) -> list[Vo
 
 # --------------------------------------------------------------------------- shared with paper_help.py
 def tell(db: Session, volunteer_id: uuid.UUID, code: str, params: dict | None = None) -> None:
-    notify(db, volunteer_id, code, params, _PAGES[db.get(Profile, volunteer_id).role])
+    notify(db, volunteer_id, code, params, files.VOLUNTEER_PAGES[db.get(Profile, volunteer_id).role])
 
 
-def finish(match: VolunteerMatch, status: MatchStatus, reason: str | None = None) -> None:
+def finish(db: Session, match: VolunteerMatch, status: MatchStatus, reason: str | None = None) -> None:
+    """The help is over: papers that were shared for it are closed again."""
+    files.end_for_match(db, match.id)
     match.status = status.value
     match.closed_at = utcnow()
     match.close_reason = reason
@@ -96,7 +92,6 @@ def lock_request(db: Session, request_id: uuid.UUID) -> PaperHelpRequest | None:
 def request_fields(request: PaperHelpRequest) -> dict:
     return {
         "kind": request.kind,
-        "details": request.details,
         "city": request.city,
         "area": request.area,
         "times": times_of(request.times),
@@ -190,7 +185,8 @@ def _open_requests(db: Session, volunteer: VolunteerProfile, matches: list[Volun
 
 def _match_out(db: Session, match: VolunteerMatch) -> VolunteerMatchOut:
     contact = None
-    if match.status == MatchStatus.ACCEPTED.value:
+    accepted = match.status == MatchStatus.ACCEPTED.value
+    if accepted:
         worker = db.get(Profile, match.request.worker_id)
         contact = Contact(name=worker.full_name, phone=worker.phone)
     return VolunteerMatchOut(
@@ -198,6 +194,8 @@ def _match_out(db: Session, match: VolunteerMatch) -> VolunteerMatchOut:
         status=match.status,
         message=match.message,
         worker=contact,
+        details=match.request.details if accepted else None,
+        files=files.shared(db, match_id=match.id) if accepted else [],
         created_at=match.created_at,
         **request_fields(match.request),
     )
@@ -250,9 +248,17 @@ def _leave(
 ) -> None:
     if match.status == MatchStatus.ACCEPTED.value:
         request.status = PaperHelpStatus.OPEN.value
-    finish(match, status, reason)
+    finish(db, match, status, reason)
     name = db.get(Profile, match.volunteer_id).full_name
     notify(db, request.worker_id, "volunteer_left", {"volunteer_name": name}, WORKER_PAGE)
+
+
+def leave_all(db: Session, user_id: uuid.UUID, reason: str | None = None) -> None:
+    """Ends every offer and every running help of this volunteer. Adds to the caller's transaction."""
+    for match in db.scalars(
+        select(VolunteerMatch).where(VolunteerMatch.volunteer_id == user_id, VolunteerMatch.status.in_(LIVE))
+    ):
+        _leave(db, match.request, match, MatchStatus.WITHDRAWN, reason)
 
 
 # --------------------------------------------------------------------------- the BenefitShare team (app/cli.py)
@@ -287,10 +293,7 @@ def decide(db: Session, user_id: uuid.UUID, status: VolunteerStatus, reason: str
     volunteer.decided_at = utcnow()
     volunteer.decision_reason = reason
     if stopping:
-        for match in db.scalars(
-            select(VolunteerMatch).where(VolunteerMatch.volunteer_id == user_id, VolunteerMatch.status.in_(LIVE))
-        ):
-            _leave(db, match.request, match, MatchStatus.WITHDRAWN, reason)
+        leave_all(db, user_id, reason)
     tell(db, user_id, f"volunteer_{'approved' if status is VolunteerStatus.ACTIVE else status.value}")
     profile = db.get(Profile, user_id)
     audit.record(db, None, f"volunteer_{status.value}", "volunteer", user_id, volunteer=profile.full_name)

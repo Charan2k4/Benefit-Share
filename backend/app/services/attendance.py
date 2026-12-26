@@ -330,6 +330,20 @@ def dispute(db: Session, employer: Profile, record_id: uuid.UUID, reason: str) -
     return _save(db, record, employment)
 
 
+def reopen(db: Session, employer: Profile, record_id: uuid.UUID) -> AttendanceOut:
+    """The household confirmed too early. The record waits again, so it can be corrected."""
+    record, employment = _own_record(db, employer, record_id)
+    if record.status == CANCELLED:
+        raise _not_found()
+    if record.status == PENDING:
+        return record_out(db, record, employment)  # a second tap on a slow phone
+    if record.status != CONFIRMED:
+        raise ConflictError("These times are not confirmed.", code="attendance_not_confirmed")
+    record.status, record.decided_at, record.employer_note = PENDING, None, None
+    _log(record, employer, AttendanceAction.REOPENED)
+    return _save(db, record, employment)
+
+
 def waiting(db: Session, employer: Profile) -> list[WaitingAttendance]:
     """Finished work the household has not answered yet, by worker."""
     rows = db.execute(

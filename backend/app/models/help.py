@@ -1,5 +1,5 @@
 """Help with money (from households) and with papers (from volunteers), M8.
-Mirrors database/migrations/0010_assistance_volunteers.sql.
+Mirrors database/migrations/0010_assistance_volunteers.sql and 0012_shared_records_and_consent.sql.
 """
 
 import uuid
@@ -22,6 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.constants import (
+    AssistanceKind,
     AssistancePurpose,
     MatchStatus,
     PaperHelpKind,
@@ -31,8 +32,8 @@ from app.core.constants import (
     WorkerResponse,
     in_list,
 )
-from app.models.base import Base, TimestampMixin, utcnow, uuid_pk
-from app.models.salary import Money, WorkerResponseMixin
+from app.models.base import Base, JsonType, TimestampMixin, utcnow, uuid_pk
+from app.models.salary import Money, WorkerResponseMixin, response_checks
 
 _AMOUNT = "amount > 0 AND amount <= 10000000"
 _PLEDGE_OPEN = text("closed_at IS NULL")
@@ -50,8 +51,12 @@ class AssistanceRequest(TimestampMixin, Base):
         CheckConstraint(in_list("purpose", AssistancePurpose), name="purpose_valid"),
         CheckConstraint(_AMOUNT, name="amount_range"),
         CheckConstraint("message IS NULL OR length(message) <= 500", name="message_length"),
-        CheckConstraint("status IN ('open', 'closed')", name="status_valid"),
+        CheckConstraint("status IN ('draft', 'open', 'closed')", name="status_valid"),
         CheckConstraint("(status = 'closed') = (closed_at IS NOT NULL)", name="closed_consistency"),
+        CheckConstraint(in_list("kind", AssistanceKind), name="kind_valid"),
+        CheckConstraint("status = 'draft' OR kind = 'other' OR amount IS NOT NULL", name="amount_present"),
+        CheckConstraint("(status = 'draft') = (shared_at IS NULL)", name="shared_consistency"),
+        CheckConstraint("repay_plan IS NULL OR (kind = 'loan' AND length(repay_plan) <= 300)", name="repay_plan_valid"),
         Index("ix_assistance_requests_worker_id", "worker_id"),
     )
 
@@ -59,11 +64,16 @@ class AssistanceRequest(TimestampMixin, Base):
     worker_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("worker_profiles.user_id", ondelete="CASCADE"), nullable=False
     )
+    kind: Mapped[str] = mapped_column(Text, nullable=False, default=AssistanceKind.GIFT.value)
     purpose: Mapped[str] = mapped_column(Text, nullable=False)
-    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    amount: Mapped[Decimal | None] = mapped_column(Money)
+    repay_plan: Mapped[str | None] = mapped_column(Text)
     message: Mapped[str | None] = mapped_column(Text)
     needed_by: Mapped[date | None] = mapped_column(Date)
     status: Mapped[str] = mapped_column(Text, nullable=False, default="open")
+    shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The jobs a draft is meant for. Those homes cannot see it until it is shared.
+    draft_homes: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     client_reference: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
 
@@ -105,6 +115,7 @@ class AssistancePledge(Base):
     __table_args__ = (
         UniqueConstraint("id", "recipient_id", name="uq_assistance_pledges_id_recipient"),
         CheckConstraint(_AMOUNT, name="amount_range"),
+        CheckConstraint("amount IS NOT NULL OR note IS NOT NULL", name="has_content"),
         CheckConstraint("note IS NULL OR length(note) <= 300", name="note_length"),
         Index("ix_assistance_pledges_recipient_id", "recipient_id"),
         Index(
@@ -120,7 +131,7 @@ class AssistancePledge(Base):
     recipient_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("assistance_recipients.id", ondelete="CASCADE"), nullable=False
     )
-    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    amount: Mapped[Decimal | None] = mapped_column(Money)
     note: Mapped[str | None] = mapped_column(Text)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -143,6 +154,7 @@ class AssistanceContribution(WorkerResponseMixin, TimestampMixin, Base):
         CheckConstraint("note IS NULL OR length(note) <= 300", name="note_length"),
         CheckConstraint(in_list("worker_status", WorkerResponse), name="worker_status_valid"),
         CheckConstraint("(voided_at IS NULL) = (void_reason IS NULL)", name="void_consistency"),
+        *response_checks(),
         Index("ix_assistance_contributions_pledge_id", "pledge_id"),
     )
 

@@ -11,7 +11,7 @@ export function ChooseLanguagePage() {
       <Logo />
       <h1 className="space-y-1">
         {SUPPORTED_LANGUAGES.map((language) => (
-          <span key={language.code} lang={language.code} className="block text-2xl font-bold">
+          <span key={language.code} lang={language.code} className="block text-2xl font-semibold">
             {language.prompt}
           </span>
         ))}
@@ -23,7 +23,7 @@ export function ChooseLanguagePage() {
             type="button"
             lang={language.code}
             onClick={() => setLanguage(language.code)}
-            className="flex min-h-20 w-full items-center justify-center rounded-2xl border-2 border-brand-700 bg-white px-6 text-2xl font-bold text-brand-800 hover:bg-brand-50 active:bg-brand-100"
+            className="flex min-h-20 w-full items-center justify-center rounded-lg border-2 border-brand-700 bg-white px-6 text-2xl font-semibold text-brand-800 hover:bg-brand-50 active:bg-brand-100"
           >
             {language.label}
           </button>

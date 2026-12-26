@@ -3,16 +3,17 @@ because every function receives the caller's own Profile from the auth layer."""
 
 from sqlalchemy.orm import Session
 
-from app.core.constants import Role
-from app.core.errors import NotFoundError, ValidationFailedError
+from app.core.constants import TERMS_VERSION, Role
+from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.models import EmployerProfile, Profile, WorkerProfile
+from app.models.base import utcnow
 from app.repositories.profiles import ProfileRepository
 from app.repositories.societies import SocietyRepository
 from app.schemas.profile import EmployerProfileUpdate, ProfileUpdate, WorkerProfileUpdate
-from app.services import society_homes
+from app.services import roster, society_homes
 
 # Columns that must never be set to NULL even if the client sends null.
-_REQUIRED = {"full_name", "preferred_language"}
+_REQUIRED = {"full_name", "preferred_language", "share_location", "allow_invitations"}
 
 
 def _apply(target: object, changes: dict) -> None:
@@ -36,6 +37,21 @@ def update_account(db: Session, profile: Profile, update: ProfileUpdate) -> Prof
     return profile
 
 
+def accept_terms(db: Session, profile: Profile, version: str) -> Profile:
+    """The person agrees to exactly the text they were shown."""
+    if version != TERMS_VERSION:
+        raise ConflictError("The terms have changed. Please open the page again.", code="terms_changed")
+    if profile.needs_terms:
+        note_terms(profile)
+        db.commit()
+        db.refresh(profile)
+    return profile
+
+
+def note_terms(profile: Profile) -> None:
+    profile.terms_version, profile.terms_accepted_at = TERMS_VERSION, utcnow()
+
+
 def get_worker_details(db: Session, profile: Profile) -> WorkerProfile:
     worker = ProfileRepository(db).get_worker(profile.id)
     if worker is None:
@@ -45,7 +61,12 @@ def get_worker_details(db: Session, profile: Profile) -> WorkerProfile:
 
 def update_worker(db: Session, profile: Profile, update: WorkerProfileUpdate) -> WorkerProfile:
     worker = get_worker_details(db, profile)
+    wanted = worker.allow_invitations
     _apply(worker, update.model_dump(exclude_unset=True))
+    if worker.allow_invitations != wanted:
+        # Unanswered invitations appear or disappear for the worker. The organisation is not told.
+        db.flush()
+        (roster.link_invitations if worker.allow_invitations else roster.unlink_invitations)(db, profile)
     db.commit()
     db.refresh(worker)
     return worker

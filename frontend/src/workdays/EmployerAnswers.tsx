@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { RowList, Section } from '@/components/ui/Card'
+import { RowList, Section } from '@/components/ui/Section'
 import { ReasonForm } from '@/components/ui/ReasonForm'
 import { useI18n } from '@/contexts/I18nContext'
 import { useSubmit } from '@/hooks/useSubmit'
@@ -22,8 +22,9 @@ function LeaveRequestRow({ leave, onAnswered }: { leave: Leave; onAnswered: () =
   return (
     <li className="space-y-3 py-4">
       <div>
-        <p className="text-lg font-bold">{leave.name}</p>
+        <p className="text-lg font-semibold">{leave.name}</p>
         <p>{formatDays(leave.start_date, leave.end_date, language)}</p>
+        {leave.reason_kind && <p className="text-muted">{t(`leave.kind.${leave.reason_kind}`)}</p>}
         {leave.reason && <p className="text-muted">{t('record.theirNote', { note: leave.reason })}</p>}
       </div>
       {refusing ? (
@@ -77,7 +78,7 @@ export function WaitingDays({ groups, onAnswered }: { groups: WaitingAttendance[
     <Section title={t('requests.attendance')} description={t('days.noSalaryChange')}>
       {groups.map((group) => (
         <div key={group.employment_id} className="space-y-3">
-          <h3 className="text-lg font-bold">{group.worker_name}</h3>
+          <h3 className="text-lg font-semibold">{group.worker_name}</h3>
           <RowList>
             {group.records.map((record) => (
               <li key={record.id} className="space-y-1 py-4">

@@ -37,6 +37,18 @@ def agree(client, employer, job_id, *slots, start=START, grace=15):
     assert response.status_code == 200, response.text
 
 
+def change_times(client, employer, worker, job_id, *slots, start):
+    """Times that are agreed already change only when both sides say yes."""
+    body = {"slots": list(slots), "effective_from": start.isoformat()}
+    path = f"{API}/employments/{job_id}/schedule-changes"
+    asked = client.post(path, json=body, headers=employer.headers)
+    assert asked.status_code == 200, asked.text
+    change = asked.json()["schedule_change"]["id"]
+    answered = client.post(f"{path}/{change}/answer", json={"accept": True}, headers=worker.headers)
+    assert answered.status_code == 200, answered.text
+    return answered.json()
+
+
 def check_in(client, worker, job_id):
     return client.post(f"{API}/worker/attendance/check-in", json={"employment_id": job_id}, headers=worker.headers)
 
@@ -356,9 +368,9 @@ def test_new_times_do_not_make_anyone_late_afterwards(client, job, clock):
     agree(client, employer, job_id, {**MORNINGS, "start_time": "09:00", "end_time": "12:00"})
     assert arrive(client, clock, worker, job_id, MONDAY, 9)["late_minutes"] == 0
     clock(MONDAY, 10)
-    agree(client, employer, job_id, MORNINGS, start=MONDAY)  # "from today", entered at 10:00
+    change_times(client, employer, worker, job_id, MORNINGS, start=MONDAY)  # "from today", entered at 10:00
     monday = next(d for d in month(client, worker, job_id)["days"] if d["day"] == MONDAY.isoformat())["entries"][0]
-    assert monday["visits"] == [{"start_time": "08:00", "end_time": "11:00"}]
+    assert monday["visits"] == [{"start_time": "08:00", "end_time": "11:00", "overlaps": []}]
     assert monday["records"][0]["late_minutes"] == 0
 
 
@@ -419,7 +431,7 @@ def test_no_false_alarm(client, db, expected, clock, reason):
         client.post(f"{API}/employer/holidays", json={"title": "Family trip", **days}, headers=employer.headers)
     elif reason == "new times":
         clock(TUESDAY, 8, 10)
-        agree(client, employer, job_id, {**MORNINGS, "start_time": "07:00"}, start=TUESDAY)
+        change_times(client, employer, worker, job_id, {**MORNINGS, "start_time": "07:00"}, start=TUESDAY)
     else:
         db.execute(text("delete from attendance_changes"))
         db.execute(text("delete from attendance_records"))
@@ -480,7 +492,7 @@ def test_the_calendar_shows_every_household_but_only_to_the_worker(client, job, 
     assert {j["name"] for j in mine["jobs"]} == {"Kumar family", "Meena Shah"}
     by_day = {d["day"]: d["entries"] for d in mine["days"]}
     assert len(by_day["2026-12-14"]) == 1 and len(by_day["2026-12-15"]) == 2
-    assert by_day["2026-12-15"][0]["visits"] == [{"start_time": "08:00", "end_time": "11:00"}]
+    assert by_day["2026-12-15"][0]["visits"] == [{"start_time": "08:00", "end_time": "11:00", "overlaps": []}]
     assert "2026-12-13" not in by_day  # Sunday
     theirs = client.get(f"{API}/employer/calendar?month=2026-12", headers=employer.headers).json()
     assert [j["name"] for j in theirs["jobs"]] == ["Lakshmi Devi"]

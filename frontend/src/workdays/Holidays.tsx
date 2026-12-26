@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { RowList, Section } from '@/components/ui/Card'
+import { RowList, Section } from '@/components/ui/Section'
 import { Disclosure } from '@/components/ui/Disclosure'
 import { SelectField, TextField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'

@@ -2,6 +2,7 @@
 import { apiDownload, apiRequest } from '@/services/apiClient'
 import { assistanceApi } from '@/services/assistanceApi'
 import { helpApi } from '@/services/helpApi'
+import { recordsApi } from '@/services/recordsApi'
 import { societyApi } from '@/services/societyApi'
 import { workdaysApi } from '@/services/workdaysApi'
 import type {
@@ -12,8 +13,9 @@ import type {
   ConnectionStatus,
   ConsolidatedMonth,
   CreatedInvitation,
+  Delivery,
+  DemoPerson,
   EmploymentDetail,
-  EmploymentLetter,
   EmploymentSalaryOverview,
   EmploymentSummary,
   HouseholdPreview,
@@ -31,14 +33,17 @@ import type {
   MeResponse,
   MessagePreferences,
   MessageTopic,
+  MonthlyPlacements,
   OrganisationApplication,
   OrganisationKind,
   PendingInvitation,
   Placement,
+  PlannedPlacement,
   Profile,
   PublicRole,
   RecoveryRequest,
   ReplacementRequest,
+  Role,
   RosterWorker,
   Society,
   SocietyDashboardData,
@@ -59,6 +64,7 @@ export interface OnboardingInput {
   account_type: PublicRole
   full_name: string
   preferred_language: string
+  accept_terms: boolean
   /** Employers only. A worker's number is the one confirmed with the SMS code. */
   phone?: string | null
   /** Workers only. */
@@ -82,9 +88,12 @@ export interface ApplicationInput {
 
 export interface PlacementInput {
   roster_id: string
-  household_code: string
+  /** Null for the answer to a replacement request: then the household is already known. */
+  household_code: string | null
   work_description: string
   work_schedule: string | null
+  /** 1 = Monday … 7 = Sunday */
+  work_days: number[] | null
   start_date: string | null
   message: string | null
   replacement_request_id: string | null
@@ -102,14 +111,14 @@ export const api = {
   withdrawApplication: () => apiRequest<void>('/onboarding/application/withdraw', { method: 'POST' }),
   askForOldAccount: (body: { full_name: string; old_phone: string; details: string | null }) =>
     apiRequest<RecoveryRequest>('/onboarding/recovery', { method: 'POST', body }),
-  onboardSocietyAdmin: (body: AccountDetailsInput & { invitation_token: string }) =>
+  onboardSocietyAdmin: (body: AccountDetailsInput & { invitation_token: string; accept_terms: boolean }) =>
     apiRequest<Profile>('/onboarding/society-admin', { method: 'POST', body }),
   checkInvitation: (token: string) =>
     apiRequest<InvitationCheck>('/invitations/validate', { method: 'POST', body: { token }, auth: false }),
 
   workerDashboard: () => apiRequest<WorkerDashboardData>('/worker/dashboard'),
   workerProfile: () => apiRequest<{ profile: Profile; worker: WorkerDetails }>('/worker/profile'),
-  updateWorkerProfile: (body: { general_location: string | null; profile_information: string | null }) =>
+  updateWorkerProfile: (body: Partial<Pick<WorkerDetails, 'general_location' | 'profile_information' | 'share_location' | 'allow_invitations'>>) =>
     apiRequest<WorkerDetails>('/worker/profile', { method: 'PATCH', body }),
 
   employerDashboard: () => apiRequest<EmployerDashboardData>('/employer/dashboard'),
@@ -145,8 +154,12 @@ export const api = {
   workerEmployments: () => apiRequest<EmploymentSummary[]>('/worker/employments'),
   acknowledgeEmployment: (id: string) => apiRequest<EmploymentDetail>(`/worker/employments/${id}/acknowledge`, { method: 'POST' }),
   workerEarnings: (month: string) => apiRequest<ConsolidatedMonth>(`/worker/earnings?month=${month}`),
-  respondToRecord: (kind: 'transactions' | 'advances', id: string, body: { response: 'acknowledged' | 'disputed'; note: string | null }) =>
-    apiRequest<{ id: string; worker_status: string }>(`/worker/salary-records/${kind}/${id}/respond`, { method: 'POST', body }),
+  /** `received_amount`: "I got a different amount", only together with "disputed". */
+  respondToRecord: (
+    kind: 'transactions' | 'advances',
+    id: string,
+    body: { response: 'acknowledged' | 'disputed'; note: string | null; received_amount: string | null },
+  ) => apiRequest<{ id: string; worker_status: string }>(`/worker/salary-records/${kind}/${id}/respond`, { method: 'POST', body }),
 
   // ---------------------------------------------------------------- M4: employment (employer)
   employerRequests: (status?: ConnectionStatus) =>
@@ -161,6 +174,8 @@ export const api = {
     body: {
       work_description?: string
       start_date?: string
+      /** Only after the work has ended. */
+      end_date?: string
       payment_day?: number | null
       confirm_details: true
     },
@@ -171,10 +186,7 @@ export const api = {
 
   // ---------------------------------------------------------------- shared by both parties
   employment: (id: string) => apiRequest<EmploymentDetail>(`/employments/${id}`),
-  endEmployment: (id: string, body: { end_date: string; reason: string | null }) =>
-    apiRequest<EmploymentDetail>(`/employments/${id}/end`, { method: 'POST', body }),
   employmentSalary: (id: string) => apiRequest<EmploymentSalaryOverview>(`/employments/${id}/salary`),
-  employmentLetter: (id: string) => apiRequest<EmploymentLetter>(`/employments/${id}/letter`),
   salaryStatement: (id: string, month: string) => apiRequest<SalaryStatement>(`/employments/${id}/statement?month=${month}`),
   downloadStatementCsv: (id: string, month: string) =>
     apiDownload(`/employments/${id}/statement.csv?month=${month}`, `salary-statement-${month}.csv`),
@@ -239,14 +251,20 @@ export const api = {
     apiRequest<HouseholdPreview>('/agency/households/preview', { method: 'POST', body: { code } }),
   agencyPlacements: () => apiRequest<Placement[]>('/agency/placements'),
   proposePlacement: (body: PlacementInput) => apiRequest<Placement>('/agency/placements', { method: 'POST', body }),
-  placementLeave: (id: string, body: { leave_from: string; leave_until: string | null }) =>
+  /** `find_stand_in` opens the replacement request in the same step. */
+  placementLeave: (id: string, body: { leave_from: string; leave_until: string | null; find_stand_in: boolean; note: string | null }) =>
     apiRequest<Placement>(`/agency/placements/${id}/leave`, { method: 'POST', body }),
   placementBack: (id: string) => apiRequest<Placement>(`/agency/placements/${id}/back`, { method: 'POST' }),
   endPlacement: (id: string, reason: string | null) =>
     apiRequest<Placement>(`/agency/placements/${id}/end`, { method: 'POST', body: { reason } }),
-  agencyReplacements: () => apiRequest<ReplacementRequest[]>('/agency/replacement-requests'),
+  setPlacementDays: (id: string, workDays: number[]) =>
+    apiRequest<Placement>(`/agency/placements/${id}/days`, { method: 'PUT', body: { work_days: workDays } }),
+  agencyReplacements: (closed = false) => apiRequest<ReplacementRequest[]>(`/agency/replacement-requests?closed=${closed}`),
   refuseReplacement: (id: string, reason: string | null) =>
     apiRequest<ReplacementRequest>(`/agency/replacement-requests/${id}/refuse`, { method: 'POST', body: { reason } }),
+  agencyWorkingToday: () => apiRequest<PlannedPlacement[]>('/agency/working-today'),
+  agencyMonth: (month: string) => apiRequest<MonthlyPlacements>(`/agency/reports/monthly?month=${month}`),
+  downloadAgencyMonth: (month: string) => apiDownload(`/agency/reports/monthly.csv?month=${month}`, `placements-${month}.csv`),
   agencyHistory: (offset = 0) => apiRequest<HistoryEntry[]>(`/agency/history?offset=${offset}`),
 
   // ---------------------------------------------------------------- notifications
@@ -255,9 +273,15 @@ export const api = {
   markNotificationRead: (id: string) => apiRequest<void>(`/notifications/${id}/read`, { method: 'POST' }),
   markAllNotificationsRead: () => apiRequest<void>('/notifications/read-all', { method: 'POST' }),
   messagePreferences: () => apiRequest<MessagePreferences>('/notifications/preferences'),
-  updateMessagePreferences: (body: { whatsapp_on: boolean } & Record<MessageTopic, boolean>) =>
+  updateMessagePreferences: (body: Pick<MessagePreferences, 'whatsapp_on' | 'sms_on' | MessageTopic>) =>
     apiRequest<MessagePreferences>('/notifications/preferences', { method: 'PUT', body }),
+  deliveries: () => apiRequest<Delivery[]>('/notifications/deliveries'),
 
+  // ---------------------------------------------------------------- the demo website
+  demoPeople: () => apiRequest<DemoPerson[]>('/demo/people', { auth: false }),
+  startDemo: (role: Role) => apiRequest<{ access_token: string; expires_at: string }>('/demo/session', { method: 'POST', body: { role }, auth: false }),
+
+  ...recordsApi,
   ...workdaysApi,
   ...helpApi,
   ...assistanceApi,

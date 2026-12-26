@@ -1,6 +1,6 @@
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, RowList, Section, SectionHeader } from '@/components/ui/Card'
+import { Block, RowList, Section, SectionHeader } from '@/components/ui/Section'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { StatusText } from '@/components/ui/Status'
 import { useI18n } from '@/contexts/I18nContext'
@@ -69,7 +69,7 @@ export function MySociety({ view, onChanged }: Props) {
   if (!view.society || !view.status || view.status === 'waiting_household') return null
   const known = view.workers.filter((link) => link.status === 'confirmed')
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('mySociety.title')} />
       <StatusText tone={view.status === 'confirmed' ? 'success' : 'warning'} className="text-base">
         {t(`mySociety.${view.status}`, { society: view.society })}
@@ -88,6 +88,6 @@ export function MySociety({ view, onChanged }: Props) {
           </ul>
         </div>
       )}
-    </Card>
+    </Block>
   )
 }

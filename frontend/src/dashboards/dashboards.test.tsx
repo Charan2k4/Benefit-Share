@@ -22,6 +22,8 @@ const api = vi.hoisted(() => ({
   markNotificationRead: vi.fn(),
   messagePreferences: vi.fn(),
   updateMessagePreferences: vi.fn(),
+  deliveries: vi.fn(async () => []),
+  updateWorkerConsent: vi.fn(),
 }))
 vi.mock('@/services/api', () => ({ api }))
 
@@ -33,10 +35,13 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-/** What the server says when WhatsApp is not set up there. */
+/** What the server says when neither WhatsApp nor SMS is set up there. */
 const preferences = {
   whatsapp_available: false,
   whatsapp_test_mode: false,
+  sms_available: false,
+  sms_test_mode: false,
+  sms_on: false,
   phone_verified: true,
   whatsapp_on: false,
   work: true,
@@ -56,20 +61,44 @@ describe('worker home', () => {
     expect(screen.getByRole('link', { name: /add the area where you work/i })).toHaveAttribute('href', '/worker/profile')
     expect(screen.getByText('You have not joined a household yet.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Join a household' })).toHaveAttribute('href', '/worker/work')
-    expect(headings()).toEqual(['For you', 'My households'])
-    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
+    expect(headings()).toEqual(['Please check'])
+    // No empty table of zeros while there is nothing to count.
+    expect(screen.queryByText('Still to come')).not.toBeInTheDocument()
   })
 
-  it('shows alerts, then money, then households, in one sentence each', async () => {
-    api.workerDashboard.mockResolvedValue({ ...workerDashboard, households: [employmentSummary], this_month: consolidatedMonth, notifications })
+  it('starts with the money: agreed, received, still to come, and the next work day', async () => {
+    api.workerDashboard.mockResolvedValue({
+      ...workerDashboard,
+      households: [employmentSummary],
+      this_month: consolidatedMonth,
+      next_workday: { day: '2026-12-16', visits: [{ name: 'Kumar family', start_time: '08:00', end_time: '11:00' }] },
+      notifications,
+    })
     renderWithProviders(<WorkerDashboard />, { auth: signedInAs('worker') })
-    expect(await screen.findByText('You will get ₹4,000 more this month.')).toBeInTheDocument()
-    expect(screen.getByText('You have received ₹7,500 so far.')).toBeInTheDocument()
-    expect(screen.getByText(/ravi kumar paid you ₹7,000 for december 2026/i)).toBeInTheDocument()
-    expect(screen.getByText('Homes you work in: 1')).toBeInTheDocument()
-    expect(headings()).toEqual(['For you', 'Your money', 'My households'])
-    // Details are on their own pages, not repeated on Home.
-    expect(screen.queryByText('Cooking and cleaning')).not.toBeInTheDocument()
+    const figure = async (label: string) => (await screen.findByText(label)).nextSibling
+    expect(await figure('Agreed for December 2026')).toHaveTextContent('₹12,000')
+    // ₹7,000 was recorded, but only ₹5,000 of it is confirmed by the worker.
+    expect(await figure('Received so far')).toHaveTextContent('₹5,000')
+    expect(await figure('Still to come')).toHaveTextContent('₹6,000')
+    expect(screen.getByText('₹2,000 is recorded as paid. Did you get it?')).toBeInTheDocument()
+    expect(screen.getByText(/these amounts come from the records in this app/i)).toBeInTheDocument()
+    expect(screen.getByText(/16 dec.*8:00 am/i)).toBeInTheDocument()
+    expect(headings()).toEqual(['Please check', 'My households', 'New messages'])
+    // With one home its amounts are already at the top of the page.
+    expect(screen.queryByText(/is still to come\.$/)).not.toBeInTheDocument()
+  })
+
+  it('shows the amount of each home when there is more than one', async () => {
+    const [row] = consolidatedMonth.rows
+    const second = { ...employmentSummary, id: 'emp-2', employer: { ...employmentSummary.employer!, household_name: 'Reddy family' } }
+    api.workerDashboard.mockResolvedValue({
+      ...workerDashboard,
+      households: [employmentSummary, second],
+      this_month: { ...consolidatedMonth, rows: [row, { ...row, employment_id: 'emp-2', household_name: 'Reddy family', summary: { ...row.summary, to_receive: '0.00' } }] },
+    })
+    renderWithProviders(<WorkerDashboard />, { auth: signedInAs('worker') })
+    expect(await screen.findByRole('link', { name: /kumar family.*₹6,000 of ₹12,000 is still to come/i })).toHaveAttribute('href', '/worker/work/emp-1')
+    expect(screen.getByRole('link', { name: /reddy family.*you received the full ₹12,000/i })).toBeInTheDocument()
   })
 
   it('says that a request is waiting instead of asking to join again', async () => {
@@ -84,8 +113,8 @@ describe('worker home', () => {
     api.workerDashboard.mockResolvedValue({ ...workerDashboard, households: [employmentSummary], this_month: consolidatedMonth })
     renderWithProviders(<WorkerDashboard />, { auth: signedInAs('worker') })
     expect(await screen.findByRole('heading', { level: 1, name: /नमस्ते, Lakshmi/ })).toBeInTheDocument()
-    expect(document.body.textContent).toMatch(/₹4,000/)
-    expect(document.body.textContent).not.toMatch(/You will get|Your money/)
+    expect(document.body.textContent).toMatch(/₹6,000/)
+    expect(document.body.textContent).not.toMatch(/Still to come|Received so far|My households/)
   })
 
   it('shows a retry option when loading fails', async () => {
@@ -112,11 +141,23 @@ describe('employer home', () => {
   })
 
   it('says what is left to pay this month', async () => {
-    api.employerDashboard.mockResolvedValue({ ...employerDashboard, connected_workers: [employmentSummary], this_month: consolidatedMonth })
+    api.employerDashboard.mockResolvedValue({
+      ...employerDashboard,
+      connected_workers: [employmentSummary],
+      this_month: consolidatedMonth,
+      leave_requests: 2,
+      letters_to_create: 1,
+      days_confirmed: 9,
+    })
     renderWithProviders(<EmployerDashboard />, { auth: signedInAs('employer') })
     expect(await screen.findByText('You still need to pay ₹4,000 this month.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Record a payment' })).toHaveAttribute('href', '/employer/workers')
-    expect(screen.getByText('People who work in your home: 1')).toBeInTheDocument()
+    const count = (label: string) => screen.getByText(label).parentElement
+    expect(count('Workers now')).toHaveTextContent('1')
+    expect(count('Workers you still have to pay')).toHaveTextContent('1')
+    expect(count('Leave requests')).toHaveTextContent('2')
+    expect(count('Letters to create')).toHaveTextContent('1')
+    expect(count('Work days confirmed')).toHaveTextContent('9')
   })
 })
 
@@ -125,10 +166,23 @@ describe('society home', () => {
     api.societyDashboard.mockResolvedValue(societyDashboard)
     renderWithProviders(<SocietyDashboard />, { auth: signedInAs('society_admin') })
     expect(await screen.findByRole('heading', { name: 'Green Meadows' })).toBeInTheDocument()
-    expect(screen.getByText('Homes in your society').nextSibling).toHaveTextContent('3')
-    expect(screen.getByText('Workers on your list').nextSibling).toHaveTextContent('6')
+    expect(screen.getByText('Homes in your society').parentElement).toHaveTextContent('3')
+    expect(screen.getByText('Workers on your list').parentElement).toHaveTextContent('6')
     expect(screen.getByRole('link', { name: 'Open the monthly report' })).toHaveAttribute('href', '/society/report')
     expect(document.body.textContent).not.toMatch(/₹/)
+  })
+
+  it('lists the police checks that end soon, with a link to the worker', async () => {
+    api.societyDashboard.mockResolvedValue({
+      ...societyDashboard,
+      ending_checks: [
+        { worker_id: 'w-1', worker: 'Lakshmi Devi', valid_until: '2027-01-05', expired: false },
+        { worker_id: 'w-2', worker: 'Suresh Babu', valid_until: '2026-12-01', expired: true },
+      ],
+    })
+    renderWithProviders(<SocietyDashboard />, { auth: signedInAs('society_admin') })
+    expect(await screen.findByRole('link', { name: /lakshmi devi.*5 jan 2027/i })).toHaveAttribute('href', '/society/workers/w-1')
+    expect(screen.getByRole('link', { name: /suresh babu.*1 dec 2026/i })).toHaveAttribute('href', '/society/workers/w-2')
   })
 })
 
@@ -176,7 +230,8 @@ describe('worker profile', () => {
     renderWithProviders(<WorkerProfilePage />, { auth: signedInAs('worker') })
     await screen.findByLabelText(/area where you work/i)
     await waitFor(() => expect(api.messagePreferences).toHaveBeenCalled())
-    expect(screen.queryByText('Messages on WhatsApp')).not.toBeInTheDocument()
+    expect(screen.queryByText('Messages outside the app')).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /whatsapp|sms/i })).not.toBeInTheDocument()
   })
 
   it('switches WhatsApp messages on only when the worker asks, then lets them choose topics', async () => {
@@ -184,15 +239,15 @@ describe('worker profile', () => {
     api.messagePreferences.mockResolvedValue({ ...preferences, whatsapp_available: true, whatsapp_test_mode: true })
     api.updateMessagePreferences.mockImplementation(async (body: object) => ({ ...preferences, whatsapp_available: true, whatsapp_test_mode: true, ...body }))
     renderWithProviders(<WorkerProfilePage />, { auth: signedInAs('worker') })
-    const main = await screen.findByRole('checkbox', { name: 'Send me messages on WhatsApp' })
+    const main = await screen.findByRole('checkbox', { name: /^send me messages on whatsapp/i })
     expect(main).not.toBeChecked()
     expect(screen.getByText(/nothing is really sent/i)).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: 'Salary and payments' })).not.toBeInTheDocument()
 
     await user.click(main)
-    expect(api.updateMessagePreferences).toHaveBeenCalledWith({ whatsapp_on: true, work: true, money: true, leave: true, help: true })
+    expect(api.updateMessagePreferences).toHaveBeenCalledWith({ whatsapp_on: true, sms_on: false, work: true, money: true, leave: true, help: true })
     await user.click(await screen.findByRole('checkbox', { name: 'Salary and payments' }))
-    expect(api.updateMessagePreferences).toHaveBeenLastCalledWith({ whatsapp_on: true, work: true, money: false, leave: true, help: true })
+    expect(api.updateMessagePreferences).toHaveBeenLastCalledWith({ whatsapp_on: true, sms_on: false, work: true, money: false, leave: true, help: true })
     expect(await screen.findByRole('checkbox', { name: 'Salary and payments' })).not.toBeChecked()
   })
 
@@ -210,7 +265,7 @@ describe('shared layout', () => {
     { to: '/worker/profile', label: 'Profile', icon: null },
   ]
   const renderLayout = () =>
-    renderWithProviders(<DashboardLayout nav={nav} roleLabel="Worker" notificationsPath="/worker/notifications" />, {
+    renderWithProviders(<DashboardLayout nav={nav} roleLabel="Worker" base="/worker" />, {
       auth: signedInAs('worker'),
       route: '/worker/dashboard',
     })

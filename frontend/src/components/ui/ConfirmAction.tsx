@@ -34,7 +34,7 @@ export function ConfirmAction({ label, explain, action, onDone, flush }: Confirm
     )
   }
   return (
-    <div role="group" aria-label={label} className="w-full space-y-3 rounded-xl border border-sand-200 bg-sand-50 p-4">
+    <div role="group" aria-label={label} className="w-full space-y-3 rounded-lg border border-terracotta-500 bg-white p-4">
       {explain && <p>{explain}</p>}
       {error && <Alert tone="error">{error}</Alert>}
       <div className="flex flex-wrap gap-3">

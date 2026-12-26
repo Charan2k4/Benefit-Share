@@ -61,6 +61,8 @@ export default defineConfig(({ mode, command }) => {
       include: ['src/**/*.test.{ts,tsx}'],
       setupFiles: ['./src/test/setup.ts'],
       css: false,
+      // Long forms are typed key by key; with all files running at once that takes longer than 5 seconds.
+      testTimeout: 20_000,
       // Tests must never reach a real Supabase project.
       env: { VITE_SUPABASE_URL: '', VITE_SUPABASE_ANON_KEY: '', VITE_SUPABASE_PUBLISHABLE_KEY: '', VITE_API_BASE_URL: '' },
     },

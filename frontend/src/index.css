@@ -1,15 +1,51 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. A calm, warm palette: deep teal for trust and action,
- * soft sand backgrounds instead of stark white, marigold for attention.
+ * Fonts come with the app, so every phone shows the same letters and no other
+ * company sees who opens it. A phone downloads only the files whose characters
+ * are on the page: Devanagari never loads for somebody who reads English.
+ */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0, U+20-7E, U+A0-AC, U+AE-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF;
+}
+/* Every amount has a rupee sign: it comes from the small Devanagari font below, not from this large file. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+100-130, U+132-151, U+154-2BA, U+2BD-2C5, U+2C7-2CC, U+2CE-2D7, U+2DD-2FF, U+1E00-1EFF, U+2020;
+}
+@font-face {
+  font-family: "Noto Sans Devanagari Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+2BC, U+900-97F, U+1CD0-1CF9, U+200B-200D, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF;
+}
+
+/*
+ * Design tokens. Five colours, and lighter or darker steps of them for lines,
+ * hover and text:
+ *   Forest green #263D38   headings, buttons, links
+ *   Warm sand    #E8E2D5   lines and quiet areas
+ *   Off-white    #F8F6F0   the page
+ *   Terracotta   #B66D4D   what needs attention (lines and icons; its text is darker, to stay readable)
+ *   Charcoal     #454B50   text
  *
  * The type scale is larger than Tailwind's default on purpose: many users read
  * on small, low-cost phones. Nothing in the app is smaller than 14px, and
  * normal text is 18px. Line heights leave room for Devanagari vowel signs.
  */
 @theme {
-  --font-sans: "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", Roboto, sans-serif;
+  --font-sans: "Inter Variable", "Noto Sans Devanagari Variable", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
   --text-xs: 0.875rem;
   --text-xs--line-height: 1.35rem;
@@ -28,33 +64,42 @@
   --text-4xl: 2.5rem;
   --text-4xl--line-height: 3.1rem;
 
-  --color-brand-50: #eef8f6;
-  --color-brand-100: #d5eeea;
-  --color-brand-200: #abddd4;
-  --color-brand-300: #78c4b8;
-  --color-brand-400: #47a597;
-  --color-brand-500: #2a887b;
-  --color-brand-600: #1d6e63;
-  --color-brand-700: #0f5b52;
-  --color-brand-800: #0c4a43;
-  --color-brand-900: #0a3b36;
+  --color-brand-50: #edf1ee;
+  --color-brand-100: #dce4e0;
+  --color-brand-200: #bccac4;
+  --color-brand-300: #93a8a0;
+  --color-brand-400: #67817a;
+  --color-brand-500: #486159;
+  --color-brand-600: #34504a;
+  --color-brand-700: #263d38;
+  --color-brand-800: #1d302c;
+  --color-brand-900: #152320;
 
-  --color-sand-50: #fdfaf5;
-  --color-sand-100: #f8f1e6;
-  --color-sand-200: #efe2cc;
-  --color-sand-300: #e2cfae;
+  --color-sand-50: #f8f6f0;
+  --color-sand-100: #f1ede3;
+  --color-sand-200: #e8e2d5;
+  --color-sand-300: #d5ccb9;
 
-  --color-ink: #1f2a2e;
-  --color-muted: #48585d;
+  --color-ink: #454b50;
+  --color-muted: #5e6469;
+  /* Edges of fields that can be filled in: 3:1 against white. */
+  --color-edge: #8b9094;
 
-  --color-marigold-50: #fef8e8;
-  --color-marigold-100: #fdefc9;
-  --color-marigold-500: #d99a06;
-  --color-marigold-800: #7a5109;
+  --color-terracotta-50: #faf2ed;
+  --color-terracotta-100: #f2dfd5;
+  --color-terracotta-500: #b66d4d;
+  --color-terracotta-800: #7c4228;
 
-  /* Bars for money in and out. Checked: different for colour-blind readers too, 3:1 against white. */
-  --color-money-in: #0d9488;
-  --color-money-out: #c77d0a;
+  --color-danger-50: #fbefed;
+  --color-danger-200: #e9c4bd;
+  --color-danger-600: #b3402f;
+  --color-danger-700: #9c3324;
+  --color-danger-800: #82291c;
+  --color-danger-900: #6a2217;
+
+  /* Bars for money in and out: far apart in lightness, so colour-blind readers see the difference too. */
+  --color-money-in: #263d38;
+  --color-money-out: #b66d4d;
 }
 
 @layer base {
@@ -69,8 +114,19 @@
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
   }
+  h1,
+  h2,
+  h3 {
+    @apply text-brand-700;
+  }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-brand-600;
+  }
+}
+
+@media print {
+  body {
+    background: white;
   }
 }
 

@@ -1,5 +1,5 @@
 /** Joining and logging in, for all four kinds of accounts. */
-import { emailLink, enterPhoneAndCode, expect, joinAsAgency, joinAsEmployer, joinAsSociety, joinAsWorker, newEmail, newPhone, PASSWORD, SMS_CODE, test } from './support'
+import { agreeToTerms, emailLink, enterPhoneAndCode, expect, joinAsAgency, joinAsEmployer, joinAsSociety, joinAsWorker, joinWithEmail, newEmail, newPhone, PASSWORD, SMS_CODE, test } from './support'
 
 test('a worker chooses a language, joins with a mobile number and stays logged in', async ({ device }) => {
   const page = await device(null)
@@ -20,7 +20,11 @@ test('a worker chooses a language, joins with a mobile number and stays logged i
   await expect(page.getByText(/This code is not correct/)).toBeVisible()
   await page.getByLabel('Type the code from the SMS').fill(SMS_CODE)
 
+  // Whoever came through "I work in homes" is not asked again who they are.
   await page.getByLabel('What is your name?').fill('Lakshmi Devi')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByText('Please tick the box first.')).toBeVisible()
+  await agreeToTerms(page)
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { name: 'Namaste, Lakshmi' })).toBeVisible()
   await expect(page).toHaveURL(/\/worker\/dashboard$/)
@@ -56,9 +60,18 @@ test('the language can be changed on a phone after logging in, and is remembered
   await expect(other.getByRole('heading', { name: 'नमस्ते, Lakshmi' })).toBeVisible()
 })
 
+test('an employer joins with a mobile number and gives it only once', async ({ device }) => {
+  const page = await device()
+  const phone = await joinAsEmployer(page)
+  await expect(page).toHaveURL(/\/employer\/dashboard$/)
+  await page.goto('/employer/profile')
+  await expect(page.getByRole('main')).toContainText(new RegExp(phone.replace(/^(.{5})/, '$1 ?')))
+  await expect(page.getByText('This number is verified.')).toBeVisible()
+})
+
 test('an employer confirms the email, logs in, and can choose a new password', async ({ device }) => {
   const page = await device()
-  const email = await joinAsEmployer(page)
+  const email = await joinWithEmail(page)
   await expect(page).toHaveURL(/\/employer\/dashboard$/)
   await page.goto('/employer/profile')
   await page.getByRole('main').getByRole('button', { name: 'Log out' }).click()

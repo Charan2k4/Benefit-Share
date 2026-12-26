@@ -104,6 +104,9 @@ PUBLIC = {
     "GET /health/ready",
     "POST /invitations/validate",
     "GET /passport/{token}",
+    # Only with DEMO_MODE on: names of sample accounts and a session that can only read.
+    "GET /demo/people",
+    "POST /demo/session",
     "GET /schemes",
     "GET /schemes/{slug}",
     "GET /webhooks/whatsapp",

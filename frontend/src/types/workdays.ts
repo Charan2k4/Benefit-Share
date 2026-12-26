@@ -5,10 +5,17 @@ export interface Visit {
   start_time: string
   /** Earlier than the start: the visit ends on the next day. */
   end_time: string
+  /** Only for the worker: other homes that expect the worker at the same time. */
+  overlaps: string[]
+}
+
+export interface NextWorkday {
+  day: string
+  visits: { employment_id: string; name: string; start_time: string; end_time: string }[]
 }
 
 export type AttendanceStatus = 'pending' | 'confirmed' | 'disputed' | 'cancelled'
-export type AttendanceAction = 'checked_in' | 'checked_out' | 'added' | 'corrected' | 'cancelled' | 'confirmed' | 'disputed'
+export type AttendanceAction = 'checked_in' | 'checked_out' | 'added' | 'corrected' | 'cancelled' | 'confirmed' | 'disputed' | 'reopened'
 
 export interface AttendanceChange {
   action: AttendanceAction
@@ -97,6 +104,7 @@ export interface WaitingAttendance {
 }
 
 export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
+export type LeaveReason = 'sick' | 'family' | 'personal' | 'other'
 
 export interface Leave {
   id: string
@@ -104,6 +112,7 @@ export interface Leave {
   name: string
   start_date: string
   end_date: string
+  reason_kind: LeaveReason | null
   reason: string | null
   status: LeaveStatus
   response_note: string | null

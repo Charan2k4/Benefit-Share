@@ -6,7 +6,7 @@ so a missing credential fails loudly instead of silently using a fake one.
 
 from functools import lru_cache
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,8 +35,9 @@ class Settings(BaseSettings):
     # Only for projects still on the legacy shared HS256 JWT secret. Leave empty for
     # projects using asymmetric JWT signing keys (verified via the public JWKS).
     supabase_jwt_secret: str = ""
-    # OPTIONAL and backend only: lets the operator move an account to a new phone
-    # number (python -m app.cli approve-recovery). Nothing else uses it.
+    # OPTIONAL and backend only: moves an account to a new phone number
+    # (python -m app.cli approve-recovery) and removes the login and the files of a
+    # closed account. Nothing else uses it.
     supabase_secret_key: SecretStr = SecretStr("")
 
     # --- Database -----------------------------------------------------------------
@@ -69,6 +70,21 @@ class Settings(BaseSettings):
     whatsapp_verify_token: SecretStr = SecretStr("")
     whatsapp_api_version: str = Field(default="v27.0", pattern=r"^v\d+\.\d+$")
 
+    # --- SMS (Twilio Programmable Messaging) -------------------------------------------
+    # The same three modes as WhatsApp. This is NOT for the login codes: Supabase sends
+    # those with the provider set in its own dashboard.
+    sms_mode: str = Field(default="off", pattern="^(off|dry-run|live)$")
+    twilio_account_sid: str = ""
+    twilio_auth_token: SecretStr = SecretStr("")
+    # A Messaging Service (MG...) or a number (+...).
+    twilio_sender: str = ""
+
+    # --- Demo -------------------------------------------------------------------------
+    # true: a separate demo website. Visitors choose a sample account without a password
+    # and can look at everything but change nothing. Needs its own Supabase project and
+    # refuses to start with ENVIRONMENT=production.
+    demo_mode: bool = False
+
     # --- Reminders ------------------------------------------------------------------
     # true: this process also creates reminders and sends queued messages every minute.
     # false: run `python -m app.cli run-jobs` from a scheduler instead.
@@ -89,6 +105,12 @@ class Settings(BaseSettings):
             if value.startswith(prefix):
                 return "postgresql+psycopg://" + value[len(prefix) :]
         return value
+
+    @model_validator(mode="after")
+    def _demo_is_never_production(self) -> "Settings":
+        if self.demo_mode and self.environment == "production":
+            raise ValueError("DEMO_MODE needs its own project. It cannot run with ENVIRONMENT=production.")
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -114,6 +136,16 @@ class Settings(BaseSettings):
             "WHATSAPP_ACCESS_TOKEN": self.whatsapp_access_token.get_secret_value(),
             "WHATSAPP_APP_SECRET": self.whatsapp_app_secret.get_secret_value(),
             "WHATSAPP_VERIFY_TOKEN": self.whatsapp_verify_token.get_secret_value(),
+        }
+        return [name for name, value in required.items() if not value]
+
+    @property
+    def sms_missing(self) -> list[str]:
+        """Names of the settings that live SMS sending still needs."""
+        required = {
+            "TWILIO_ACCOUNT_SID": self.twilio_account_sid,
+            "TWILIO_AUTH_TOKEN": self.twilio_auth_token.get_secret_value(),
+            "TWILIO_SENDER": self.twilio_sender,
         }
         return [name for name, value in required.items() if not value]
 

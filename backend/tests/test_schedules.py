@@ -145,15 +145,16 @@ def test_visits_right_after_each_other_are_fine(client, job):
     assert agree(client, employer, employment_id, MORNINGS, {**MORNINGS, "start_time": "11:00", "end_time": "12:00"})
 
 
-def test_new_times_keep_the_old_ones_and_ask_the_worker_again(client, db, job):
+def test_first_times_come_from_the_household_and_ask_the_worker_again(client, db, job):
     worker, employer, employment_id = job
     client.post(f"{API}/worker/employments/{employment_id}/acknowledge", headers=worker.headers)
-    agree(client, employer, employment_id, MORNINGS, start=add_months(this_month(), -1))
-    changed = agree(client, employer, employment_id, {**MORNINGS, "start_time": "09:00"})
-    assert changed.json()["worker_acknowledged_at"] is None
-    assert changed.json()["schedule"]["slots"][0]["start_time"] == "09:00"
-    assert db.query(WorkSchedule).count() == 2  # history is kept
-    assert notification_codes(client, worker).count("schedule_changed") == 2
+    first = agree(client, employer, employment_id, MORNINGS, start=add_months(this_month(), -1))
+    assert first.json()["worker_acknowledged_at"] is None
+    assert notification_codes(client, worker).count("schedule_changed") == 1
+    # From here on nobody changes the times alone.
+    refused = agree(client, employer, employment_id, {**MORNINGS, "start_time": "09:00"})
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "schedule_needs_agreement")
+    assert db.query(WorkSchedule).count() == 1
 
 
 def test_times_can_be_agreed_while_approving(client, onboard):

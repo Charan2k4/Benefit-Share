@@ -4,7 +4,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { cn } from '@/utils/cn'
 
 const controlClasses =
-  'block w-full rounded-xl border bg-white px-4 text-base text-ink placeholder:text-muted/70 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200 disabled:bg-sand-100 disabled:text-muted'
+  'block w-full rounded-lg border bg-white px-4 text-base text-ink placeholder:text-muted/70 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200 disabled:bg-sand-100 disabled:text-muted'
 
 interface WrapperProps {
   id: string
@@ -31,7 +31,7 @@ function FieldWrapper({ id, label, hint, error, optional, children }: WrapperPro
         </p>
       )}
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm font-medium text-red-700">
+        <p id={`${id}-error`} role="alert" className="text-sm font-medium text-danger-700">
           {tMaybe(error)}
         </p>
       )}
@@ -67,14 +67,14 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
           type={isPassword && visible ? 'text' : type}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy(id, hint, error)}
-          className={cn(controlClasses, 'min-h-12', error ? 'border-red-600' : 'border-sand-300', isPassword && 'pr-12', className)}
+          className={cn(controlClasses, 'min-h-12', error ? 'border-danger-600' : 'border-edge', isPassword && 'pr-12', className)}
           {...rest}
         />
         {isPassword && (
           <button
             type="button"
             onClick={() => setVisible((v) => !v)}
-            className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-muted hover:text-ink"
+            className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg text-muted hover:text-ink"
             aria-label={visible ? t('common.hidePassword') : t('common.showPassword')}
           >
             {visible ? <EyeOff className="size-5" aria-hidden /> : <Eye className="size-5" aria-hidden />}
@@ -105,7 +105,7 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(funct
         id={id}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(id, hint, error)}
-        className={cn(controlClasses, 'min-h-12 pr-10', error ? 'border-red-600' : 'border-sand-300', className)}
+        className={cn(controlClasses, 'min-h-12 pr-10', error ? 'border-danger-600' : 'border-edge', className)}
         {...rest}
       >
         {options.map((option) => (
@@ -138,7 +138,7 @@ export const TextAreaField = forwardRef<HTMLTextAreaElement, TextAreaFieldProps>
         rows={rows}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(id, hint, error)}
-        className={cn(controlClasses, 'py-3', error ? 'border-red-600' : 'border-sand-300', className)}
+        className={cn(controlClasses, 'py-3', error ? 'border-danger-600' : 'border-edge', className)}
         {...rest}
       />
     </FieldWrapper>

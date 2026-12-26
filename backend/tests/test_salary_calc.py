@@ -24,18 +24,26 @@ def arrangement(amount, effective, created=0):
     )
 
 
-def txn(kind, amount, month=DEC, voided=False, advance_id=None):
+def txn(kind, amount, month=DEC, voided=False, advance_id=None, answer="acknowledged"):
     return SimpleNamespace(
         transaction_type=kind,
         amount=Decimal(amount),
         period_month=month,
         voided_at=datetime.now(UTC) if voided else None,
         advance_id=advance_id,
+        worker_status=answer,
     )
 
 
 def advance(amount, given_on=DEC, status="outstanding"):
-    return SimpleNamespace(id=uuid.uuid4(), amount=Decimal(amount), given_on=given_on, voided_at=None, status=status)
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        amount=Decimal(amount),
+        given_on=given_on,
+        voided_at=None,
+        status=status,
+        worker_status="acknowledged",
+    )
 
 
 def test_specification_example():

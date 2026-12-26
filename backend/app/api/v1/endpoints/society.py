@@ -63,12 +63,13 @@ def update_society(update: SocietyUpdate, profile: SocietyAdminProfileDep, db: D
 @router.get("/dashboard", response_model=SocietyDashboard)
 def society_dashboard(profile: SocietyAdminProfileDep, db: DbSession) -> SocietyDashboard:
     society = society_service.get_admin_society(db, profile)
-    stats, alerts = society_service.society_overview(db, society)
+    stats, alerts, ending = society_service.society_overview(db, society)
     return SocietyDashboard(
         profile=ProfileOut.model_validate(profile),
         society=SocietyOut.model_validate(society),
         stats=stats,
         alerts=alerts,
+        ending_checks=ending,
         notifications=notification_service.list_for(db, profile.id, limit=5),
     )
 

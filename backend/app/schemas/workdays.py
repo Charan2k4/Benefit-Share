@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.core.constants import LeaveReason
 from app.schemas.common import ClockTime, StrictModel, optional_text, required_text
 
 
@@ -79,6 +80,7 @@ class LeaveCreate(Dates):
     """One request per household: each family answers for itself."""
 
     employment_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=20)]
+    reason_kind: LeaveReason | None = None
     reason: optional_text(300) = None
 
 
@@ -96,6 +98,20 @@ class HolidayCreate(Dates):
 class VisitOut(BaseModel):
     start_time: str  # "08:00"
     end_time: str
+    # Only for the worker: other homes that expect the worker at the same time.
+    overlaps: list[str] = []
+
+
+class NextVisit(BaseModel):
+    employment_id: uuid.UUID
+    name: str
+    start_time: str
+    end_time: str
+
+
+class NextWorkday(BaseModel):
+    day: date
+    visits: list[NextVisit]
 
 
 class AttendanceChangeOut(BaseModel):
@@ -188,6 +204,7 @@ class LeaveOut(BaseModel):
     name: str  # the household (for a worker) or the worker (for a household)
     start_date: date
     end_date: date
+    reason_kind: str | None
     reason: str | None
     status: str
     response_note: str | None

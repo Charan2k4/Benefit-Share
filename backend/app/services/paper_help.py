@@ -87,6 +87,7 @@ def home(db: Session, worker: Profile) -> PaperHelpHome:
             PaperHelpOut(
                 id=request.id,
                 status=request.status,
+                details=request.details,
                 created_at=request.created_at,
                 closed_at=request.closed_at,
                 offers=_offers(db, request),
@@ -141,7 +142,7 @@ def _my_match(db: Session, worker: Profile, match_id: uuid.UUID) -> tuple[Volunt
 
 
 def _turn_down(db: Session, match: VolunteerMatch) -> None:
-    finish(match, MatchStatus.DECLINED)
+    finish(db, match, MatchStatus.DECLINED)
     tell(db, match.volunteer_id, "volunteer_not_needed")
 
 
@@ -174,7 +175,7 @@ def decline(db: Session, worker: Profile, match_id: uuid.UUID) -> PaperHelpHome:
 
 
 def _end(db: Session, worker: Profile, match: VolunteerMatch, reason: str | None) -> None:
-    finish(match, MatchStatus.ENDED, reason)
+    finish(db, match, MatchStatus.ENDED, reason)
     tell(db, match.volunteer_id, "paper_help_ended", {"worker_name": worker.full_name})
 
 
@@ -197,15 +198,26 @@ def close(db: Session, worker: Profile, request_id: uuid.UUID, *, done: bool) ->
         return home(db, worker)
     if done and request.status != PaperHelpStatus.MATCHED.value:
         raise ConflictError("Nobody has helped with this request yet.", code="nobody_helped_yet")
+    _close(db, worker, request, done=done)
+    db.commit()
+    return home(db, worker)
+
+
+def close_all(db: Session, worker: Profile) -> None:
+    """The worker closes the account. Adds to the caller's transaction."""
+    for request in _requests(db, worker):
+        if request.status in _OPEN:
+            _close(db, worker, request, done=False)
+
+
+def _close(db: Session, worker: Profile, request: PaperHelpRequest, *, done: bool) -> None:
     for match in request.matches:
         if match.status == MatchStatus.OFFERED.value:
             _turn_down(db, match)
         elif match.status == MatchStatus.ACCEPTED.value and done:
-            finish(match, MatchStatus.DONE)
+            finish(db, match, MatchStatus.DONE)
             tell(db, match.volunteer_id, "paper_help_done", {"worker_name": worker.full_name})
         elif match.status == MatchStatus.ACCEPTED.value:
             _end(db, worker, match, None)
     request.status = (PaperHelpStatus.DONE if done else PaperHelpStatus.CANCELLED).value
     request.closed_at = utcnow()
-    db.commit()
-    return home(db, worker)

@@ -2,7 +2,7 @@
 import { checkPage, checkPages } from './pages'
 import { agreeOnWork, expect, joinAsWorker, openHousehold, test } from './support'
 
-const HELP = ['', '/schemes', '/questions', '/papers', '/money', '/savings', '/passport', '/money-help', '/paper-help'].map((path) => `/worker/help${path}`)
+const HELP = ['', '/schemes', '/questions', '/papers', '/copies', '/money', '/plan', '/savings', '/passport', '/money-help', '/paper-help'].map((path) => `/worker/help${path}`)
 
 test('help pages before anything is filled in', async ({ device }) => {
   const page = await device()
@@ -13,6 +13,7 @@ test('help pages before anything is filled in', async ({ device }) => {
 })
 
 test('a worker finds schemes, plans money and shows the passport', async ({ device }) => {
+  test.setTimeout(240_000)
   const home = await device()
   const phone = await device()
 
@@ -24,7 +25,23 @@ test('a worker finds schemes, plans money and shows the passport', async ({ devi
     await home.getByRole('button', { name: 'Salary paid' }).click()
     await home.getByLabel('Amount (₹)').fill('7000')
     await home.getByRole('button', { name: 'Save', exact: true }).click()
+    // The person and the amount once more, before it is written down.
+    await expect(home.getByText('You paid Lakshmi Devi')).toBeVisible()
+    await home.getByRole('button', { name: 'Yes, save' }).click()
     await expect(home.getByText('Saved. The worker will be asked to check it.')).toBeVisible()
+  })
+
+  await test.step('the payment counts as received only after the worker says so', async () => {
+    await phone.goto('/worker/dashboard')
+    await expect(phone.getByText('₹7,000 is recorded as paid. Did you get it?')).toBeVisible()
+    await phone.goto('/worker/earnings')
+    await phone.goto('/worker/work')
+    await phone.getByRole('link', { name: /Kumar family/ }).click()
+    await phone.getByRole('button', { name: 'Yes, correct' }).click()
+    await expect(phone.getByText('You said this is correct.')).toBeVisible()
+    const month = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' }).slice(0, 7)
+    await checkPage(phone, `${new URL(phone.url()).pathname.replace('/worker/work/', '/documents/employment/')}/statement/${month}`, 'worker-statement-paid')
+    await expect(phone.locator('body')).toContainText('Confirmed by both')
   })
 
   await test.step('a few answers are enough to see which schemes may suit', async () => {
@@ -58,12 +75,12 @@ test('a worker finds schemes, plans money and shows the passport', async ({ devi
     await phone.goto('/worker/help/papers')
     await expect(phone.getByRole('checkbox', { checked: true })).toHaveCount(1)
     await phone.goto('/worker/help/schemes')
-    await expect(phone.getByText('You have applied.')).toBeVisible()
+    await expect(phone.getByRole('region', { name: 'Schemes I noted' }).getByText('You have applied.')).toBeVisible()
     return path
   })
 
   await test.step('the money plan counts the payment and what the worker writes down', async () => {
-    await phone.goto('/worker/help/money')
+    await phone.goto('/worker/help/plan')
     await expect(phone.getByText('You have ₹7,000 left this month.')).toBeVisible()
     await phone.getByRole('button', { name: 'I spent money' }).click()
     await phone.getByText('Food', { exact: true }).click()
@@ -89,6 +106,9 @@ test('a worker finds schemes, plans money and shows the passport', async ({ devi
 
   await test.step('a new household opens the passport without an account, until the link is stopped', async () => {
     await phone.goto('/worker/help/passport')
+    await phone.getByText('Kumar family: Cooking and cleaning').click()
+    await phone.getByRole('button', { name: 'See how it looks' }).click()
+    await expect(phone.getByText('This is what people see')).toBeVisible()
     await phone.getByLabel(/Who is it for/).fill('Mrs. Rao')
     await phone.getByRole('button', { name: 'Make a link' }).click()
     const link = await phone.getByText(/^http.*\/passport\//).innerText()
@@ -102,7 +122,8 @@ test('a worker finds schemes, plans money and shows the passport', async ({ devi
 
     await phone.getByRole('button', { name: 'Stop this link' }).click()
     await phone.getByRole('group', { name: 'Stop this link' }).getByRole('button', { name: 'Stop this link' }).click()
-    await expect(phone.getByText('Does not work any more.')).toBeVisible()
+    await expect(phone.getByText(/^You stopped it on/)).toBeVisible()
+    await expect(phone.getByText('Your link is ready')).toBeHidden()
     await stranger.reload()
     await expect(stranger.getByText('Ask the worker for a new link.')).toBeVisible()
   })

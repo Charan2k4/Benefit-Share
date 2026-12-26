@@ -6,6 +6,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.constants import OrganisationKind, PlacementStatus, Role, RosterStatus
+from app.core.dates import business_today, month_start
 from app.core.errors import NotFoundError
 from app.models import AgencyProfile, AgencyServiceArea, Profile
 from app.schemas.dashboard import AgencyDashboard, DashboardAlert
@@ -73,16 +74,17 @@ def dashboard(db: Session, profile: Profile) -> AgencyDashboard:
     agency = get_agency(db, profile)
     organisation = as_organisation(db, profile)
     listed = roster.entries(db, organisation)
-    all_placements = placements.for_agency(db, profile.id)
+    all_placements = placements.for_agency(db, profile.id, limit=None)
     replacements = placements.open_replacements(db, profile.id)
+    today = business_today()
+    running = [p for p in all_placements if p.status in placements.RUNNING]
 
     def count(status: PlacementStatus) -> int:
         return sum(1 for p in all_placements if p.status == status.value)
 
     by_household: dict = defaultdict(list)
-    for placement in all_placements:
-        if placement.status in placements.RUNNING:
-            by_household[placement.employer_id].append(placements.placement_out(db, placement, Role.STAFFING_AGENCY))
+    for placement in running:
+        by_household[placement.employer_id].append(placements.placement_out(db, placement, Role.STAFFING_AGENCY))
 
     on_list = sum(1 for entry in listed if entry.status == RosterStatus.ACTIVE.value)
     alerts: list[DashboardAlert] = []
@@ -92,7 +94,36 @@ def dashboard(db: Session, profile: Profile) -> AgencyDashboard:
                 code="agency_replacements",
                 level="warning",
                 params={"count": len(replacements)},
-                link="/agency/placements",
+                link="/agency/replacements",
+            )
+        )
+    alerts += [
+        DashboardAlert(
+            code="agency_leave_over",
+            level="warning",
+            params={"worker": placements.names(db, p)["worker"], "last_date": p.leave_until.isoformat()},
+            link="/agency/placements",
+        )
+        for p in running
+        if p.leave_until is not None and p.leave_until < today
+    ]
+    alerts += [
+        DashboardAlert(
+            code="agency_stand_in_over",
+            level="warning",
+            params={"worker": placements.names(db, p)["worker"], "last_date": p.stand_in_until.isoformat()},
+            link="/agency/placements",
+        )
+        for p in running
+        if p.stand_in_until is not None and p.stand_in_until < today
+    ]
+    if days_missing := sum(p.work_days is None for p in running):
+        alerts.append(
+            DashboardAlert(
+                code="agency_days_missing",
+                level="info",
+                params={"count": days_missing},
+                link="/agency/working-today",
             )
         )
     if not listed:
@@ -109,6 +140,8 @@ def dashboard(db: Session, profile: Profile) -> AgencyDashboard:
             on_leave=count(PlacementStatus.ON_LEAVE),
             waiting_for_household=count(PlacementStatus.ACCEPTED),
             open_replacements=len(replacements),
+            working_today=placements.count_planned(all_placements, today),
+            placed_this_month=placements.count_placed(all_placements, month_start(today)),
         ),
         households=[
             HouseholdPlacements(household=items[0].household, placements=items) for items in by_household.values()

@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, RowList, Section, SectionHeader } from '@/components/ui/Card'
+import { Block, RowList, Section, SectionHeader } from '@/components/ui/Section'
 import { Choices } from '@/components/ui/Choices'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Disclosure } from '@/components/ui/Disclosure'
@@ -21,6 +21,7 @@ import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
 import type { ApplicationNote, ApplicationStatus, SchemeDetail, SchemeMatch } from '@/types/api'
 import { formatDate, todayIso } from '@/utils/money'
+import { daysAgo } from '@/workdays/text'
 import { blankToNull } from '@/utils/validation'
 
 const MATCH_TONE: Record<SchemeMatch, StatusTone> = { suits: 'success', maybe: 'warning', have: 'success', not_now: 'neutral' }
@@ -30,20 +31,23 @@ function Fits({ fits }: { fits: boolean | null }) {
   const { t } = useI18n()
   const [Icon, color, label] =
     fits === null
-      ? [CircleHelp, 'text-marigold-800', t('scheme.fitsUnknown')]
+      ? [CircleHelp, 'text-terracotta-800', t('scheme.fitsUnknown')]
       : fits
-        ? [CircleCheck, 'text-emerald-700', t('scheme.fits')]
-        : [CircleX, 'text-red-700', t('scheme.fitsNot')]
+        ? [CircleCheck, 'text-brand-600', t('scheme.fits')]
+        : [CircleX, 'text-danger-700', t('scheme.fitsNot')]
   return <Icon role="img" aria-label={label} className={`mt-0.5 size-6 shrink-0 ${color}`} />
 }
 
-const STATUSES = ['planned', 'applied', 'approved', 'rejected'] as const
+const STATUSES = ['planned', 'applied', 'papers_needed', 'approved', 'rejected'] as const
+/** While something is still open, the app can remind the worker to ask again. */
+const isOpen = (status: ApplicationStatus | null) => status === 'planned' || status === 'applied' || status === 'papers_needed'
 
 function MyApplication({ slug, saved, onChanged }: { slug: string; saved: ApplicationNote | null; onChanged: (note: ApplicationNote | null) => void }) {
   const { t } = useI18n()
   const [status, setStatus] = useState<ApplicationStatus | null>(saved?.status ?? null)
   const [day, setDay] = useState(saved?.applied_on ?? '')
   const [note, setNote] = useState(saved?.note ?? '')
+  const [remind, setRemind] = useState(saved?.follow_up_on ?? '')
   const [missing, setMissing] = useState(false)
   const [done, setDone] = useState(false)
   const { busy, error, run } = useSubmit()
@@ -52,7 +56,14 @@ function MyApplication({ slug, saved, onChanged }: { slug: string; saved: Applic
     event.preventDefault()
     setMissing(status === null)
     if (status === null) return
-    const result = await run(() => api.saveApplication(slug, { status, applied_on: status === 'planned' ? null : day || null, note: blankToNull(note) }))
+    const body = {
+      status,
+      applied_on: status === 'planned' ? null : day || null,
+      note: blankToNull(note),
+      // A day that has passed was already used for a reminder.
+      follow_up_on: isOpen(status) && remind > todayIso() ? remind : null,
+    }
+    const result = await run(() => api.saveApplication(slug, body))
     if (result) {
       setDone(true)
       onChanged(result)
@@ -62,11 +73,12 @@ function MyApplication({ slug, saved, onChanged }: { slug: string; saved: Applic
     setStatus(null)
     setDay('')
     setNote('')
+    setRemind('')
     setDone(false)
     onChanged(null)
   }
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('scheme.mine')} description={t('scheme.mineHint')} />
       <form onSubmit={submit} onChange={() => setDone(false)} noValidate className="space-y-4">
         <Choices
@@ -80,6 +92,17 @@ function MyApplication({ slug, saved, onChanged }: { slug: string; saved: Applic
         {status !== null && status !== 'planned' && (
           <TextField label={t('application.date')} type="date" optional max={todayIso()} value={day} onChange={(event) => setDay(event.target.value)} />
         )}
+        {isOpen(status) && (
+          <TextField
+            label={t('application.remind')}
+            hint={t('application.remindHint')}
+            type="date"
+            optional
+            min={daysAgo(todayIso(), -1)}
+            value={remind}
+            onChange={(event) => setRemind(event.target.value)}
+          />
+        )}
         <TextField label={t('application.note')} hint={t('application.noteHint')} optional maxLength={300} value={note} onChange={(event) => setNote(event.target.value)} />
         {error && <Alert tone="error">{error}</Alert>}
         {done && <Alert tone="success">{t('profile.saved')}</Alert>}
@@ -92,7 +115,7 @@ function MyApplication({ slug, saved, onChanged }: { slug: string; saved: Applic
           <ConfirmAction flush label={t('application.remove')} action={() => api.deleteApplication(slug)} onDone={remove} />
         </div>
       )}
-    </Card>
+    </Block>
   )
 }
 
@@ -156,7 +179,7 @@ function SchemeView({ saved }: { saved: SchemeDetail }) {
         </RowList>
       </Section>
 
-      <Section title={t('scheme.steps')}>
+      <Section title={t('scheme.steps')} description={scheme.apply_at ? t(`scheme.applyAt.${scheme.apply_at}`) : t('scheme.applyAt.unknown')}>
         <ol className="list-decimal space-y-2 pl-6">
           {scheme.steps.map((step) => (
             <li key={step}>{step}</li>
@@ -164,7 +187,7 @@ function SchemeView({ saved }: { saved: SchemeDetail }) {
         </ol>
         {scheme.notes.length > 0 && (
           <div>
-            <h3 className="font-bold">{t('scheme.notes')}</h3>
+            <h3 className="font-semibold">{t('scheme.notes')}</h3>
             <div className="mt-2">
               <Bullets items={scheme.notes} />
             </div>

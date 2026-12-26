@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.constants import SUPPORTED_LANGUAGES, DocumentKind, SchemeCategory
+from app.core.constants import SUPPORTED_LANGUAGES, ApplyAt, DocumentKind, SchemeCategory
 from app.models import WelfareScheme, WelfareSchemeText
 from app.schemas.welfare import Answers
 
@@ -92,6 +92,7 @@ class SchemeData(_Strict):
     category: SchemeCategory
     official_url: OfficialUrl
     apply_url: OfficialUrl | None
+    apply_at: ApplyAt
     phones: list[Annotated[str, Field(pattern=r"^[0-9-]{4,15}$")]]
     sources: Annotated[list[OfficialUrl], Field(min_length=1)]
     last_verified_on: date
@@ -137,6 +138,7 @@ def _write(scheme: WelfareScheme, data: SchemeData, position: int) -> None:
     scheme.position = position
     scheme.official_url = data.official_url
     scheme.apply_url = data.apply_url
+    scheme.apply_at = data.apply_at.value
     scheme.phones = data.phones
     scheme.sources = data.sources
     scheme.last_verified_on = data.last_verified_on

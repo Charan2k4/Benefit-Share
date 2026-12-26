@@ -1,23 +1,24 @@
 import { useState, type FormEvent } from 'react'
+import { AidFacts } from '@/assistance/AidFacts'
 import { Contributions } from '@/assistance/Contributions'
-import { Quote } from '@/assistance/HelpParts'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { RowList, Section } from '@/components/ui/Card'
+import { RowList, Section } from '@/components/ui/Section'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Disclosure } from '@/components/ui/Disclosure'
 import { SelectField, TextField } from '@/components/ui/Field'
 import { StatusText } from '@/components/ui/Status'
 import { useI18n } from '@/contexts/I18nContext'
+import { SharedCopies } from '@/files/SharedCopies'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
 import type { PaymentMethod, SharedAid } from '@/types/api'
 import { newClientReference } from '@/utils/clientRef'
 import { firstName } from '@/utils/format'
-import { formatDate, formatMoney, isPositive, parseAmount, PAYMENT_METHODS, todayIso } from '@/utils/money'
+import { formatMoney, isPositive, parseAmount, PAYMENT_METHODS, todayIso } from '@/utils/money'
 import { blankToNull } from '@/utils/validation'
 
-const formBox = 'space-y-4 rounded-xl border border-sand-200 bg-sand-50 p-4'
+const formBox = 'space-y-4 border-l-2 border-brand-700 pl-4'
 
 function FormButtons({ label, busy, onCancel }: { label: string; busy: boolean; onCancel: () => void }) {
   const { t } = useI18n()
@@ -74,6 +75,28 @@ function PromiseForm({ aid, onSaved, onCancel }: FormProps) {
   )
 }
 
+/** Help that is not money: the household writes what it can do. */
+function OfferForm({ aid, onSaved, onCancel }: FormProps) {
+  const { t } = useI18n()
+  const { busy, error, run } = useSubmit()
+  const [words, setWords] = useState(aid.promise_note ?? '')
+  const [missing, setMissing] = useState(false)
+  const name = firstName(aid.worker_name)
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    const note = blankToNull(words)
+    setMissing(!note)
+    if (note && (await run(() => api.promiseMoney(aid.id, { amount: null, note })))) onSaved()
+  }
+  return (
+    <form onSubmit={submit} noValidate className={formBox}>
+      <TextField label={t('give.howHelp')} maxLength={300} value={words} onChange={(event) => setWords(event.target.value)} error={missing ? t('validation.required') : undefined} />
+      {error && <Alert tone="error">{error}</Alert>}
+      <FormButtons label={t('give.tell', { name })} busy={busy} onCancel={onCancel} />
+    </form>
+  )
+}
+
 function GiveForm({ aid, onSaved, onCancel }: FormProps) {
   const { t } = useI18n()
   const { busy, error, run } = useSubmit()
@@ -115,6 +138,7 @@ function Aid({ aid, onChanged }: { aid: SharedAid; onChanged: () => void }) {
   const [mode, setMode] = useState<null | 'promise' | 'give'>(null)
   const money = (value: string) => ({ amount: formatMoney(value, language) })
   const name = firstName(aid.worker_name)
+  const isMoney = aid.kind !== 'other'
   const [given, promised, missing] = [isPositive(aid.given), isPositive(aid.promised), isPositive(aid.still_needed)]
   const done = () => {
     setMode(null)
@@ -123,24 +147,29 @@ function Aid({ aid, onChanged }: { aid: SharedAid; onChanged: () => void }) {
   return (
     <li className="space-y-3 py-4">
       <div>
-        <p className="text-lg font-bold">{t('give.asks', { name: aid.worker_name })}</p>
-        <p>
-          {t(`aid.${aid.purpose}`)}: {formatMoney(aid.amount, language)}
-        </p>
-        {aid.open && aid.needed_by && <p className="text-sm text-muted">{t('aid.until', { date: formatDate(aid.needed_by, language) })}</p>}
+        <p className="text-lg font-semibold">{t('give.asks', { name: aid.worker_name })}</p>
+        <AidFacts {...aid} needed_by={aid.open ? aid.needed_by : null} />
+        {aid.kind === 'loan' && aid.open && <p className="mt-2 text-sm text-muted">{t('give.loanHint')}</p>}
       </div>
-      {aid.message && <Quote>{aid.message}</Quote>}
+      <SharedCopies files={aid.files} />
       <div>
         {given && <StatusText tone="success">{t('give.given', money(aid.given))}</StatusText>}
         {promised && <StatusText tone="success">{t(given ? 'give.more' : 'give.promised', money(aid.promised))}</StatusText>}
+        {!isMoney && aid.offered && <StatusText tone="success">{t('give.offered', { note: aid.promise_note ?? '' })}</StatusText>}
         {aid.open && aid.declined && <StatusText>{t('give.declined')}</StatusText>}
-        <StatusText>{!aid.open ? t('give.closed') : missing ? t('give.missing', money(aid.still_needed)) : t('give.covered')}</StatusText>
+        {!aid.open && <StatusText>{t('give.closed')}</StatusText>}
+        {aid.open && aid.still_needed !== null && <StatusText>{missing ? t('give.missing', money(aid.still_needed)) : t('give.covered')}</StatusText>}
       </div>
       <Contributions items={aid.contributions} viewer="employer" onChanged={onChanged} />
 
-      {mode === 'promise' && <PromiseForm aid={aid} onSaved={done} onCancel={() => setMode(null)} />}
+      {mode === 'promise' && (isMoney ? <PromiseForm aid={aid} onSaved={done} onCancel={() => setMode(null)} /> : <OfferForm aid={aid} onSaved={done} onCancel={() => setMode(null)} />)}
       {mode === 'give' && <GiveForm aid={aid} onSaved={done} onCancel={() => setMode(null)} />}
-      {mode === null && (
+      {mode === null && !isMoney && aid.open && (
+        <Button variant={aid.offered ? 'secondary' : 'primary'} onClick={() => setMode('promise')}>
+          {t(aid.offered ? 'give.changeOffer' : 'give.want')}
+        </Button>
+      )}
+      {mode === null && isMoney && (
         <div className="flex flex-wrap gap-3">
           {aid.open && missing && !promised && <Button onClick={() => setMode('promise')}>{t('give.want')}</Button>}
           <Button variant={promised ? 'primary' : 'secondary'} onClick={() => setMode('give')}>
@@ -153,11 +182,11 @@ function Aid({ aid, onChanged }: { aid: SharedAid; onChanged: () => void }) {
           )}
         </div>
       )}
-      {mode === null && aid.open && (promised || !aid.declined) && (
+      {mode === null && aid.open && (aid.offered || !aid.declined) && (
         <ConfirmAction
           flush
-          label={t(promised ? 'give.takeBack' : 'give.no')}
-          explain={t(promised ? 'give.takeBackAsk' : 'give.noAsk', { name })}
+          label={t(aid.offered ? 'give.takeBack' : 'give.no')}
+          explain={t(aid.offered ? 'give.takeBackAsk' : 'give.noAsk', { name })}
           action={() => api.declineMoneyHelp(aid.id)}
           onDone={onChanged}
         />

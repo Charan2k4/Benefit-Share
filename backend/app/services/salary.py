@@ -4,7 +4,9 @@ Guarantees
 * Only the employer of an employment can create or void its money records.
   The worker can only acknowledge or dispute them. Society admins have no access.
 * Salary changes are appended (history kept); records are voided, never edited
-  or deleted.
+  or deleted. Every answer about a record is kept in `record_events`.
+* A payment that the household writes down is not proof that the money arrived.
+  It counts for the worker only after the worker confirmed it.
 * No overpayment: payments + advance deductions for a month can never exceed
   what is due for that month. Extra money must be recorded as a bonus.
 * No duplicates: every write carries a client_reference. Re-sending it returns
@@ -19,13 +21,14 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.constants import AdvanceStatus, EmploymentStatus, Role, TransactionType, WorkerResponse
+from app.core.constants import AdvanceStatus, EmploymentStatus, RecordAction, Role, TransactionType, WorkerResponse
 from app.core.dates import add_months, business_today, format_month, month_start, parse_month
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
-from app.models import Employment, Profile, SalaryAdvance, SalaryArrangement, SalaryTransaction
+from app.models import Employment, Profile, RecordEvent, SalaryAdvance, SalaryArrangement, SalaryTransaction
 from app.repositories.employment import EmploymentRepository
 from app.repositories.salary import SalaryRepository
 from app.schemas.salary import (
@@ -41,6 +44,9 @@ from app.schemas.salary import (
     MonthTotals,
     OvertimeCreate,
     PaymentCreate,
+    RecordCorrection,
+    RecordReply,
+    RecordStep,
     SalaryArrangementCreate,
     SalaryStatement,
     TransactionOut,
@@ -60,6 +66,7 @@ from app.services.salary_calc import ZERO, MonthFigures, money
 from app.services.spreadsheet import csv_text
 
 HISTORY_MONTHS = 24
+SalaryRecord = SalaryTransaction | SalaryAdvance
 
 
 def utc_now() -> datetime:
@@ -83,6 +90,12 @@ class Ledger:
             (self.month(m, today).outstanding for m in salary_calc.employment_months(self.employment, today)), ZERO
         )
 
+    def total_to_receive(self, today: date) -> Decimal:
+        """What the worker has not confirmed as received, all months together."""
+        return sum(
+            (self.month(m, today).to_receive for m in salary_calc.employment_months(self.employment, today)), ZERO
+        )
+
     def advance_balance(self) -> Decimal:
         return sum((salary_calc.advance_remaining(a, self.transactions) for a in self.advances), ZERO)
 
@@ -95,6 +108,62 @@ def load_ledger(db: Session, employment: Employment) -> Ledger:
         transactions=salary_repo.transactions(employment.id),
         advances=salary_repo.advances(employment.id),
     )
+
+
+# --------------------------------------------------------------------------- history of a record
+def _log(
+    db: Session, record: SalaryRecord, action: RecordAction, by: Role, *, amount: Decimal | None = None, note=None
+) -> None:
+    """Adds to the caller's transaction."""
+    is_transaction = isinstance(record, SalaryTransaction)
+    db.add(
+        RecordEvent(
+            employment_id=record.employment_id,
+            transaction_id=record.id if is_transaction else None,
+            advance_id=None if is_transaction else record.id,
+            action=action.value,
+            by_role=by.value,
+            amount=amount,
+            note=note,
+        )
+    )
+
+
+def _events(db: Session, employment_id: uuid.UUID) -> dict[uuid.UUID, list[RecordEvent]]:
+    found: dict[uuid.UUID, list[RecordEvent]] = {}
+    for event in db.scalars(
+        select(RecordEvent).where(RecordEvent.employment_id == employment_id).order_by(RecordEvent.created_at)
+    ):
+        found.setdefault(event.transaction_id or event.advance_id, []).append(event)
+    return found
+
+
+def _history(record: SalaryRecord, events: list[RecordEvent]) -> list[RecordStep]:
+    """From "recorded" to today. Records from before the history was kept get their first and last step."""
+    steps = [
+        RecordStep(
+            action=RecordAction.RECORDED.value,
+            by_role=Role.EMPLOYER.value,
+            amount=money(record.amount),
+            note=None,
+            created_at=record.created_at,
+        )
+    ]
+    steps += [
+        RecordStep.model_validate(event).model_copy(update={"amount": money(event.amount) if event.amount else None})
+        for event in events
+    ]
+    if record.voided_at is not None and not any(e.action == RecordAction.CANCELLED.value for e in events):
+        steps.append(
+            RecordStep(
+                action=RecordAction.CANCELLED.value,
+                by_role=Role.EMPLOYER.value,
+                amount=None,
+                note=record.void_reason,
+                created_at=record.voided_at,
+            )
+        )
+    return steps
 
 
 # --------------------------------------------------------------------------- validation helpers
@@ -362,6 +431,7 @@ def waive_advance(db: Session, employer: Profile, employment_id: uuid.UUID, adva
     if advance.voided_at is not None or advance.status in (AdvanceStatus.WAIVED.value, AdvanceStatus.RECOVERED.value):
         raise ConflictError("This advance is already closed.", code="advance_closed")
     advance.status = AdvanceStatus.WAIVED.value
+    _log(db, advance, RecordAction.WAIVED, Role.EMPLOYER)
     _notify_worker(
         db, employment, "advance_waived", {"employer_name": employer.full_name, "amount": str(money(advance.amount))}
     )
@@ -382,6 +452,7 @@ def void_advance(
         raise ConflictError("Void the deductions of this advance first.", code="advance_has_deductions")
     advance.voided_at = utc_now()
     advance.void_reason = data.reason
+    _log(db, advance, RecordAction.CANCELLED, Role.EMPLOYER, note=data.reason)
     _notify_worker(
         db, employment, "record_voided", {"employer_name": employer.full_name, "amount": str(money(advance.amount))}
     )
@@ -505,15 +576,20 @@ def record_overtime(
     return _commit_idempotent(db, finder, data.client_reference, txn)
 
 
-def void_transaction(
-    db: Session, employer: Profile, employment_id: uuid.UUID, transaction_id: uuid.UUID, data: VoidRequest
-) -> SalaryTransaction:
-    employment = get_employer_employment(db, employer, employment_id, lock=True)
+def _employer_transaction(db: Session, employment: Employment, transaction_id: uuid.UUID) -> SalaryTransaction:
     txn = SalaryRepository(db).get_transaction(transaction_id)
     if txn is None or txn.employment_id != employment.id:
         raise NotFoundError("Record not found.", code="record_not_found")
     if txn.voided_at is not None:
         raise ConflictError("This record is already voided.", code="already_voided")
+    return txn
+
+
+def void_transaction(
+    db: Session, employer: Profile, employment_id: uuid.UUID, transaction_id: uuid.UUID, data: VoidRequest
+) -> SalaryTransaction:
+    employment = get_employer_employment(db, employer, employment_id, lock=True)
+    txn = _employer_transaction(db, employment, transaction_id)
     ledger = load_ledger(db, employment)
     today = business_today()
     adds_to_salary = txn.transaction_type in (TransactionType.ADJUSTMENT.value, TransactionType.OVERTIME.value)
@@ -525,6 +601,7 @@ def void_transaction(
             )
     txn.voided_at = utc_now()
     txn.void_reason = data.reason
+    _log(db, txn, RecordAction.CANCELLED, Role.EMPLOYER, note=data.reason)
     if txn.advance_id is not None:
         advance = SalaryRepository(db).get_advance(txn.advance_id)
         if advance is not None:
@@ -537,10 +614,81 @@ def void_transaction(
     return txn
 
 
+def correct_payment(
+    db: Session, employer: Profile, employment_id: uuid.UUID, transaction_id: uuid.UUID, data: RecordCorrection
+) -> SalaryTransaction:
+    """The amount was wrong: cancel the payment or bonus and record the right amount, both or neither.
+
+    If it is the amount that the worker said they got, the worker does not have to confirm it again.
+    """
+    employment = get_employer_employment(db, employer, employment_id, lock=True)
+    finder = lambda ref: SalaryRepository(db).transaction_by_reference(employment.id, ref)  # noqa: E731
+    if (existing := finder(data.client_reference)) is not None:
+        return existing
+    old = _employer_transaction(db, employment, transaction_id)
+    if old.transaction_type not in (TransactionType.SALARY_PAYMENT.value, TransactionType.BONUS.value):
+        raise ConflictError("Cancel this record and write down a new one.", code="correction_not_possible")
+    if money(old.amount) == data.amount:
+        raise ValidationFailedError("This amount is recorded already.", code="same_amount")
+    old.voided_at = utc_now()
+    old.void_reason = "Corrected"
+    _log(db, old, RecordAction.CANCELLED, Role.EMPLOYER, note=old.void_reason)
+    db.flush()
+    if old.transaction_type == TransactionType.SALARY_PAYMENT.value:
+        _require_within_due(load_ledger(db, employment).month(old.period_month, business_today()), data.amount)
+    agreed = old.worker_amount is not None and money(old.worker_amount) == data.amount
+    new = SalaryTransaction(
+        id=uuid.uuid4(),
+        employment_id=employment.id,
+        transaction_type=old.transaction_type,
+        amount=data.amount,
+        period_month=old.period_month,
+        transaction_date=old.transaction_date,
+        payment_method=old.payment_method,
+        reason=old.reason,
+        notes=old.notes,
+        client_reference=data.client_reference,
+        created_by=employer.id,
+        worker_status=(WorkerResponse.ACKNOWLEDGED if agreed else WorkerResponse.PENDING).value,
+        worker_responded_at=old.worker_responded_at if agreed else None,
+    )
+    db.add(new)
+    db.flush()
+    if agreed:
+        _log(db, new, RecordAction.CONFIRMED, Role.WORKER, amount=data.amount)
+    _notify_worker(
+        db,
+        employment,
+        "record_corrected",
+        {"employer_name": employer.full_name, "amount": str(money(data.amount))},
+    )
+    return _commit_idempotent(db, finder, data.client_reference, new)
+
+
+def reply(
+    db: Session, employer: Profile, employment_id: uuid.UUID, kind: str, record_id: uuid.UUID, data: RecordReply
+) -> SalaryRecord:
+    """The household checked a record the worker does not agree with, and explains it."""
+    employment = get_employer_employment(db, employer, employment_id, lock=True)
+    if kind == "transactions":
+        record = _employer_transaction(db, employment, record_id)
+    else:
+        record = _employer_advance(db, employment, record_id)
+    if record.voided_at is not None:
+        raise ConflictError("This record is already voided.", code="already_voided")
+    if record.worker_status != WorkerResponse.DISPUTED.value:
+        raise ConflictError("The worker did not question this record.", code="record_not_disputed")
+    record.employer_reply = data.reply
+    record.employer_replied_at = utc_now()
+    _log(db, record, RecordAction.REPLIED, Role.EMPLOYER, note=data.reply)
+    _notify_worker(db, employment, "record_answered", {"employer_name": employer.full_name})
+    db.commit()
+    db.refresh(record)
+    return record
+
+
 # --------------------------------------------------------------------------- worker response
-def respond(
-    db: Session, worker: Profile, kind: str, record_id: uuid.UUID, data: WorkerResponseRequest
-) -> SalaryTransaction | SalaryAdvance:
+def respond(db: Session, worker: Profile, kind: str, record_id: uuid.UUID, data: WorkerResponseRequest) -> SalaryRecord:
     repo = SalaryRepository(db)
     record = repo.get_transaction(record_id) if kind == "transactions" else repo.get_advance(record_id)
     employment = EmploymentRepository(db).get_employment(record.employment_id) if record else None
@@ -548,10 +696,21 @@ def respond(
         raise NotFoundError("Record not found.", code="record_not_found")
     if record.voided_at is not None:
         raise ConflictError("This record was voided by the employer.", code="already_voided")
+    if data.received_amount is not None and data.received_amount == money(record.amount):
+        raise ValidationFailedError(
+            "This is the recorded amount. If it is right, confirm the record.", code="same_amount"
+        )
+    disputed = data.response == WorkerResponse.DISPUTED.value
+    if data.response == record.worker_status and not disputed:
+        return record  # a second tap on a slow phone
     record.worker_status = WorkerResponse(data.response).value
     record.worker_note = data.note
+    record.worker_amount = data.received_amount
     record.worker_responded_at = utc_now()
-    if data.response == WorkerResponse.DISPUTED.value:
+    record.employer_reply = record.employer_replied_at = None  # the earlier answer stays in the history
+    action = RecordAction.DISPUTED if disputed else RecordAction.CONFIRMED
+    _log(db, record, action, Role.WORKER, amount=data.received_amount, note=data.note)
+    if disputed:
         notify(
             db,
             employment.employer_id,
@@ -565,12 +724,24 @@ def respond(
 
 
 # --------------------------------------------------------------------------- read models
-def transaction_out(txn: SalaryTransaction) -> TransactionOut:
+def _worker_amount(record: SalaryRecord) -> Decimal | None:
+    return None if record.worker_amount is None else money(record.worker_amount)
+
+
+def transaction_out(txn: SalaryTransaction, events: list[RecordEvent] | None = None) -> TransactionOut:
     out = TransactionOut.model_validate(txn)
-    return out.model_copy(update={"amount": money(txn.amount)})
+    return out.model_copy(
+        update={
+            "amount": money(txn.amount),
+            "worker_amount": _worker_amount(txn),
+            "history": _history(txn, events or []),
+        }
+    )
 
 
-def advance_out(advance: SalaryAdvance, transactions: list[SalaryTransaction]) -> AdvanceOut:
+def advance_out(
+    advance: SalaryAdvance, transactions: list[SalaryTransaction], events: list[RecordEvent] | None = None
+) -> AdvanceOut:
     return AdvanceOut(
         id=advance.id,
         employment_id=advance.employment_id,
@@ -582,9 +753,14 @@ def advance_out(advance: SalaryAdvance, transactions: list[SalaryTransaction]) -
         remaining=salary_calc.advance_remaining(advance, transactions),
         worker_status=advance.worker_status,
         worker_note=advance.worker_note,
+        worker_amount=_worker_amount(advance),
+        worker_responded_at=advance.worker_responded_at,
+        employer_reply=advance.employer_reply,
+        employer_replied_at=advance.employer_replied_at,
         voided_at=advance.voided_at,
         void_reason=advance.void_reason,
         created_at=advance.created_at,
+        history=_history(advance, events or []),
     )
 
 
@@ -596,16 +772,18 @@ def employment_overview(db: Session, profile: Profile, employment_id: uuid.UUID)
     employment = get_party_employment(db, profile, employment_id)
     ledger = load_ledger(db, employment)
     today = business_today()
+    events = _events(db, employment.id)
     months = list(reversed(salary_calc.employment_months(employment, today)))[:HISTORY_MONTHS]
     return EmploymentSalaryOverview(
         employment_id=employment.id,
         viewer_role=viewer_role(profile, employment).value,
         current_salary=current_salary(employment, ledger.arrangements),
         total_outstanding=ledger.total_outstanding(today),
+        total_to_receive=ledger.total_to_receive(today),
         advance_balance=ledger.advance_balance(),
         months=[month_summary(ledger.month(m, today)) for m in months],
-        transactions=[transaction_out(t) for t in ledger.transactions],
-        advances=[advance_out(a, ledger.transactions) for a in ledger.advances],
+        transactions=[transaction_out(t, events.get(t.id)) for t in ledger.transactions],
+        advances=[advance_out(a, ledger.transactions, events.get(a.id)) for a in ledger.advances],
     )
 
 
@@ -638,7 +816,7 @@ def _consolidated(db: Session, employments: list[Employment], month: date, viewe
         else:
             worker_profile, _ = repo.worker_party(employment.worker_id)
             counterpart, household = worker_profile.full_name, None
-        outstanding_all = ledger.total_outstanding(today)
+        outstanding_all, to_receive_all = ledger.total_outstanding(today), ledger.total_to_receive(today)
         rows.append(
             HouseholdMonthRow(
                 employment_id=employment.id,
@@ -648,12 +826,14 @@ def _consolidated(db: Session, employments: list[Employment], month: date, viewe
                 work_description=employment.work_description,
                 summary=month_summary(figures),
                 total_outstanding=outstanding_all,
+                total_to_receive=to_receive_all,
             )
         )
         for key, value in figures.as_dict().items():
             if key in totals:
                 totals[key] += value
         totals["total_outstanding_all_months"] += outstanding_all
+        totals["total_to_receive_all_months"] += to_receive_all
     return ConsolidatedMonth(month=format_month(month), rows=rows, totals=MonthTotals(**totals))
 
 
@@ -694,6 +874,11 @@ def statement(db: Session, profile: Profile, employment_id: uuid.UUID, month: da
     )
 
 
+RESPONSE_LABELS = {
+    "pending": "waiting for the worker",
+    "acknowledged": "confirmed by the worker",
+    "disputed": "the worker does not agree",
+}
 TYPE_LABELS = {
     "salary_payment": "Salary payment",
     "advance_deduction": "Advance deducted from salary",
@@ -701,6 +886,11 @@ TYPE_LABELS = {
     "adjustment": "Adjustment",
     "overtime": "Overtime",
 }
+
+
+def _response_text(record: TransactionOut | AdvanceOut) -> str:
+    text = RESPONSE_LABELS[record.worker_status]
+    return f"{text} (says {record.worker_amount:.2f} arrived)" if record.worker_amount is not None else text
 
 
 def _overtime_text(txn: TransactionOut) -> str | None:
@@ -727,7 +917,8 @@ def statement_csv(data: SalaryStatement) -> str:
         ("Adjustments", s.adjustments),
         ("Overtime", s.overtime),
         ("Salary due", s.due),
-        ("Salary payments", s.payments),
+        ("Salary payments recorded by the household", s.payments),
+        ("Salary payments confirmed by the worker", s.confirmed),
         ("Advance deducted", s.advance_deductions),
         ("Outstanding salary", s.outstanding),
         ("Bonuses (separate from salary)", s.bonuses),
@@ -746,7 +937,7 @@ def statement_csv(data: SalaryStatement) -> str:
                 f"{txn.amount:.2f}",
                 txn.payment_method or "",
                 " ".join(filter(None, [_overtime_text(txn), txn.reason, txn.notes])),
-                txn.worker_status,
+                _response_text(txn),
                 f"yes: {txn.void_reason}" if txn.voided_at else "",
             ]
         )
@@ -758,7 +949,7 @@ def statement_csv(data: SalaryStatement) -> str:
                 f"{advance.amount:.2f}",
                 "",
                 advance.reason or "",
-                advance.worker_status,
+                _response_text(advance),
                 f"yes: {advance.void_reason}" if advance.voided_at else "",
             ]
         )

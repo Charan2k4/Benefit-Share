@@ -141,7 +141,7 @@ export function PhoneCodeForm({ purpose, initialPhone, onVerified, onCancel }: P
         autoFocus
         maxLength={CODE_LENGTH}
         error={codeError}
-        className="min-h-16 text-center text-3xl font-bold tracking-[0.4em]"
+        className="min-h-16 text-center text-3xl font-semibold tracking-[0.4em]"
       />
       {error && <Alert tone="error">{error}</Alert>}
       {numberError && <Alert tone="warning">{numberError}</Alert>}

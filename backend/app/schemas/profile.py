@@ -27,6 +27,9 @@ class ProfileOut(BaseModel):
     preferred_language: str
     role: Role
     account_status: str
+    # The person still has to agree to the current terms and privacy policy.
+    needs_terms: bool
+    terms_accepted_at: datetime | None
     created_at: datetime
     updated_at: datetime
 
@@ -40,6 +43,10 @@ class MeResponse(BaseModel):
     phone: str | None
     has_profile: bool
     profile: ProfileOut | None
+    # The version of the terms and the privacy policy that counts now.
+    terms_version: str
+    # Set while the account waits to be closed.
+    deletion_on: datetime | None = None
     # Only for users without a profile: what they are waiting for.
     application: ApplicationOut | None = None
     recovery: RecoveryOut | None = None
@@ -60,12 +67,17 @@ class WorkerProfileOut(BaseModel):
     general_location: str | None
     profile_information: str | None
     verification_status: str
+    # Privacy choices: may households and organisations see the area, may organisations send invitations?
+    share_location: bool
+    allow_invitations: bool
     updated_at: datetime
 
 
 class WorkerProfileUpdate(StrictModel):
     general_location: optional_text(120) = None
     profile_information: optional_text(1000) = None
+    share_location: bool | None = None
+    allow_invitations: bool | None = None
 
 
 class SocietySummary(BaseModel):

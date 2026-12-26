@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, Section } from '@/components/ui/Card'
+import { Block, Section } from '@/components/ui/Section'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SelectField, TextField } from '@/components/ui/Field'
@@ -43,7 +43,7 @@ function Job({ worker, onChanged }: PartProps) {
   }
   return (
     <Section title={t('staff.title')}>
-      <Card>
+      <Block>
         {draft ? (
           <form onSubmit={save} noValidate className="space-y-4">
             <StaffFields value={draft} onChange={setDraft} missing={missing} />
@@ -69,7 +69,7 @@ function Job({ worker, onChanged }: PartProps) {
             )}
           </div>
         )}
-      </Card>
+      </Block>
     </Section>
   )
 }
@@ -92,7 +92,7 @@ function Homes({ worker, homes, onChanged }: PartProps & { homes: SocietyHome[] 
   }
   return (
     <Section title={t('workHome.title')} description={t('workHome.hint')}>
-      <Card className="space-y-5">
+      <Block className="space-y-5">
         <HomeLines
           homes={worker.homes}
           action={(home) => (
@@ -115,7 +115,7 @@ function Homes({ worker, homes, onChanged }: PartProps & { homes: SocietyHome[] 
             </Button>
           </form>
         )}
-      </Card>
+      </Block>
     </Section>
   )
 }
@@ -186,7 +186,7 @@ function Checks({ worker, onChanged }: PartProps) {
   const active = worker.status === 'active'
   return (
     <Section title={t('checks.title')} description={t('checks.hint')}>
-      <Card className="space-y-5">
+      <Block className="space-y-5">
         {worker.checks.length === 0 && !adding && <p className="text-muted">{t('checks.none')}</p>}
         <CheckLines checks={worker.checks} action={(check) => <CancelCheck check={check} onChanged={onChanged} />} />
         {adding ? (
@@ -205,7 +205,7 @@ function Checks({ worker, onChanged }: PartProps) {
             </Button>
           )
         )}
-      </Card>
+      </Block>
     </Section>
   )
 }

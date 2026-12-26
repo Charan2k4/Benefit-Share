@@ -11,8 +11,8 @@ function StatusPage({ icon, title, body }: { icon: React.ReactNode; title: strin
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-5 p-6 text-center">
       <Logo />
-      <span className="rounded-full bg-marigold-100 p-4 text-marigold-800">{icon}</span>
-      <h1 className="text-2xl font-bold">{title}</h1>
+      <span className="rounded-full bg-terracotta-100 p-4 text-terracotta-800">{icon}</span>
+      <h1 className="text-2xl font-semibold">{title}</h1>
       <p className="text-muted">{body}</p>
       <ButtonLink to={role ? DASHBOARD_PATH[role] : '/'}>{role ? t('nav.goToDashboard') : t('nav.goHome')}</ButtonLink>
     </main>

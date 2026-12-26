@@ -51,7 +51,7 @@ export function ConnectPage() {
   }
   return (
     <AuthLayout title={t('connect.title')} subtitle={t('connect.body')}>
-      <ButtonLink to={status === 'needs-onboarding' ? '/onboarding' : '/login?with=phone'} size="lg" className="w-full">
+      <ButtonLink to={status === 'needs-onboarding' ? '/onboarding' : '/login?for=worker'} size="lg" className="w-full">
         {t('connect.continue')}
       </ButtonLink>
     </AuthLayout>

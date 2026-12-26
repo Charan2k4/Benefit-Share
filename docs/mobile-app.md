@@ -9,12 +9,14 @@ code base: a change in `frontend/src/` reaches the website, Android and iOS.
 | App ID (Android) and Bundle ID (iOS) | `in.benefitshare.app`. **It can never change after the first release**, so decide before you publish |
 | Android project | `frontend/android/`, Android 7 (API 24) and newer, built for API 36 |
 | iOS project | `frontend/ios/`, iOS 15 and newer, iPhone, Swift Package Manager |
-| Permissions | Internet and camera. The camera is only for scanning a Household QR code and is asked for when the scanner opens |
+| Permissions | Internet and camera. The camera is for scanning a Household QR code and for photos of papers, and is asked for when it is used. iOS also explains the access to photos |
+| Login on the phone | In the Android Keystore or the iOS Keychain, never in a backup (`src/phone/secureSession.ts`) |
 
-**Status.** Written and checked: both projects, icons, splash screens, permissions, links, back button, sharing and printing
-(unit tests with stand-ins for the phone), and the Android build scripts load without errors. **Not done:** no APK or iOS app
-was built and nothing ran on a phone or emulator, because this computer has no Android SDK and iOS needs a Mac. Nothing is
-published in a store.
+**Status.** Written: both projects, icons, splash screens, permissions, links, back button, safe storage of the login, sharing and
+printing (unit tests with stand-ins for the phone). **Not done:** no APK or iOS app was built and nothing ran on a phone or
+emulator, because this computer has no Android SDK and iOS needs a Mac. Nothing is published in a store.
+
+The package for the safe storage, `@aparajita/capacitor-secure-storage`, stays on version 8: version 9 needs Capacitor 9.
 
 ## What you need
 
@@ -119,10 +121,12 @@ npx cap open ios
 
 Give the reviewers a login: a test phone number with its fixed code.
 
-### Both stores: two things are still missing
+### Both stores: privacy policy and closing an account
 
-Google and Apple want a **privacy policy** on a public page, and a way to **delete the account** that starts inside the app.
-Neither exists yet, because both need decisions from you: see [remaining-setup.md](remaining-setup.md).
+Both are built. The privacy policy is at `https://<website>/privacy`; enter this address in both stores after you filled in who runs
+BenefitShare ([deployment.md](deployment.md)). An account can be closed inside the app under *Profile > Close my account*, and people
+without the app reach the same page on the website. What is deleted and what stays is described in
+[authentication.md](authentication.md#closing-an-account); Google asks for this in *Data safety*.
 
 ## 5. Links that open the app
 
@@ -169,13 +173,15 @@ Chrome), then `npm run mobile`.
 
 - [ ] Icon, name and splash screen. The clock is readable and nothing is hidden behind it or behind the bottom bar
 - [ ] SMS code: the number keyboard opens and the code page is still there after switching to the SMS app and back
-- [ ] Close the app completely and open it again: still logged in
+- [ ] Close the app completely and open it again: still logged in. Also after a restart of the phone
+- [ ] Copies of papers: take a photo of a paper, choose one from the gallery, choose a PDF. Open it again
 - [ ] Scan a QR code: allow the camera. Then refuse it (delete and reinstall the app): *Take a photo* and typing the code work
 - [ ] Keyboard: the field you type in stays visible, also at the bottom of a long form
 - [ ] Android back button: one page back, on the first page it leaves the app. iPhone: every page has a way back
 - [ ] WhatsApp, phone numbers and government websites open outside the app
 - [ ] Salary statement: *Print or save as PDF*, and *Download as spreadsheet* offers other apps
-- [ ] Airplane mode: a clear message, no empty page
+- [ ] Airplane mode while a page is open: one line at the top, the page stays readable, *Save* says that nothing was saved.
+      Switch it off: the line disappears by itself
 - [ ] Turn the phone sideways, use the largest text size, use Hindi
 - [ ] A household link sent by WhatsApp opens the app (after step 5)
 

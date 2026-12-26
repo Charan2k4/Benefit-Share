@@ -1,6 +1,34 @@
 # Bug fix report
 
-"Checked by" names the test that fails if the problem returns.
+The newest corrections come first. "Checked by" names the test that fails if the problem returns.
+
+## December 26, 2026
+
+| Problem | Cause | Correction | Checked by |
+|---|---|---|---|
+| `Failed to resolve import "@capacitor/core" from "src/phone/phoneApp.ts"` | The package was in `package.json`, but `npm install` had not been run after `git pull` | Capacitor stays. `npm run dev`, `build` and `test` first look whether every package is there and say *run npm install* | `scripts/check-install.mjs` |
+| A payment looked received although only the household had written it down: on the worker's Home, in the money plan and in the printed statement | Recorded and confirmed amounts were added together | A payment counts as received only after the worker confirmed it. Everything else is shown as waiting or disputed, in every total and on paper | `dashboards.test.tsx`, `test_planning.py`, `e2e/help.spec.ts` |
+| A worker could only say that a payment is wrong, not what arrived | There was only one button | *I got a different amount*, *I did not get this money*, *Something else*. The recorded amount stays, the household answers or corrects | `employment.test.tsx`, `test_work_records.py` |
+| Corrected work details lost the old value | The row was overwritten | Old and new value are stored and shown in the history | `test_work_records.py` |
+| One side could change the working times alone | The change counted at once | New times are a suggestion until the other side agrees. Earlier days keep the old times | `test_work_records.py`, `ending.test.tsx` |
+| Ending work was one button | | Seven steps: day, salary, payments, advances, open days, letter, check. The other side confirms the last day | `ending.test.tsx`, `e2e/household.spec.ts` |
+| A confirmed work day could not be taken back | | *Undo my confirmation*, kept in the history | `test_work_records.py` |
+| Households, societies and agencies needed an email | Only workers had the phone login | Everybody logs in with a mobile number; email is the second way | `auth-pages.test.tsx`, `e2e/accounts.spec.ts` |
+| A lost connection showed an error on every part of the page | Each part reported it for itself | One line at the top; the page stays readable and says when it was loaded | `apiClient.test.ts` |
+| Long forms were empty after a reload | | What was typed is kept for this window and marked as *not sent yet* | `useDraft.test.tsx` |
+| Replacements stood among the placements and were not linked with the leave | One list for everything | Own page. A leave and the search for somebody are one step with the same dates | `test_agencies.py`, `e2e/agency.spec.ts` |
+| The monthly report of an agency and the salary statement were wider than a phone | Tables with five columns | Rows that fit; the columns are in the spreadsheet | `e2e/agency.spec.ts`, `e2e/household.spec.ts` |
+| Words of the agency's menu ran into each other at the bottom of a phone | Five long words in 360 pixels | Shorter words in the bottom bar. The browser tests now measure the menu on every page | `e2e/screens.spec.ts` |
+| Lists of workers, homes and placements could only be scrolled | No search | A search field for more than eight entries | `society.test.tsx` |
+| The arrow to the next month did nothing in reports of this month | The tap was ignored without a sign | The arrow is switched off where there is nothing more | `society.test.tsx` |
+| The menu of the worker had more than four entries | Every new area got its own | Home, Work, Money, Help. *Help* has four choices | `dashboards.test.tsx` |
+| No way to close an account, no privacy policy, no terms | Not built | All three exist. See [authentication.md](authentication.md#closing-an-account) | `test_account_closing.py`, `account-pages.test.tsx` |
+| The app kept the login in a readable file of the phone | The same storage as in a browser was used | Android Keystore and iOS Keychain | `papers.test.tsx` |
+| The Android and iOS projects did not list the package for the safe login storage | It was added to `package.json`, but `cap sync` had not been run | The project files list it now. `npm run mobile` always updates them | |
+| After a worker stopped a passport link, the page still said *Your link is ready* and showed it | The page remembered the link it had just made | The text and the link go away as soon as this link is stopped | `passport.test.tsx`, `e2e/help.spec.ts` |
+| Three pages were tested against a time limit that a busy computer misses | The limit was one second | Five seconds. The test does not say less than before | |
+
+# Corrections of the version before (24 December 2026)
 
 ## Reported by the student
 

@@ -1,12 +1,13 @@
 """Agreed working days and times. Used for hourly pay, late arrivals and calendars."""
 
-from datetime import date
+import uuid
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.schemas.common import ClockTime, StrictModel
+from app.schemas.common import ClockTime, StrictModel, optional_text
 
 # 1 = Monday ... 7 = Sunday (ISO).
 Weekday = Annotated[int, Field(ge=1, le=7)]
@@ -42,6 +43,25 @@ class ScheduleCreate(ScheduleTimes):
     effective_from: date
 
 
+class ScheduleProposal(StrictModel):
+    """New times that one side suggests. They count after the other side said yes."""
+
+    slots: Annotated[list[SlotIn], Field(min_length=1, max_length=14)]
+    # Only the household decides about this. Left out: as before.
+    grace_minutes: Annotated[int | None, Field(default=None, ge=0, le=120)] = None
+    effective_from: date
+    note: optional_text(300) = None
+
+
+class ScheduleAnswer(StrictModel):
+    accept: bool
+    note: optional_text(300) = None
+
+
+class ClashQuestion(StrictModel):
+    slots: Annotated[list[SlotIn], Field(min_length=1, max_length=14)]
+
+
 class SlotOut(BaseModel):
     weekdays: list[int]
     start_time: str  # "08:00"
@@ -55,3 +75,27 @@ class ScheduleOut(BaseModel):
     hours_per_week: Decimal
     # hours_per_week x 52 weeks / 12 months
     hours_per_month: Decimal
+
+
+class Clash(BaseModel):
+    """Two homes at the same time on one day of the week."""
+
+    household: str  # the other home
+    weekday: int
+    start_time: str  # the time that belongs to both
+    end_time: str
+
+
+class ScheduleChangeOut(BaseModel):
+    id: uuid.UUID
+    proposed_by: Literal["worker", "employer"]
+    effective_from: date
+    grace_minutes: int
+    slots: list[SlotOut]
+    note: str | None
+    status: str
+    answer: str | None
+    created_at: datetime
+    decided_at: datetime | None
+    # Only for the worker: these times overlap with work in another home.
+    clashes: list[Clash] = []

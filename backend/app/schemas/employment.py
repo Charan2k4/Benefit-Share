@@ -15,9 +15,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.constants import MAX_AMOUNT
-from app.schemas.common import StrictModel, optional_text
-from app.schemas.schedule import ScheduleOut, ScheduleTimes
+from app.core.constants import MAX_AMOUNT, QuestionTopic
+from app.schemas.common import StrictModel, optional_text, required_text
+from app.schemas.schedule import Clash, ScheduleChangeOut, ScheduleOut, ScheduleTimes
 
 HouseholdCode = Annotated[str, Field(min_length=6, max_length=20)]
 PositiveAmount = Annotated[Decimal, Field(gt=0, le=MAX_AMOUNT, max_digits=12, decimal_places=2)]
@@ -55,6 +55,8 @@ class ConnectionRejection(StrictModel):
 class EmploymentUpdate(StrictModel):
     work_description: Annotated[str | None, Field(default=None, min_length=2, max_length=300)] = None
     start_date: date | None = None
+    # Only for work that has ended: correct the last day.
+    end_date: date | None = None
     work_schedule: optional_text(300) = None
     payment_day: Annotated[int | None, Field(default=None, ge=1, le=31)] = None
     confirm_details: Literal[True]
@@ -63,6 +65,32 @@ class EmploymentUpdate(StrictModel):
 class EmploymentEnd(StrictModel):
     end_date: date
     reason: optional_text(500) = None
+    # Only for the household: record the difference when the last month was not a full one.
+    part_month_salary: PositiveAmount | None = None
+
+
+class QuestionCreate(StrictModel):
+    """The worker says that a detail is not right."""
+
+    topic: QuestionTopic
+    message: optional_text(500) = None
+    # What is right in the worker's eyes: an amount, a date (YYYY-MM-DD), a day of the month or words.
+    suggested_value: optional_text(200) = None
+
+
+class QuestionAnswer(StrictModel):
+    result: Literal["corrected", "kept"]
+    # Take over what the worker suggested (dates, payment day and work only).
+    use_suggestion: bool = False
+    answer: optional_text(500) = None
+
+
+class PastJobCreate(StrictModel):
+    household: required_text(100)
+    city: optional_text(100) = None
+    work_description: required_text(300)
+    start_month: Annotated[str, Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
+    end_month: Annotated[str, Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
 
 
 # --------------------------------------------------------------------------- responses
@@ -126,6 +154,29 @@ class SalaryArrangementOut(BaseModel):
     created_at: datetime
 
 
+class AgreementOut(BaseModel):
+    """Who entered these details, and whether the other side agreed."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    state: Literal["waiting", "confirmed", "disputed"]
+    entered_by: Literal["worker", "employer"]
+    waiting_for: Literal["worker", "employer"] | None
+
+
+class QuestionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    topic: str
+    message: str | None
+    suggested_value: str | None
+    status: str
+    answer: str | None
+    created_at: datetime
+    closed_at: datetime | None
+
+
 class EmploymentSummary(BaseModel):
     """One row in a list of employments."""
 
@@ -141,6 +192,7 @@ class EmploymentSummary(BaseModel):
     current_salary: Decimal | None
     # Monthly salary / (hours per week x 52 / 12). Only for comparing households.
     hourly_pay: Decimal | None
+    agreement: AgreementOut
     worker: PartyWorker | None = None  # filled for the employer
     employer: PartyEmployer | None = None  # filled for the worker
 
@@ -152,13 +204,102 @@ class EmploymentDetail(EmploymentSummary):
     ended_reason: str | None
     created_at: datetime
     salary_history: list[SalaryArrangementOut]
-    letter_available: bool
+    # The newest letter, and whether a detail changed since then.
+    letter_issued_at: datetime | None
+    letter_is_current: bool
+    questions: list[QuestionOut]  # newest first
+    schedule_change: ScheduleChangeOut | None  # new times that wait for an answer
+    # Only for the worker: agreed times that overlap with work in another home.
+    clashes: list[Clash]
+    ended_by: str | None
+    end_confirmed_at: datetime | None
+    closing_summary: "ClosingSummary | None"
     # Only for the household: messages when this worker has not checked in on time. Null for the worker.
     arrival_alerts: bool | None
 
 
-class EmploymentLetter(BaseModel):
-    """Data for the employment confirmation letter. Only for approved employments."""
+class OpenMonth(BaseModel):
+    month: str
+    outstanding: Decimal
+
+
+class OpenAdvance(BaseModel):
+    id: uuid.UUID
+    given_on: date
+    amount: Decimal
+    remaining: Decimal
+
+
+class ClosingSummary(BaseModel):
+    """The money and the open points on the last day of work."""
+
+    end_date: date
+    total_due: Decimal  # the whole salary for all months, up to the last day
+    total_paid: Decimal
+    total_deducted: Decimal
+    outstanding: Decimal
+    months: list[OpenMonth]  # months with salary that is still to be paid
+    advances: list[OpenAdvance]
+    advance_balance: Decimal
+    waiting_payments: int  # payments the worker has not confirmed
+    disputed_records: int
+    waiting_attendance: int
+    waiting_leave: int
+    open_questions: int
+
+
+class EndingPreview(ClosingSummary):
+    """Everything to look at before the work ends. Nothing is saved yet."""
+
+    salary_set: bool
+    final_month: str
+    final_month_salary: Decimal  # what is due for the last month as recorded now
+    part_month: bool  # the work ended before the last day of the month
+    days_in_employment: int  # calendar days of the last month up to the last day
+    days_in_month: int
+    # The salary for these days only. A proposal: the household decides, the worker can question it.
+    part_month_salary: Decimal | None
+    still_at_work: bool
+
+
+class TimelineEntry(BaseModel):
+    """One step in the history of a job. The frontend writes the sentence for `kind`."""
+
+    at: datetime
+    kind: str
+    by: Literal["worker", "employer"] | None
+    params: dict[str, str | None] = {}
+
+
+class PastJobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    household: str
+    city: str | None
+    work_description: str
+    start_month: date
+    end_month: date
+
+
+class WorkHistoryEntry(BaseModel):
+    """One job of the worker, from the app or written down by the worker."""
+
+    id: uuid.UUID
+    source: Literal["employment", "past_job"]
+    household: str
+    city: str | None
+    work_description: str
+    start_date: date
+    end_date: date | None
+    entered_by: Literal["worker", "employer"]
+    # "own": only the worker says so. Nobody was asked to confirm it.
+    state: Literal["waiting", "confirmed", "disputed", "own"]
+    waiting_for: Literal["worker", "employer"] | None
+
+
+class LetterContent(BaseModel):
+    """What stands in an employment letter. Saved exactly like this when the letter is created."""
 
     reference: str
     generated_at: datetime
@@ -179,3 +320,8 @@ class EmploymentLetter(BaseModel):
     salary_effective_from: date | None
     employer_confirmed_at: datetime
     worker_acknowledged_at: datetime | None
+
+
+class EmploymentLetterOut(LetterContent):
+    issued_at: datetime | None  # null: not created yet, this is only how it would look
+    is_current: bool  # false: a detail changed after the letter was created

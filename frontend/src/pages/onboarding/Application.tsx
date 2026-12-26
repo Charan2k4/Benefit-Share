@@ -52,11 +52,11 @@ function useApply() {
 
 export function SocietyApplicationForm({ rejected, onBack }: FormProps) {
   const { t, language } = useI18n()
-  const { signupHints } = useAuth()
+  const { confirmed, signupHints } = useAuth()
   const { busy, error, apply } = useApply()
   const { register, handleSubmit, formState } = useForm<SocietyApplicationValues>({
     resolver: zodResolver(societyApplicationSchema),
-    defaultValues: { contactPerson: asString(signupHints.full_name), contactPhone: '', societyName: '', address: '', city: '', state: '', message: '' },
+    defaultValues: { contactPerson: asString(signupHints.full_name), contactPhone: confirmed.phone ?? '', societyName: '', address: '', city: '', state: '', message: '' },
   })
   const errors = formState.errors
   const onSubmit = handleSubmit((values) =>
@@ -94,11 +94,11 @@ export function SocietyApplicationForm({ rejected, onBack }: FormProps) {
 
 export function AgencyApplicationForm({ rejected, onBack }: FormProps) {
   const { t, language } = useI18n()
-  const { signupHints } = useAuth()
+  const { confirmed, signupHints } = useAuth()
   const { busy, error, apply } = useApply()
   const { register, handleSubmit, formState } = useForm<AgencyApplicationValues>({
     resolver: zodResolver(agencyApplicationSchema),
-    defaultValues: { companyName: '', contactPerson: asString(signupHints.full_name), contactPhone: '', city: '', serviceAreas: '', gstNumber: '', message: '' },
+    defaultValues: { companyName: '', contactPerson: asString(signupHints.full_name), contactPhone: confirmed.phone ?? '', city: '', serviceAreas: '', gstNumber: '', message: '' },
   })
   const errors = formState.errors
   const onSubmit = handleSubmit((values) =>

@@ -1,4 +1,26 @@
-import type { AgencyDashboardData, Attendance, CalendarData, HouseholdSociety, Leave, Placement, Profile, Role, RosterWorker, TodayWork, WorkMonth } from '@/types/api'
+import type {
+  AgencyDashboardData,
+  Attendance,
+  CalendarData,
+  ConsolidatedMonth,
+  EmployerDashboardData,
+  EmploymentSummary,
+  HouseholdSociety,
+  Leave,
+  MonthSummary,
+  MonthTotals,
+  Placement,
+  Profile,
+  RecordAnswers,
+  Role,
+  RosterWorker,
+  SalaryAdvance,
+  SalaryTransaction,
+  SocietyDashboardData,
+  TodayWork,
+  WorkerDashboardData,
+  WorkMonth,
+} from '@/types/api'
 
 const NAMES: Record<Role, string> = { worker: 'Lakshmi Devi', employer: 'Ravi Kumar', society_admin: 'Anita Shah', staffing_agency: 'Meera Joshi' }
 
@@ -12,14 +34,17 @@ export function makeProfile(role: Role, overrides: Partial<Profile> = {}): Profi
     preferred_language: 'en',
     role,
     account_status: 'active',
+    needs_terms: false,
+    terms_accepted_at: '2026-12-01T10:00:00Z',
     created_at: '2026-12-01T10:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
     ...overrides,
   }
 }
 
-const zeroMonth = (month: string) => ({
-  month,
+/** ₹12,000 due. The household wrote down ₹7,000, and the worker has confirmed ₹5,000 of it. */
+export const monthSummary: MonthSummary = {
+  month: '2026-12',
   active: true,
   salary_set: true,
   agreed_salary: '12000.00',
@@ -32,13 +57,12 @@ const zeroMonth = (month: string) => ({
   bonuses: '500.00',
   advances_given: '0.00',
   total_received: '7500.00',
-})
-
-export const monthSummary = zeroMonth('2026-12')
-
-export const monthTotals = { ...monthSummary, total_outstanding_all_months: '4000.00' } as Omit<typeof monthSummary, 'month' | 'active' | 'salary_set'> & {
-  total_outstanding_all_months: string
+  confirmed: '5000.00',
+  waiting: '2000.00',
+  to_receive: '6000.00',
 }
+
+export const monthTotals: MonthTotals = { ...monthSummary, total_outstanding_all_months: '4000.00', total_to_receive_all_months: '6000.00' }
 
 export const partyWorker = {
   id: 'worker-id',
@@ -58,9 +82,9 @@ export const partyEmployer = {
   city: 'Hyderabad',
 }
 
-export const employmentSummary = {
+export const employmentSummary: EmploymentSummary = {
   id: 'emp-1',
-  status: 'active' as const,
+  status: 'active',
   work_description: 'Cooking and cleaning',
   start_date: '2026-11-01',
   end_date: null,
@@ -75,64 +99,75 @@ export const employmentSummary = {
   payment_day: 5,
   current_salary: '12000.00',
   hourly_pay: '153.85',
+  agreement: { state: 'confirmed', entered_by: 'employer', waiting_for: null },
   worker: partyWorker,
   employer: partyEmployer,
 }
 
-export const transaction = {
+/** Nobody has answered yet. */
+export const noAnswers: RecordAnswers = {
+  worker_status: 'pending',
+  worker_note: null,
+  worker_amount: null,
+  worker_responded_at: null,
+  employer_reply: null,
+  employer_replied_at: null,
+  history: [],
+}
+
+export const transaction: SalaryTransaction = {
+  ...noAnswers,
   id: 'txn-1',
   employment_id: 'emp-1',
-  transaction_type: 'salary_payment' as const,
+  transaction_type: 'salary_payment',
   amount: '7000.00',
   period_month: '2026-12-01',
   transaction_date: '2026-12-05',
-  payment_method: 'cash' as const,
+  payment_method: 'cash',
   advance_id: null,
   hours: null,
   hourly_rate: null,
   reason: null,
   notes: null,
-  worker_status: 'pending' as const,
-  worker_note: null,
-  worker_responded_at: null,
   voided_at: null,
   void_reason: null,
   created_at: '2026-12-05T10:00:00Z',
 }
 
-export const advance = {
+export const advance: SalaryAdvance = {
+  ...noAnswers,
   id: 'adv-1',
   employment_id: 'emp-1',
   amount: '3000.00',
   given_on: '2026-11-20',
   reason: 'Medical',
-  status: 'partially_recovered' as const,
+  status: 'partially_recovered',
   recovered: '1000.00',
   remaining: '2000.00',
-  worker_status: 'acknowledged' as const,
-  worker_note: null,
+  worker_status: 'acknowledged',
   voided_at: null,
   void_reason: null,
   created_at: '2026-11-20T10:00:00Z',
 }
 
-export const consolidatedMonth = {
+export const consolidatedMonth: ConsolidatedMonth = {
   month: '2026-12',
   rows: [
     {
       employment_id: 'emp-1',
-      status: 'active' as const,
+      status: 'active',
       counterpart_name: 'Ravi Kumar',
       household_name: 'Kumar family',
       work_description: 'Cooking and cleaning',
       summary: monthSummary,
       total_outstanding: '4000.00',
+      total_to_receive: '6000.00',
     },
   ],
   totals: monthTotals,
 }
 
-export const emptyMonth = {
+export const emptyMonth: ConsolidatedMonth = {
   month: '2026-12',
   rows: [],
   totals: {
@@ -146,7 +181,11 @@ export const emptyMonth = {
     bonuses: '0.00',
     advances_given: '0.00',
     total_received: '0.00',
+    confirmed: '0.00',
+    waiting: '0.00',
+    to_receive: '0.00',
     total_outstanding_all_months: '0.00',
+    total_to_receive_all_months: '0.00',
   },
 }
 
@@ -164,12 +203,20 @@ export const notifications = {
   ],
 }
 
-export const workerDashboard = {
+export const workerDashboard: WorkerDashboardData = {
   profile: makeProfile('worker'),
-  worker: { general_location: 'Madhapur, Hyderabad', profile_information: null, verification_status: 'unverified' as const, updated_at: '2026-12-01T10:00:00Z' },
-  alerts: [{ code: 'worker_add_location', level: 'info' as const, params: {}, link: '/worker/profile' }],
+  worker: {
+    general_location: 'Madhapur, Hyderabad',
+    profile_information: null,
+    verification_status: 'unverified',
+    share_location: true,
+    allow_invitations: true,
+    updated_at: '2026-12-01T10:00:00Z',
+  },
+  alerts: [{ code: 'worker_add_location', level: 'info', params: {}, link: '/worker/profile' }],
   households: [],
   today: [],
+  next_workday: null,
   this_month: emptyMonth,
   pending_requests: 0,
   pending_acknowledgements: 0,
@@ -188,7 +235,7 @@ export const employer = {
   updated_at: '2026-12-01T10:00:00Z',
 }
 
-export const employerDashboard = {
+export const employerDashboard: EmployerDashboardData = {
   profile: makeProfile('employer'),
   employer,
   alerts: [],
@@ -197,6 +244,9 @@ export const employerDashboard = {
   this_month: emptyMonth,
   pending_requests: 0,
   open_disputes: 0,
+  leave_requests: 0,
+  letters_to_create: 0,
+  days_confirmed: 0,
   notifications: { unread: 0, items: [] },
 }
 
@@ -209,11 +259,12 @@ export const society = {
   created_at: '2026-12-01T10:00:00Z',
 }
 
-export const societyDashboard = {
+export const societyDashboard: SocietyDashboardData = {
   profile: makeProfile('society_admin'),
   society,
   stats: { homes: 3, workers: 4, staff: 2, waiting_for_worker: 1, workers_in_homes: 5, administrators: 1 },
   alerts: [],
+  ending_checks: [],
   notifications: { unread: 0, items: [] },
 }
 
@@ -243,6 +294,10 @@ export const placement: Placement = {
   household,
   work_description: 'Cooking',
   work_schedule: 'Mornings',
+  work_days: [1, 2, 3, 4, 5, 6],
+  stand_in: false,
+  stand_in_until: null,
+  stands_in_for: null,
   start_date: '2026-12-05',
   message: null,
   leave_from: null,
@@ -268,7 +323,16 @@ export const agencyDashboard: AgencyDashboardData = {
     account_status: 'active',
     updated_at: '2026-12-01T10:00:00Z',
   },
-  stats: { workers_on_list: 1, waiting_for_worker: 0, placed: 1, on_leave: 0, waiting_for_household: 0, open_replacements: 0 },
+  stats: {
+    workers_on_list: 1,
+    waiting_for_worker: 0,
+    placed: 1,
+    on_leave: 0,
+    waiting_for_household: 0,
+    open_replacements: 0,
+    working_today: 1,
+    placed_this_month: 1,
+  },
   households: [{ household, placements: [placement] }],
   alerts: [],
   notifications: { unread: 0, items: [] },
@@ -299,7 +363,7 @@ export const openAttendance: Attendance = { ...attendance, check_out_at: null, m
 export const todayWork: TodayWork = {
   employment_id: 'emp-1',
   name: 'Kumar family',
-  visits: [{ start_time: '08:00', end_time: '11:00' }],
+  visits: [{ start_time: '08:00', end_time: '11:00', overlaps: [] }],
   holiday: null,
   leave: null,
   records: [],
@@ -337,6 +401,7 @@ export const leave: Leave = {
   name: 'Kumar family',
   start_date: '2026-12-21',
   end_date: '2026-12-23',
+  reason_kind: 'family',
   reason: 'A wedding in my village',
   status: 'pending',
   response_note: null,

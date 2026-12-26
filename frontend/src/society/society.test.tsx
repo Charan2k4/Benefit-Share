@@ -166,6 +166,35 @@ describe('workers', () => {
     expect(others.getByText('Identity not checked yet')).toBeInTheDocument()
   })
 
+  it('finds somebody in a long list by name, number or home, and has no search field in a short one', async () => {
+    const user = userEvent.setup()
+    const names = ['Asha', 'Bina', 'Chitra', 'Deepa', 'Esha', 'Farida', 'Geeta', 'Hema']
+    const many = names.map((name, index) => ({ ...worker, id: `w-${index}`, name: `${name} Devi`, phone: `+9198765432${10 + index}` }))
+    const home = { id: 'h', household: 'Rao family', place: 'Tower B, 402', status: 'confirmed' as const, confirmed_at: null }
+    api.societyWorkers.mockResolvedValue([...many, { ...gardener, homes: [home] }])
+    const page = renderWithProviders(<SocietyWorkersPage />, asSociety)
+    const field = await screen.findByRole('searchbox', { name: 'Look for a name, number or home' })
+    await user.type(field, 'geeta')
+    expect(screen.getByRole('status')).toHaveTextContent('Found: 1')
+    expect(screen.getByRole('link', { name: /Geeta Devi/ })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Asha Devi/ })).not.toBeInTheDocument()
+    await user.clear(field)
+    await user.type(field, '98765 43212')
+    expect(screen.getByRole('link', { name: /Chitra Devi/ })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Found: 1')
+    await user.clear(field)
+    await user.type(field, 'rao 402')
+    expect(screen.getByRole('link', { name: new RegExp(gardener.name) })).toBeInTheDocument()
+    await user.type(field, ' nobody')
+    expect(screen.getByRole('status')).toHaveTextContent('Nothing found.')
+    page.unmount()
+
+    api.societyWorkers.mockResolvedValue([worker, gardener])
+    renderWithProviders(<SocietyWorkersPage />, asSociety)
+    expect(await screen.findByRole('link', { name: new RegExp(gardener.name) })).toBeInTheDocument()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+  })
+
   it('needs a job for staff and never asks for the salary', async () => {
     api.inviteSocietyStaff.mockResolvedValue({ ...gardener, status: 'invited' })
     const user = userEvent.setup()
@@ -280,7 +309,9 @@ describe('report', () => {
     api.societyReport.mockResolvedValue(report)
     const user = userEvent.setup()
     renderWithProviders(<SocietyReportPage />, asSociety)
-    await user.click(await screen.findByRole('button', { name: /next/i }))
+    const next = await screen.findByRole('button', { name: /next/i })
+    expect(next).toBeDisabled()
+    await user.click(next)
     expect(api.societyReport).toHaveBeenCalledTimes(1)
   })
 })

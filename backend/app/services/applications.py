@@ -20,7 +20,7 @@ from app.repositories.auth_users import AuthContact, AuthUserRepository
 from app.schemas.organisation import ApplicationCreate
 from app.services import audit
 from app.services.notifications import notify
-from app.services.onboarding import EmailNotVerifiedError, build_profile, require_new_account
+from app.services.onboarding import build_profile, require_confirmed, require_new_account
 from app.services.rate_limits import limit_action
 
 AREA_SEPARATOR = ", "
@@ -29,8 +29,7 @@ AREA_SEPARATOR = ", "
 def submit(
     db: Session, user: AuthenticatedUser, contact: AuthContact, data: ApplicationCreate
 ) -> OrganisationApplication:
-    if contact.email is None:
-        raise EmailNotVerifiedError()
+    require_confirmed(contact)
     require_new_account(db, user.user_id, contact)
     limit_action(db, "application", user.user_id, tries=5, minutes=24 * 60)
     details = data.model_dump(exclude={"kind", "service_areas"})
@@ -103,8 +102,8 @@ def approve(db: Session, application_id: uuid.UUID, note: str | None = None) -> 
     """Create the profile (with its role) and the society or agency, in one transaction."""
     application = _pending(db, application_id)
     contact = AuthUserRepository(db).confirmed_contact(application.user_id)
-    if contact.email is None:
-        raise AppError("The applicant's email address is no longer confirmed.")
+    if contact.email is None and contact.phone is None:
+        raise AppError("The applicant's mobile number or email address is no longer confirmed.")
     require_new_account(db, application.user_id, contact)
 
     is_society = application.kind == OrganisationKind.SOCIETY.value

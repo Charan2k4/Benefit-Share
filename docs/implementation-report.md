@@ -1,136 +1,176 @@
 # Implementation report: M1 to M10
 
-As of 24 December 2026. What the project looked like before is in [project-status-report.md](project-status-report.md), the
-corrected problems are in [bug-fix-report.md](bug-fix-report.md), and what still needs your accounts is in
-[remaining-setup.md](remaining-setup.md).
+As of 26 December 2026. Corrected problems are in [bug-fix-report.md](bug-fix-report.md), and what still needs your accounts is in
+[remaining-setup.md](remaining-setup.md). The state before this work is in [project-status-report.md](project-status-report.md).
 
 ## Implemented, tested, or neither
 
 | Area | Implemented | Tested automatically | Tested for real |
 |---|---|---|---|
 | M1 to M9 in the browser | yes | yes: unit, API, database and browser tests | on this computer only, with a stand-in for Supabase Auth |
-| Database changes 0006 to 0011 | yes | yes, on PostgreSQL 16, also as an update of a copy with older records | **not applied to your Supabase project** |
-| Login by SMS code | yes | yes, with a fixed test code | **no real SMS was sent** (Phone provider is off) |
+| Database changes 0006 to 0011 | yes | yes | **applied** to your Supabase project |
+| Database changes 0012 and 0013 | yes | yes, on a local PostgreSQL 16 | **not applied to your Supabase project** |
+| Login by SMS code, all four roles | yes | yes, with a fixed test code | **no real SMS was sent** (Phone provider is off) |
+| SMS for news about work and money | yes | yes, with recorded answers | **no real SMS was sent** (no Twilio account) |
 | WhatsApp messages | yes | yes, with recorded answers | **no real message was sent** (no Meta account) |
+| Private copies of papers | yes | yes, with a local copy of the storage rules and a stand-in for the upload | **not with Supabase Storage** (needs 0013) |
 | QR code | yes | yes: made and read again in the browser | not with the camera of a real phone |
 | Installable website | yes | yes: files, offline start, nothing personal stored | not on a phone |
-| Android app | project, icons, permissions, links | phone functions with stand-ins; build scripts load | **never built** (no Android SDK here) |
-| iOS app | project, icons, permissions | same phone functions | **never built** (needs a Mac) |
+| Android app | project, icons, permissions, links, safe login storage | phone functions with stand-ins; build scripts load | **never built** (no Android SDK here) |
+| iOS app | project, icons, permissions, safe login storage | same phone functions | **never built** (needs a Mac) |
 | Hosting | configuration files | the security rules, in the browser tests | **not deployed** |
 | Google Play and App Store | instructions | | **not published** |
+| Privacy policy and terms | yes, both languages | that they open and that everybody agrees once | **not checked by a lawyer**; your details are missing |
 
 ## Test results
 
-Run on 24 December 2026 on Windows 11, Node 22.14, Python 3.11, Google Chrome.
+Run on 26 December 2026 on Windows 11, Node 22.14, Python 3.11, Google Chrome.
 
 | Check | Result |
 |---|---|
-| Backend tests on PostgreSQL 16, with the real SQL files, triggers and access rules | **741 passed** |
-| Backend tests on SQLite | 601 passed, 140 skipped (they need PostgreSQL) |
+| Backend tests on PostgreSQL 16, with the real SQL files, triggers and access rules | **797 passed** |
+| Backend tests on SQLite | **642 passed**, 155 skipped (they need PostgreSQL) |
 | `alembic upgrade head` on an empty database, then `alembic check` | no differences between code and database |
-| Update from revision 0004 with existing records | every old row and value unchanged |
 | Backend lint and format (`ruff`) | clean |
-| App: unit and page tests (`npm test`) | **353 passed** in 25 files |
+| App: unit and page tests (`npm test`) | **405 passed** |
 | App: types, lint, production build | clean |
-| Browser tests with the real backend, phone size (`npm run test:e2e`) | **20 passed** |
-| `npm audit` | 0 known vulnerabilities |
+| Browser tests with the real backend, phone size (`npm run test:e2e`) | **22 passed** |
+| `npm audit --omit=dev` (the packages that are part of the app) | 0 known vulnerabilities |
 
-## M1: project setup
+## What is new since 24 December, for each milestone
 
-**Built:** React, FastAPI and Supabase, connected. For this version: hosting files, separate settings for the phone app, new tests
-in a real browser, and packages without known vulnerabilities. The first download is smaller: Hindi and the pages of each role
-load only when needed.
-**Main files:** `frontend/vite.config.ts`, `frontend/vercel.json`, `render.yaml`, `backend/app/main.py`, `backend/tests/e2e/`.
-**Tests:** `test_health.py`, `e2e/install.spec.ts`. **Open:** deployment.
+### M1: project setup
 
-## M2: login and roles
+`npm run dev`, `build` and `test` first check that all packages are installed and otherwise say *run npm install*
+(`frontend/scripts/check-install.mjs`). This was the cause of `Failed to resolve import "@capacitor/core"`. The fonts are now part of the
+app, so no other website is asked for them.
 
-**Built:** workers log in with a mobile number and an SMS code, without an email. Numbers can be changed or, when lost, moved after
-a check by the operator. Households use email and password, with password reset. Societies and agencies apply and are approved;
-invitations for society administrators still work. Four roles, given only by the backend.
-**Files:** `backend/app/services/{onboarding,applications,recovery,contacts,invitations}.py`, `frontend/src/{account,pages}/`.
-**Database:** 0006. **Tests:** `test_accounts.py`, `test_onboarding.py`, `test_invitations.py`, `test_token_verification.py`,
-`test_authorization.py` (tries **every** address of the API without a login and with every wrong role), `e2e/accounts.spec.ts`.
-**Open:** switch on the Phone provider; SMS provider.
+### M2: login and roles
 
-## M3: profiles, Home and languages
+* **All four roles** join and log in with mobile number and SMS code. Email and password stays as the second way.
+* The person says once who they are. Everybody agrees once to the terms and the privacy policy.
+* Societies and agencies can apply with a phone account. Without approval there is no access.
+* The app never shows or accepts a made-up code. If the Phone provider is off, it says so.
 
-**Built:** new Home for each role. The worker sees alerts, money, work and households, in this order. Plain sentences instead of
-coloured labels, large text and buttons, one main action on each page. The first screen asks for the language; it can be
-changed everywhere, is stored in the profile, and further languages need only a new folder of texts.
-**Files:** `frontend/src/{dashboards,layouts,components/ui,i18n}/`, `backend/app/services/dashboards.py`.
-**Tests:** `dashboards.test.tsx`, `i18n.test.ts`, `test_texts.py` (every message of the backend must have words in both languages),
-`e2e/screens.spec.ts` (every page in both languages at 360 pixels). **Open:** a Hindi speaker should read the texts.
+Files: `backend/app/services/{onboarding,applications}.py`, `frontend/src/{account,pages,legal}/`.
+Tests: `test_accounts.py`, `test_authorization.py` (tries **every** address of the API without a login and with every wrong
+role), `auth-pages.test.tsx`, `e2e/accounts.spec.ts`.
 
-## M4: employment
+### M3: profiles and Home
 
-**Built:** Household Code, QR code and WhatsApp link that carry the same code, can expire and be switched off. Request, approval with
-terms, working days and times, several households and workers, employment letter, end of work.
-**Files:** `backend/app/services/{employment,schedules}.py`, `frontend/src/employment/`, `ConnectPage.tsx`, `QrCode.tsx`, `QrScanner.tsx`.
-**Database:** 0003, 0007. **Tests:** `test_employment.py`, `test_schedules.py`, `invite.test.tsx`, `e2e/household.spec.ts`.
-**Open:** scan with a real phone.
+* *Needs you today* on every Home: only what waits for this person, the most urgent first, each with a link to the place.
+* *Your numbers*: counted from the person's own records, nothing estimated.
+* The worker's menu has four entries: Home, Work, Money, Help. New colours and fonts everywhere.
 
-## M5: salary
+Files: `backend/app/services/{dashboards,numbers}.py`, `frontend/src/dashboards/`.
+Tests: `dashboards.test.tsx`, `test_texts.py`, `e2e/screens.spec.ts`.
 
-**Built:** monthly salary with history, payments, advances, bonuses, adjustments, overtime by the hour, what is still to be paid,
-all households together, statement as PDF and spreadsheet. The worker agrees or disagrees with each record.
-Still to be paid = salary of the month + adjustments + overtime − payments − advance taken back.
-**Files:** `backend/app/services/{salary,salary_calc}.py`, `frontend/src/employment/`, `documents/`.
-**Database:** 0004, 0007. **Tests:** `test_salary.py`, `test_salary_calc.py` (known amounts), `money.test.ts`, `e2e/household.spec.ts`.
+### M4: employment
 
-## M6: attendance and leave
+* Approving a request has three steps: work and times, salary, a last look.
+* Every record says who entered it: *Entered by the worker*, *Entered by the employer*, *Waiting for confirmation*, *Confirmed by both*, *Disputed*.
+* A correction keeps the old value. Worker and household see the same history.
+* *Something is not right*: the worker names the detail and the right value; the household corrects it or explains.
+* The employment letter is stored as it was created. Later changes are announced on the letter and need a new one.
+* Ending work in seven steps: last day, salary, payments, advances, open days, letter, check. The other side confirms the last day.
+* Earlier work can be written down by the worker. It is always marked as entered by the worker only.
 
-**Built:** start and finish work, days added later, confirmation or objection by the household, corrections with history, late
-arrivals compared with the agreed times, leave asked at each household, household holidays, calendar, reminders. Attendance never
-changes the salary, and a gate entry is not accepted as proof of work.
-**Files:** `backend/app/services/{attendance,leave,workdays,reminders,jobs}.py`, `frontend/src/workdays/`.
-**Database:** 0008. **Tests:** `test_attendance.py`, `test_leave.py`, `workdays.test.tsx`, `e2e/household.spec.ts`.
+Files: `backend/app/services/{employment_endings,employment_letters,employment_questions,work_records,work_history}.py`,
+`frontend/src/{employment,documents}/`. Tests: `test_work_records.py`, `test_employment.py`, `ending.test.tsx`, `e2e/household.spec.ts`.
 
-## M7: schemes, money plan, Employment Passport
+### M5: salary
 
-**Built:** 12 government schemes in both languages with sources and the date of the check, a few questions that lead to "may suit
-you", list of papers, applications, money in and out, savings goals, and a passport that the worker shares by a link, with chosen
-parts, an end date and a stop button. All private to the worker.
-**Files:** `backend/app/services/{schemes,eligibility,scheme_loader,planning,passport}.py`, `backend/app/data/welfare_schemes.json`,
-`frontend/src/{help,plan,passport}/`.
-**Database:** 0009. **Tests:** `test_schemes.py`, `test_planning.py`, `test_passport.py`, `help.test.tsx`, `plan.test.tsx`,
-`passport.test.tsx`, `e2e/help.spec.ts`.
-**Open:** two schemes need another look (cooking gas, own home). Schemes of single states are not included; the app links to
-myscheme.gov.in.
+* The household sees person and amount once more before a payment is saved.
+* A payment counts as **received only after the worker confirmed it**, in every total, in the money plan and on paper.
+* The worker can answer *I got a different amount*, *I did not get this money* or *Something else*. The household corrects or answers.
 
-## M8: help with money, volunteers
+Files: `backend/app/services/{salary,salary_calc}.py`, `frontend/src/employment/`.
+Tests: `test_salary.py`, `test_salary_calc.py` (known amounts), `employment.test.tsx`, `e2e/help.spec.ts`.
 
-**Built:** a worker asks chosen households for help; they promise and give freely; the worker confirms. It is stored apart from the
-salary and never deducted. Volunteers for papers are approved by the operator and matched by city, area, kind of help and free places;
-names and numbers are shown only after the worker accepts.
-**Files:** `backend/app/services/{assistance,paper_help,volunteers,places}.py`, `frontend/src/assistance/`.
-**Database:** 0010. **Tests:** `test_assistance.py`, `test_volunteers.py`, `money-help.test.tsx`, `volunteers.test.tsx`,
-`e2e/assistance.spec.ts`.
+### M6: attendance, leave, working times
 
-## M9: societies, agencies, messages
+* New working times are a suggestion until the other side agrees. Days before the change keep the old times.
+* Leave has a kind (sick, family, personal, other). Only the reason the worker chooses to write is shared.
+* A confirmed day can be opened again; both entries stay in the history.
 
-**Built:** buildings and homes (home and society must both agree), workers and housekeeping staff, who works in which home (worker first,
-then household), identity and police checks without document numbers, report to print or download, history. Staffing agencies with
-their list of workers, placements that need the yes of worker and household, leave, replacement. Messages in the app and, if set
-up, on WhatsApp. Societies and agencies see no money.
-**Files:** `backend/app/services/{society_*,agencies,roster,placements,messaging,message_templates}.py`, `frontend/src/{society,organisations,notifications}/`,
-`frontend/src/dashboards/agency/`.
-**Database:** 0006, 0007, 0011. **Tests:** `test_society_management.py`, `test_agencies.py`, `test_messages.py`, `society.test.tsx`,
-`organisations.test.tsx`, `e2e/society.spec.ts`. **Open:** Meta account for WhatsApp.
+Files: `backend/app/services/{attendance,leave,schedule_changes}.py`, `frontend/src/workdays/`.
+Tests: `test_attendance.py`, `test_leave.py`, `test_work_records.py`, `workdays.test.tsx`.
 
-## M10: testing, phones, hosting
+### M7: schemes, money plan, passport, copies of papers
 
-| Checkpoint | How |
+* 13 schemes with sources and the date of the last check. Three are marked *please check*.
+* **Copies of papers** in a private place that only the worker can open. The worker can share a single copy with a volunteer they
+  accepted or a home they asked for help. This ends when the worker stops it or the help is over. Societies and agencies never see copies.
+* The Employment Passport shows only what the worker ticked, first as a preview, then as a link that ends by itself.
+
+Files: `backend/app/services/{files,schemes,planning,passport}.py`, `frontend/src/{files,help,plan,passport}/`.
+Tests: `test_files.py`, `test_schemes.py`, `test_planning.py`, `test_passport.py`, `papers.test.tsx`, `passport.test.tsx`, `e2e/help.spec.ts`.
+
+### M8: help with money, volunteers
+
+* A request for help is a draft until the worker saw who will read it and tapped *Share it now*.
+* The volunteer sees no name or number before the worker says yes, and no number after everything is done.
+
+Files: `backend/app/services/{assistance,paper_help,volunteers}.py`, `frontend/src/assistance/`.
+Tests: `test_assistance.py`, `test_volunteers.py`, `money-help.test.tsx`, `volunteers.test.tsx`, `e2e/assistance.spec.ts`.
+
+### M9: societies, agencies, messages
+
+* Agencies have their own pages for replacements, who works today, and reports. A leave and the search for somebody are one step.
+* A stand-in comes only for the days of the leave, after the worker and the household agreed.
+* Messages in the app, and if set up on WhatsApp or by SMS. The worker chooses; nothing is sent without that. Every message is stored
+  with what really happened: waiting, sent, delivered, failed, or *simulated*.
+* Long lists of workers, homes and placements have a search field.
+* Societies and agencies see no money, no copies of papers and no plans.
+
+Files: `backend/app/services/{agencies,placements,placement_events,messaging,society_*}.py`,
+`backend/app/integrations/{whatsapp,sms}.py`, `frontend/src/{society,organisations,notifications}/`, `frontend/src/dashboards/agency/`.
+Tests: `test_agencies.py`, `test_society_management.py`, `test_messages.py`, `organisations.test.tsx`, `society.test.tsx`,
+`e2e/agency.spec.ts`, `e2e/society.spec.ts`.
+
+### M10: privacy, phones, hosting
+
+* **Closing an account** with seven days to change one's mind. What is deleted and what is kept is in
+  [authentication.md](authentication.md#closing-an-account).
+* **Privacy policy and terms** in both languages. Missing details of the operator are marked as missing, not invented.
+* **Demo website** with sample people who can look but not change anything. It needs its own Supabase project.
+* **Phone app:** the login is kept in the Keystore or Keychain, the back button closes windows first, the app says when there is no
+  connection. Nothing that is private is kept for offline use.
+* Unfinished forms survive a reload and are marked *not sent yet*.
+
+Files: `backend/app/services/{account_deletion,demo,demo_access}.py`, `frontend/src/{legal,phone}/`, `frontend/android/`, `frontend/ios/`.
+Tests: `test_account_closing.py`, `test_demo.py`, `account-pages.test.tsx`, `phone.test.tsx`, `useDraft.test.tsx`, `e2e/install.spec.ts`.
+
+## Built before and kept
+
+Household Code, QR code and WhatsApp link, several households and workers, overtime by the hour, advances, bonuses, statement as PDF and
+spreadsheet, calendar, household holidays, reminders, eligibility questions, savings goals, society buildings and homes, identity
+checks without document numbers, society report, moving an account to a new number, invitations for society administrators.
+
+## Database
+
+| SQL file | Adds |
 |---|---|
-| 1 Dashboards of all users | `dashboards.test.tsx`, `e2e/screens.spec.ts` for all four roles |
-| 2 Login and permissions | `test_authorization.py`, `test_database_access.py`, access rule tests, `e2e/accounts.spec.ts` |
-| 3 Employment | `test_employment.py`, `e2e/household.spec.ts`, two households with one worker in `test_end_to_end.py` |
-| 4 Salary | `test_salary_calc.py`, `test_salary.py` |
-| 5 Attendance and leave | `test_attendance.py`, `test_leave.py` |
-| 6 Welfare and help | `test_schemes.py`, `test_assistance.py`, `test_volunteers.py`, two browser stories |
-| 7 Languages | `i18n.test.ts`, `test_texts.py`, every page in both languages in the browser |
-| 8 Bugs and small screens | [bug-fix-report.md](bug-fix-report.md), every page at 360 pixels |
+| `0012_shared_records_and_consent.sql` | Tables `employment_letters`, `employment_changes`, `employment_questions`, `past_jobs`, `schedule_change_requests`, `record_events`, `worker_files`, `file_shares`, `account_deletion_requests`; columns for consent, SMS, answers to payments, the last day, drafts and stand-ins; access rules for all of them |
+| `0013_private_file_storage.sql` | Private bucket `worker-files` (5 MB, pictures and PDF) with three access rules |
 
-**Also built:** the installable website, the Android and iOS projects, hosting files, sample accounts for development (`seed-demo`),
-and these guides. **Files:** `frontend/src/phone/`, `frontend/public/sw.js`, `frontend/android/`, `frontend/ios/`,
-`backend/app/services/demo.py`.
+After both: 61 tables, all with row level security. No table is dropped and no record is deleted. How to apply them:
+[database/README.md](../database/README.md).
+
+## New packages
+
+| Package | For |
+|---|---|
+| `@fontsource-variable/inter`, `@fontsource-variable/noto-sans-devanagari` | Fonts for English and Hindi, without another website |
+| `@aparajita/capacitor-secure-storage` 8 | Login in the Keystore or Keychain. Version 8, because 9 needs Capacitor 9 |
+
+The backend has no new packages.
+
+## New settings
+
+| File | Names |
+|---|---|
+| `backend/.env` | `SMS_MODE`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SENDER`, `DEMO_MODE` |
+| `frontend/.env` | `VITE_OPERATOR_NAME`, `VITE_OPERATOR_ADDRESS`, `VITE_GRIEVANCE_NAME`, `VITE_GRIEVANCE_CONTACT`, `VITE_DEMO_MODE` |
+
+All are optional. Without them the app runs, sends no SMS, and marks the operator's details as missing.

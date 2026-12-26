@@ -1,7 +1,8 @@
 """Agreed working days and times of one employment.
 
 A schedule is never edited: a change is a new schedule that counts from a date,
-so older days keep the times that were agreed then.
+so older days keep the times that were agreed then. The household enters the
+first times; later changes need both sides (see schedule_changes.py).
 
 Hourly pay (to compare households):
 
@@ -40,33 +41,33 @@ def from_mask(mask: int) -> list[int]:
     return [day for day in range(1, 8) if mask & (1 << (day - 1))]
 
 
-def _minutes(value: time) -> int:
+def minutes_of_day(value: time) -> int:
     return value.hour * 60 + value.minute
 
 
 def slot_minutes(slot: WorkScheduleSlot | SlotIn) -> int:
     """Length of one visit. An end before the start means the next day."""
-    return (_minutes(slot.end_time) - _minutes(slot.start_time)) % DAY_MINUTES
+    return (minutes_of_day(slot.end_time) - minutes_of_day(slot.start_time)) % DAY_MINUTES
 
 
-def _days(slot: WorkScheduleSlot | SlotIn) -> list[int]:
+def days_of(slot: WorkScheduleSlot | SlotIn) -> list[int]:
     return slot.weekdays if isinstance(slot, SlotIn) else from_mask(slot.weekdays)
 
 
 def hours_per_week(slots: Iterable[WorkScheduleSlot | SlotIn]) -> Decimal:
-    minutes = sum(slot_minutes(slot) * len(_days(slot)) for slot in slots)
+    minutes = sum(slot_minutes(slot) * len(days_of(slot)) for slot in slots)
     return (Decimal(minutes) / 60).quantize(CENT)
 
 
 def hours_per_month(slots: Iterable[WorkScheduleSlot | SlotIn]) -> Decimal:
-    minutes = sum(slot_minutes(slot) * len(_days(slot)) for slot in slots)
+    minutes = sum(slot_minutes(slot) * len(days_of(slot)) for slot in slots)
     return (Decimal(minutes) * 52 / 12 / 60).quantize(CENT)
 
 
 def hourly_pay(monthly_amount: Decimal | None, schedule: WorkSchedule | None) -> Decimal | None:
     if monthly_amount is None or schedule is None:
         return None
-    minutes = sum(slot_minutes(slot) * len(_days(slot)) for slot in schedule.slots)
+    minutes = sum(slot_minutes(slot) * len(days_of(slot)) for slot in schedule.slots)
     return (Decimal(monthly_amount) * 12 * 60 / (Decimal(minutes) * 52)).quantize(CENT) if minutes else None
 
 
@@ -85,13 +86,13 @@ def slots_on(schedules: Iterable[WorkSchedule], day: date) -> list[WorkScheduleS
     return sorted((slot for slot in schedule.slots if slot.weekdays & bit), key=lambda slot: slot.start_time)
 
 
-def _require_no_overlap(slots: list[SlotIn]) -> None:
+def require_no_overlap(slots: list[SlotIn]) -> None:
     """Two visits must not run at the same time. Times are laid out over the whole week."""
     week = 7 * DAY_MINUTES
     spans = sorted(
-        ((day - 1) * DAY_MINUTES + _minutes(slot.start_time), slot_minutes(slot))
+        ((day - 1) * DAY_MINUTES + minutes_of_day(slot.start_time), slot_minutes(slot))
         for slot in slots
-        for day in _days(slot)
+        for day in days_of(slot)
     )
     following = [*spans[1:], (spans[0][0] + week, spans[0][1])]
     if any(start + length > next_start for (start, length), (next_start, _) in zip(spans, following, strict=True)):
@@ -135,7 +136,7 @@ def current_schedule(db: Session, employment: Employment) -> WorkSchedule | None
 
 def add_schedule(db: Session, employment: Employment, employer: Profile, effective_from: date, data: ScheduleTimes):
     """Adds to the caller's transaction."""
-    _require_no_overlap(data.slots)
+    require_no_overlap(data.slots)
     schedule = WorkSchedule(
         employment_id=employment.id,
         effective_from=effective_from,
@@ -152,11 +153,17 @@ def add_schedule(db: Session, employment: Employment, employer: Profile, effecti
 
 
 def set_schedule(db: Session, employer: Profile, employment_id: uuid.UUID, data: ScheduleCreate) -> Employment:
+    """The first working times of a job."""
     from app.services.employment import get_employer_employment  # local import: avoids a cycle
 
     employment = get_employer_employment(db, employer, employment_id, lock=True)
     if employment.status != EmploymentStatus.ACTIVE.value:
         raise ConflictError("This employment has ended and can no longer be changed.", code="employment_ended")
+    if current_schedule(db, employment) is not None:
+        raise ConflictError(
+            "Working times are agreed already. Suggest new times, and the worker answers.",
+            code="schedule_needs_agreement",
+        )
     if data.effective_from < employment.start_date:
         raise ValidationFailedError("The working times cannot start before the first day of work.", code="before_start")
     today = business_today()

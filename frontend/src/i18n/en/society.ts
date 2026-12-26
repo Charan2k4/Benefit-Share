@@ -4,6 +4,8 @@ export const society = {
   'societyHome.homes': 'Homes in your society',
   'societyHome.inHomes': 'People who work in these homes',
   'societyHome.onList': 'Workers on your list',
+  'societyHome.endingChecks': 'Police checks that end',
+  'societyHome.endingChecksHint': 'Ask these workers for a new check.',
   'societyHome.report': 'Open the monthly report',
   'societyHome.privacy': 'You see names and numbers only. Salaries, payments, savings, requests for help and papers of workers are never shown to a society.',
 
@@ -12,6 +14,7 @@ export const society = {
   'homes.accept': 'Yes, it is our home',
   'homes.decline': 'No, not ours',
   'homes.list': 'Homes in your society',
+  'homes.search': 'Look for a name, building or flat',
   'homes.none': 'No home has joined yet',
   'homes.noneHint': 'Add a home below, or ask people to choose your society in their profile.',
   'homes.contact': 'Contact: {name}',
@@ -119,6 +122,7 @@ export const society = {
   'report.policeEndsSoon': 'Police verification ends within 30 days',
   'report.policeExpired': 'Police verification has ended',
   'report.policeMissing': 'No police verification',
+  'report.noWages': 'This report holds no wages. Salaries are private between the worker and the household.',
   'report.workersFile': 'List of workers as spreadsheet',
   'report.homesFile': 'List of homes as spreadsheet',
 

@@ -31,7 +31,7 @@ export function LanguageSwitcher() {
         id={id}
         value={language}
         onChange={(event) => change(event.target.value)}
-        className="min-h-12 rounded-xl border border-sand-300 bg-white px-2 text-sm font-semibold text-ink"
+        className="min-h-12 rounded-lg border border-edge bg-white px-2 text-sm font-semibold text-brand-700"
       >
         {SUPPORTED_LANGUAGES.map((option) => (
           <option key={option.code} value={option.code} lang={option.code}>

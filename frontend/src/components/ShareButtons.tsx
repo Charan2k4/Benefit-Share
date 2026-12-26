@@ -27,7 +27,7 @@ export function CopyButton({ text, label, icon }: { text: string; label: string;
         {result === 'copied' ? t('common.copied') : label}
       </Button>
       {result === 'blocked' && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger-700">
           {t('common.copyBlocked')}
         </p>
       )}
@@ -42,7 +42,7 @@ export function WhatsAppLink({ message, label }: { message: string; label: strin
       href={`https://wa.me/?text=${encodeURIComponent(message)}`}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-brand-700 px-6 text-lg font-semibold text-white hover:bg-brand-800 sm:w-auto"
+      className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-brand-700 px-6 text-lg font-semibold text-white hover:bg-brand-800 sm:w-auto"
     >
       <MessageCircle className="size-6" aria-hidden />
       {label}

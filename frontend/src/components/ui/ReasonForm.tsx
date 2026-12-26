@@ -31,7 +31,7 @@ export function ReasonForm({ label, explain, button, required, danger, busy, err
     if (!tooShort) onSubmit(blankToNull(reason))
   }
   return (
-    <form onSubmit={submit} noValidate className="space-y-4 rounded-xl border border-sand-200 bg-sand-50 p-4">
+    <form onSubmit={submit} noValidate className="space-y-4 border-l-2 border-brand-700 pl-4">
       {explain && <p>{explain}</p>}
       <TextField
         label={label}

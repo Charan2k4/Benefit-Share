@@ -5,7 +5,7 @@ import { TextField } from '@/components/ui/Field'
 import { ReasonForm } from '@/components/ui/ReasonForm'
 import { StatusText, type StatusTone } from '@/components/ui/Status'
 import { useI18n } from '@/contexts/I18nContext'
-import type { Viewer } from '@/employment/ui'
+import type { Viewer } from '@/employment/job'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
 import type { Attendance } from '@/types/api'
@@ -43,7 +43,7 @@ function CorrectForm({ record, onSaved, onClose }: { record: Attendance; onSaved
     if (await run(async () => (await api.cancelWorkDay(record.id), true))) onSaved()
   }
   return (
-    <form onSubmit={submit} noValidate className="space-y-4 rounded-xl border border-sand-200 bg-sand-50 p-4">
+    <form onSubmit={submit} noValidate className="space-y-4 rounded-lg border border-sand-200 bg-sand-50 p-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label={t('record.start')} type="time" value={start} onChange={(event) => setStart(event.target.value)} />
         <TextField label={t('record.end')} type="time" value={end} onChange={(event) => setEnd(event.target.value)} error={missing ? t('record.timesMissing') : undefined} />
@@ -109,6 +109,9 @@ export function RecordRow({ record, viewer, onChanged }: { record: Attendance; v
   const confirm = async () => {
     if (await run(() => api.confirmWorkDays([record]))) onChanged()
   }
+  const reopen = async () => {
+    if (await run(() => api.reopenWorkDay(record.id))) onChanged()
+  }
   const dispute = async (reason: string | null) => {
     if (await run(() => api.disputeWorkDay(record.id, reason ?? ''))) saved()
   }
@@ -143,10 +146,15 @@ export function RecordRow({ record, viewer, onChanged }: { record: Attendance; v
           </Button>
         </div>
       )}
-      {/* Confirmed by mistake: it can still be questioned. */}
-      {viewer === 'employer' && record.status === 'confirmed' && !open && (
-        <Button variant="ghost" className="-ml-5" onClick={() => setOpen(true)}>
-          {t('record.dispute')}
+      {/* Answered by mistake: the answer can be changed, and the worker sees both steps. */}
+      {viewer === 'employer' && record.status === 'confirmed' && (
+        <Button variant="ghost" className="-ml-5" onClick={() => void reopen()} loading={busy}>
+          {t('record.undo')}
+        </Button>
+      )}
+      {viewer === 'employer' && record.status === 'disputed' && (
+        <Button variant="ghost" className="-ml-5" onClick={() => void confirm()} loading={busy}>
+          {t('record.rightAfterAll')}
         </Button>
       )}
       {viewer === 'employer' && open && (

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, RowList } from '@/components/ui/Card'
+import { Block, RowList } from '@/components/ui/Section'
 import { Disclosure } from '@/components/ui/Disclosure'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { TextField } from '@/components/ui/Field'
@@ -10,7 +10,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { StatusText } from '@/components/ui/Status'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
-import type { Viewer } from '@/employment/ui'
+import type { Viewer } from '@/employment/job'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
@@ -71,7 +71,7 @@ function DayRow({ day, today, entry, viewer, onChanged }: { day: string; today: 
   const text = useWorkText()
   return (
     <li className="space-y-3 py-4">
-      <h3 className="font-bold">{formatWeekday(day, language)}</h3>
+      <h3 className="font-semibold">{formatWeekday(day, language)}</h3>
       {entry.holiday && <p>{t('calendar.holidayNamed', { title: entry.holiday })}</p>}
       {entry.leave && <p>{t(entry.leave === 'approved' ? 'calendar.leaveApproved' : 'calendar.leavePending')}</p>}
       {isEmptyWorkDay(day, today, entry) && (
@@ -99,14 +99,14 @@ function MonthView({ data, viewer, onChanged }: { data: CalendarData; viewer: Vi
   return (
     <div className="space-y-6">
       {forgotten && (
-        <Card className="border-2 border-marigold-500/50">
+        <div className="rounded-lg border border-terracotta-500 bg-white p-4">
           <FinishTimeForm record={forgotten} onSaved={onChanged} />
-        </Card>
+        </div>
       )}
-      <Card>
+      <Block>
         <MonthFacts summary={job.summary} />
         <p className="mt-3 text-sm text-muted">{t('days.noSalaryChange')}</p>
-      </Card>
+      </Block>
       {viewer === 'employer' && <ConfirmAll records={waiting} onConfirmed={onChanged} />}
       {days.length === 0 ? (
         <EmptyState title={t('days.none')} />

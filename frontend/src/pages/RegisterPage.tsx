@@ -35,11 +35,11 @@ function ChooseAccount({ onlyOrganisations }: { onlyOrganisations: boolean }) {
         </>
       }
     >
-      <div className="space-y-4">
+      <div>
         {!onlyOrganisations && (
           <>
-            <ChoiceLink to="/login?with=phone" icon={<UserRound className={icon} aria-hidden />} title={t('landing.worker')} hint={t('landing.workerHint')} />
-            <ChoiceLink to="/register?as=employer" icon={<House className={icon} aria-hidden />} title={t('landing.employer')} hint={t('register.employerHint')} />
+            <ChoiceLink to="/login?for=worker" icon={<UserRound className={icon} aria-hidden />} title={t('landing.worker')} hint={t('register.workerHint')} />
+            <ChoiceLink to="/register?as=employer" icon={<House className={icon} aria-hidden />} title={t('landing.employer')} />
           </>
         )}
         <ChoiceLink to="/register?as=society" icon={<Building2 className={icon} aria-hidden />} title={t('register.society')} hint={t('register.societyHint')} />

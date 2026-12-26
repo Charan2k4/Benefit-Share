@@ -4,13 +4,15 @@
  * worker or the employer) and are saved as PDF with the browser's print
  * dialog, so Hindi and every other script print correctly.
  */
-import { ArrowLeft, Download, Printer } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, Download, FileText, Printer } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Logo } from '@/components/Logo'
 import { Alert } from '@/components/ui/Alert'
-import { Button } from '@/components/ui/Button'
+import { Button, ButtonLink } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
+import { StatusText } from '@/components/ui/Status'
+import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError } from '@/dashboards/PageStates'
 import { plainNumber } from '@/employment/schedule'
@@ -20,9 +22,17 @@ import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
 import { printPage } from '@/phone/phoneApp'
 import { api } from '@/services/api'
+import type { EmploymentLetter, RecordAnswers } from '@/types/api'
 import { formatDate, formatMoney, formatMonth } from '@/utils/money'
 
-function DocumentShell({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+interface DocumentShellProps {
+  children: ReactNode
+  actions?: ReactNode
+  /** What can be done with the document. Stands above it and is not printed. */
+  above?: ReactNode
+}
+
+function DocumentShell({ children, actions, above }: DocumentShellProps) {
   const { t } = useI18n()
   const navigate = useNavigate()
   return (
@@ -38,7 +48,8 @@ function DocumentShell({ children, actions }: { children: ReactNode; actions?: R
           </Button>
         </div>
       </div>
-      <article className="mx-auto max-w-3xl space-y-6 bg-white p-6 shadow-sm sm:p-10 print:max-w-none print:p-0 print:shadow-none">{children}</article>
+      {above && <div className="mx-auto mb-6 max-w-3xl space-y-3 px-4 print:hidden">{above}</div>}
+      <article className="mx-auto max-w-3xl space-y-6 bg-white p-6 sm:p-10 print:max-w-none print:p-0">{children}</article>
     </div>
   )
 }
@@ -58,9 +69,9 @@ function DocHeader({ title, reference, generatedAt }: { title: string; reference
     <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-ink pb-4">
       <div>
         <Logo />
-        <h1 className="mt-3 text-2xl font-bold">{title}</h1>
+        <h1 className="mt-3 text-2xl font-semibold">{title}</h1>
       </div>
-      <div className="text-right text-sm text-muted">
+      <div className="text-sm text-muted sm:text-right print:text-right">
         <p>{t('letter.reference', { reference })}</p>
         <p>{t('letter.generated', { date: formatDate(generatedAt, language) })}</p>
       </div>
@@ -68,24 +79,80 @@ function DocHeader({ title, reference, generatedAt }: { title: string; reference
   )
 }
 
-function LetterView({ id }: { id: string }) {
+/** Not created yet: the household checks the details and creates it, the worker asks for it. */
+function LetterStep({ id, letter, isEmployer, onCreated }: { id: string; letter: EmploymentLetter; isEmployer: boolean; onCreated: () => void }) {
+  const { t } = useI18n()
+  const { busy, error, run } = useSubmit()
+  const [asked, setAsked] = useState(false)
+  const create = async () => {
+    if (await run(() => api.createLetter(id))) onCreated()
+  }
+  const ask = async () => {
+    if (await run(async () => (await api.askForLetter(id), true))) setAsked(true)
+  }
+  if (letter.is_current) return null
+  if (letter.issued_at) {
+    return (
+      <>
+        <StatusText tone="warning">{t('letter.outdated')}</StatusText>
+        {isEmployer && (
+          <ButtonLink to="?new=1" replace variant="secondary" icon={<FileText className="size-5" aria-hidden />}>
+            {t('letter.createAgain')}
+          </ButtonLink>
+        )}
+      </>
+    )
+  }
+  const canCreate = isEmployer && letter.monthly_salary !== null
+  return (
+    <>
+      {canCreate && (
+        <>
+          <p>{t('letter.createHint')}</p>
+          <Button onClick={() => void create()} loading={busy} icon={<FileText className="size-5" aria-hidden />}>
+            {t('letter.create')}
+          </Button>
+        </>
+      )}
+      {isEmployer && !canCreate && (
+        <>
+          <p>{t('letter.needsSalary')}</p>
+          <ButtonLink to={`/employer/workers/${id}`}>{t('letter.toWorker')}</ButtonLink>
+        </>
+      )}
+      {!isEmployer && !asked && (
+        <Button onClick={() => void ask()} loading={busy}>
+          {t('letter.ask')}
+        </Button>
+      )}
+      {asked && <Alert tone="success">{t('letter.asked')}</Alert>}
+      {error && <Alert tone="error">{error}</Alert>}
+    </>
+  )
+}
+
+function LetterView({ id, preview, onCreated }: { id: string; preview: boolean; onCreated: () => void }) {
   const { t, language } = useI18n()
-  const { data, error, loading, reload } = useAsync(() => api.employmentLetter(id))
+  const { role } = useAuth()
+  const { data, error, loading, reload } = useAsync(() => api.employmentLetter(id, preview))
   if (loading) return <Spinner />
   if (error || !data) return <div className="mx-auto max-w-3xl p-6"><LoadError error={error!} onRetry={reload} /></div>
   const place = [data.household_address, data.society_name, data.city].filter(Boolean).join(', ')
+  const isEmployer = role === 'employer'
   return (
-    <DocumentShell>
-      <DocHeader title={t('letter.title')} reference={data.reference} generatedAt={data.generated_at} />
+    <DocumentShell above={!data.is_current && <LetterStep id={id} letter={data} isEmployer={isEmployer} onCreated={preview ? onCreated : reload} />}>
+      <DocHeader title={t('letter.title')} reference={data.reference} generatedAt={data.issued_at ?? data.generated_at} />
+      {/* Printed as well: a preview must not look like the real letter. */}
+      {!data.issued_at && <p className="border-2 border-terracotta-500 p-3 font-semibold">{t('letter.preview')}</p>}
       <p>{t('letter.intro')}</p>
       <section>
-        <h2 className="mb-2 font-bold">{t('letter.worker')}</h2>
+        <h2 className="mb-2 font-semibold">{t('letter.worker')}</h2>
         <dl>
           <Row label={t('fields.fullName')} value={data.worker_name} />
         </dl>
       </section>
       <section>
-        <h2 className="mb-2 font-bold">{t('letter.employer')}</h2>
+        <h2 className="mb-2 font-semibold">{t('letter.employer')}</h2>
         <dl>
           <Row label={t('fields.fullName')} value={data.employer_name} />
           {data.household_name && <Row label={t('fields.householdName')} value={data.household_name} />}
@@ -93,13 +160,13 @@ function LetterView({ id }: { id: string }) {
         </dl>
       </section>
       <section>
-        <h2 className="mb-2 font-bold">{t('letter.terms')}</h2>
+        <h2 className="mb-2 font-semibold">{t('letter.terms')}</h2>
         <dl>
           <Row label={t('employment.work')} value={data.work_description} />
           <Row label={t('employment.startDate')} value={formatDate(data.start_date, language)} />
           {data.end_date && <Row label={t('employment.endDate')} value={formatDate(data.end_date, language)} />}
           <Row label={t('employment.schedule')} value={<ScheduleText schedule={data.schedule} text={data.work_schedule} />} />
-          <Row label={t('employment.paymentDay')} value={data.payment_day ? t('employment.paymentDayValue', { day: data.payment_day }) : '—'} />
+          <Row label={t('employment.salaryDay')} value={data.payment_day ? t('employment.paymentDayValue', { day: data.payment_day }) : '—'} />
           <Row
             label={t('employment.salary')}
             value={
@@ -126,6 +193,19 @@ function LetterView({ id }: { id: string }) {
       </section>
       <p className="border-t border-sand-200 pt-4 text-xs text-muted">{t('letter.disclaimer')}</p>
     </DocumentShell>
+  )
+}
+
+const ANSWER = { pending: 'agreement.waiting', acknowledged: 'agreement.confirmed', disputed: 'agreement.disputed' } as const
+
+/** Whether the worker confirmed a record. A payment only the household wrote down must not look received. */
+function AnswerText({ record }: { record: RecordAnswers }) {
+  const { t, language } = useI18n()
+  return (
+    <>
+      {t(ANSWER[record.worker_status])}
+      {record.worker_amount !== null && <span className="block">{t('respond.theirAmount.employer', { amount: formatMoney(record.worker_amount, language) })}</span>}
+    </>
   )
 }
 
@@ -158,7 +238,7 @@ function StatementView({ id, month }: { id: string; month: string }) {
         <Row label={t('employment.work')} value={`${data.work_description} (${t(`letter.${data.employment_status}`)})`} />
       </dl>
       <section>
-        <h2 className="mb-2 font-bold">{t('statement.summary')}</h2>
+        <h2 className="mb-2 font-semibold">{t('statement.summary')}</h2>
         {!data.summary.salary_set && <p className="mb-2 text-sm font-medium">{t('money.salaryNotSet')}</p>}
         <MoneyBreakdown figures={data.summary} />
         <dl className="mt-3">
@@ -167,48 +247,55 @@ function StatementView({ id, month }: { id: string; month: string }) {
         </dl>
       </section>
       <section>
-        <h2 className="mb-2 font-bold">{t('statement.transactions')}</h2>
+        <h2 className="mb-2 font-semibold">{t('statement.transactions')}</h2>
         {data.transactions.length === 0 ? (
           <p className="text-sm text-muted">{t('statement.noTransactions')}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-ink">
-                  <th className="py-2 pr-3">{t('salary.paymentDate')}</th>
-                  <th className="py-2 pr-3">{t('salary.records')}</th>
-                  <th className="py-2 pr-3 text-right">{t('salary.amount')}</th>
-                  <th className="py-2">{t('common.notes')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.transactions.map((txn) => (
-                  <tr key={txn.id} className={txn.voided_at ? 'border-b border-sand-200 text-muted line-through' : 'border-b border-sand-200'}>
-                    <td className="py-2 pr-3">{formatDate(txn.transaction_date, language)}</td>
-                    <td className="py-2 pr-3">
+          // Rows instead of a table: they fit on a phone, and on paper nothing is cut off.
+          <ul className="divide-y divide-sand-200 border-y border-sand-300">
+            {data.transactions.map((txn) => {
+              const cancelled = Boolean(txn.voided_at)
+              const note = cancelled ? t('txn.voidedReason', { reason: txn.void_reason ?? '' }) : [txn.reason, txn.notes].filter(Boolean).join(' · ')
+              return (
+                <li key={txn.id} className="flex items-start justify-between gap-4 py-2 text-sm">
+                  <div className="min-w-0">
+                    <p className={cancelled ? 'text-muted line-through' : 'font-semibold'}>
                       {t(`txn.${txn.transaction_type}`)}
                       {txn.payment_method && ` (${t(`method.${txn.payment_method}`)})`}
                       {txn.hours && ` (${t('txn.hoursTimesRate', { hours: plainNumber(txn.hours), rate: formatMoney(txn.hourly_rate, language) })})`}
-                    </td>
-                    <td className="py-2 pr-3 text-right">
-                      <Amount value={txn.amount} />
-                    </td>
-                    <td className="py-2">
-                      {txn.voided_at ? t('txn.voidedReason', { reason: txn.void_reason ?? '' }) : [txn.reason, txn.notes].filter(Boolean).join(' · ')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </p>
+                    <p>
+                      {formatDate(txn.transaction_date, language)}
+                      {!cancelled && (
+                        <>
+                          {' · '}
+                          <AnswerText record={txn} />
+                        </>
+                      )}
+                    </p>
+                    {note && <p className="text-muted">{note}</p>}
+                  </div>
+                  <Amount value={txn.amount} className={cancelled ? 'whitespace-nowrap text-muted line-through' : 'whitespace-nowrap font-semibold'} />
+                </li>
+              )
+            })}
+          </ul>
         )}
       </section>
       {data.advances_given.length > 0 && (
         <section>
-          <h2 className="mb-2 font-bold">{t('statement.advancesGiven')}</h2>
+          <h2 className="mb-2 font-semibold">{t('statement.advancesGiven')}</h2>
           <dl>
             {data.advances_given.map((advance) => (
-              <Row key={advance.id} label={formatDate(advance.given_on, language)} value={<Amount value={advance.amount} />} />
+              <Row
+                key={advance.id}
+                label={formatDate(advance.given_on, language)}
+                value={
+                  <>
+                    <Amount value={advance.amount} /> (<AnswerText record={advance} />)
+                  </>
+                }
+              />
             ))}
           </dl>
         </section>
@@ -221,7 +308,9 @@ function StatementView({ id, month }: { id: string; month: string }) {
 
 export function EmploymentLetterPage() {
   const { id = '' } = useParams()
-  return <LetterView key={id} id={id} />
+  const [params, setParams] = useSearchParams()
+  const preview = params.has('new')
+  return <LetterView key={`${id}-${preview}`} id={id} preview={preview} onCreated={() => setParams({}, { replace: true })} />
 }
 
 export function SalaryStatementPage() {

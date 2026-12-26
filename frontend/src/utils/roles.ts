@@ -12,6 +12,8 @@ const pageOf = (page: string) => (role: Role) => DASHBOARD_PATH[role].replace(/d
 
 export const volunteerPath = pageOf('volunteer')
 export const profilePath = pageOf('profile')
+export const numbersPath = pageOf('numbers')
+export const closeAccountPath = pageOf('close-account')
 
 /**
  * Where to go right after logging in: the invitation a worker opened, the page

@@ -15,21 +15,31 @@ someone else are reported as "not found", so ids cannot be probed.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.constants import ConnectionRequestStatus, EmploymentStatus, PlacementStatus, Role
+from app.core.constants import (
+    AttendanceStatus,
+    ConnectionRequestStatus,
+    EmploymentField,
+    EmploymentStatus,
+    EndedBy,
+    PlacementStatus,
+    Role,
+)
 from app.core.dates import business_now, business_today, month_start, to_business
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.models import (
     AgencyProfile,
+    AttendanceRecord,
     ConnectionRequest,
     EmployerProfile,
     Employment,
+    EmploymentQuestion,
     Placement,
     Profile,
     SalaryArrangement,
@@ -37,20 +47,20 @@ from app.models import (
 from app.models.profile import code_expiry, generate_connection_code
 from app.repositories.employment import EmployerParty, EmploymentRepository, WorkerParty
 from app.schemas.employment import (
+    AgreementOut,
     ConnectionApproval,
     ConnectionRequestOut,
     EmploymentDetail,
-    EmploymentEnd,
-    EmploymentLetter,
     EmploymentSummary,
     EmploymentUpdate,
     HouseholdPreview,
     PartyEmployer,
     PartyWorker,
+    QuestionOut,
     SalaryArrangementOut,
     SuggestedTerms,
 )
-from app.services import placement_events, salary_calc, schedules, society_links
+from app.services import placement_events, salary_calc, schedule_changes, schedules, work_records
 from app.services.notifications import notify
 from app.services.rate_limits import limit_action
 
@@ -83,7 +93,7 @@ def party_worker(party: WorkerParty) -> PartyWorker:
         id=profile.id,
         full_name=profile.full_name,
         phone=profile.phone,
-        general_location=worker.general_location,
+        general_location=worker.general_location if worker.share_location else None,
         verification_status=worker.verification_status,
     )
 
@@ -125,6 +135,7 @@ def _summary_fields(db: Session, employment: Employment, viewer: Role) -> dict:
     arrangements = repo.arrangements(employment.id)
     salary = current_salary(employment, arrangements)
     schedule = schedules.current_schedule(db, employment)
+    questioned = bool(work_records.open_questions(db, [employment.id])[employment.id])
     fields = {
         "id": employment.id,
         "status": employment.status,
@@ -136,6 +147,7 @@ def _summary_fields(db: Session, employment: Employment, viewer: Role) -> dict:
         "payment_day": employment.payment_day,
         "current_salary": salary,
         "hourly_pay": schedules.hourly_pay(salary, schedule),
+        "agreement": AgreementOut.model_validate(work_records.agreement(employment, questioned)),
     }
     if viewer is Role.EMPLOYER:
         fields["worker"] = party_worker(repo.worker_party(employment.worker_id))
@@ -150,6 +162,15 @@ def employment_summary(db: Session, employment: Employment, viewer: Role) -> Emp
 
 def employment_detail(db: Session, employment: Employment, viewer: Role) -> EmploymentDetail:
     arrangements = EmploymentRepository(db).arrangements(employment.id)
+    letter = work_records.latest_letter(db, employment.id)
+    change = work_records.waiting_proposal(db, employment.id)
+    schedule = schedules.current_schedule(db, employment)
+    is_active = employment.status == EmploymentStatus.ACTIVE.value
+    questions = db.scalars(
+        select(EmploymentQuestion)
+        .where(EmploymentQuestion.employment_id == employment.id)
+        .order_by(EmploymentQuestion.created_at.desc())
+    )
     return EmploymentDetail(
         **_summary_fields(db, employment, viewer),
         viewer_role=viewer.value,
@@ -158,7 +179,16 @@ def employment_detail(db: Session, employment: Employment, viewer: Role) -> Empl
         ended_reason=employment.ended_reason,
         created_at=employment.created_at,
         salary_history=[SalaryArrangementOut.model_validate(a) for a in arrangements],
-        letter_available=True,  # every employment row exists only because it was approved
+        letter_issued_at=letter.issued_at if letter else None,
+        letter_is_current=work_records.letter_is_current(employment, letter),
+        questions=[QuestionOut.model_validate(question) for question in questions],
+        schedule_change=schedule_changes.change_out(db, change, employment, viewer) if change else None,
+        clashes=schedule_changes.clashes(db, employment.worker_id, employment.id, schedule.slots)
+        if viewer is Role.WORKER and is_active and schedule
+        else [],
+        ended_by=employment.ended_by,
+        end_confirmed_at=employment.end_confirmed_at,
+        closing_summary=employment.closing_summary,
         arrival_alerts=employment.arrival_alerts if viewer is Role.EMPLOYER else None,
     )
 
@@ -325,6 +355,8 @@ def acknowledge_employment(db: Session, worker: Profile, employment_id: uuid.UUI
     if employment.worker_id != worker.id:
         raise NotFoundError("Employment not found.", code="employment_not_found")
     employment.worker_acknowledged_at = utc_now()
+    if employment.ended_by == EndedBy.EMPLOYER.value and employment.end_confirmed_at is None:
+        employment.end_confirmed_at = employment.worker_acknowledged_at  # the last day is one of the details
     notify(
         db,
         employment.employer_id,
@@ -411,88 +443,101 @@ def reject_request(db: Session, employer: Profile, request_id: uuid.UUID, note: 
     return request
 
 
-def update_employment(db: Session, employer: Profile, employment_id: uuid.UUID, update: EmploymentUpdate) -> Employment:
+def _require_free_months(db: Session, employment: Employment, start: date, end: date | None) -> None:
+    """The dates of a job must still cover every payment and every working day that was recorded."""
     from app.repositories.salary import SalaryRepository  # local import: avoids a cycle
 
-    employment = get_employer_employment(db, employer, employment_id, lock=True)
-    if employment.status != EmploymentStatus.ACTIVE.value:
-        raise ConflictError("This employment has ended and can no longer be changed.", code="employment_ended")
-    changes = update.model_dump(exclude_unset=True, exclude={"confirm_details"})
-    if changes.get("work_description") is None:
-        changes.pop("work_description", None)  # required column: null means "unchanged"
-    new_start = changes.get("start_date")
-    if new_start is None:
-        changes.pop("start_date", None)
-    elif new_start != employment.start_date and SalaryRepository(db).has_money_records(employment.id):
-        raise ValidationFailedError(
-            "The start date cannot be changed after salary records were added.", code="start_date_locked"
+    repo = SalaryRepository(db)
+    money = [t.period_month for t in repo.transactions(employment.id) if t.voided_at is None]
+    money += [month_start(a.given_on) for a in repo.advances(employment.id) if a.voided_at is None]
+    days = db.execute(
+        select(func.min(AttendanceRecord.work_date), func.max(AttendanceRecord.work_date)).where(
+            AttendanceRecord.employment_id == employment.id,
+            AttendanceRecord.status != AttendanceStatus.CANCELLED.value,
         )
-    for field, value in changes.items():
-        setattr(employment, field, value)
-    # The employer confirmed the (new) terms; the worker must look at them again.
-    employment.employer_confirmed_at = utc_now()
-    employment.worker_acknowledged_at = None
-    notify(
-        db,
-        employment.worker_id,
-        "employment_updated",
-        {"employer_name": employer.full_name},
-        f"/worker/work/{employment.id}",
+    ).one()
+    before = any(month < month_start(start) for month in money) or (days[0] is not None and days[0] < start)
+    if before:
+        raise ValidationFailedError(
+            "There are payments or working days before this date. Cancel or correct them first.",
+            code="records_before_start",
+        )
+    after = end is not None and (
+        any(month > month_start(end) for month in money) or (days[1] is not None and days[1] > end)
     )
-    db.commit()
-    db.refresh(employment)
-    return employment
+    if after:
+        raise ValidationFailedError(
+            "There are payments or working days after this date. Cancel or correct them first.",
+            code="records_after_end",
+        )
 
 
-def end_employment(db: Session, profile: Profile, employment_id: uuid.UUID, end: EmploymentEnd) -> Employment:
-    """Either party may end the employment. Records are kept."""
-    from app.services import assistance, leave  # local import: avoids a cycle
-
-    employment = get_party_employment(db, profile, employment_id, lock=True)
-    if employment.status != EmploymentStatus.ACTIVE.value:
-        raise ConflictError("This employment has already ended.", code="employment_ended")
-    if end.end_date < employment.start_date:
+def require_good_end(db: Session, employment: Employment, end: date) -> None:
+    if end < employment.start_date:
         raise ValidationFailedError("The end date cannot be before the start date.", code="invalid_end_date")
-    employment.status = EmploymentStatus.ENDED.value
-    employment.end_date = end.end_date
-    employment.ended_reason = end.reason
-    other = employment.worker_id if profile.id == employment.employer_id else employment.employer_id
-    link = f"/worker/work/{employment.id}" if other == employment.worker_id else f"/employer/workers/{employment.id}"
-    notify(db, other, "employment_ended", {"name": profile.full_name}, link)
-    placement_events.employment_ended(db, profile, employment)
-    society_links.employment_ended(db, profile, employment)
-    leave.close_waiting(db, employment)
-    assistance.employment_ended(db, employment)
+    if end > business_today():
+        raise ValidationFailedError(
+            "The last working day cannot be in the future. Come back on that day.", code="end_in_future"
+        )
+    _require_free_months(db, employment, employment.start_date, end)
+
+
+def _changed_details(db: Session, employment: Employment, update: EmploymentUpdate) -> dict[EmploymentField, object]:
+    """The new values that really differ, after checking that they are allowed."""
+    given = update.model_dump(exclude_unset=True, exclude={"confirm_details", "work_schedule"})
+    # These always have a value: null means "unchanged".
+    for required in ("work_description", "start_date", "end_date"):
+        if given.get(required) is None:
+            given.pop(required, None)
+    changed = {EmploymentField(k): v for k, v in given.items() if getattr(employment, k) != v}
+    ended = employment.status == EmploymentStatus.ENDED.value
+    if EmploymentField.END_DATE in changed and not ended:
+        raise ConflictError("This work has not ended yet.", code="employment_not_ended")
+    if ended and EmploymentField.PAYMENT_DAY in changed:
+        raise ConflictError("This employment has ended and can no longer be changed.", code="employment_ended")
+    start = changed.get(EmploymentField.START_DATE, employment.start_date)
+    if EmploymentField.END_DATE in changed:
+        if changed[EmploymentField.END_DATE] < start:
+            raise ValidationFailedError("The end date cannot be before the start date.", code="invalid_end_date")
+        if changed[EmploymentField.END_DATE] > business_today():
+            raise ValidationFailedError(
+                "The last working day cannot be in the future. Come back on that day.", code="end_in_future"
+            )
+    if {EmploymentField.START_DATE, EmploymentField.END_DATE} & changed.keys():
+        end = changed.get(EmploymentField.END_DATE, employment.end_date)
+        if end is not None and end < start:
+            raise ValidationFailedError("The end date cannot be before the start date.", code="invalid_end_date")
+        _require_free_months(db, employment, start, end)
+    return changed
+
+
+def change_details(db: Session, employment: Employment, update: EmploymentUpdate) -> bool:
+    """Correct details and keep the old values. Adds to the caller's transaction. False: nothing was different."""
+    changed = _changed_details(db, employment, update)
+    for field, value in changed.items():
+        work_records.log_change(db, employment, field, getattr(employment, field.value), value, Role.EMPLOYER)
+        setattr(employment, field.value, value)
+    if update.work_schedule is not None:
+        employment.work_schedule = update.work_schedule
+    if EmploymentField.END_DATE in changed:
+        employment.ended_by, employment.ended_at = EndedBy.EMPLOYER.value, utc_now()
+        employment.end_confirmed_at = None
+    return bool(changed)
+
+
+def update_employment(db: Session, employer: Profile, employment_id: uuid.UUID, update: EmploymentUpdate) -> Employment:
+    employment = get_employer_employment(db, employer, employment_id, lock=True)
+    if change_details(db, employment, update) or employment.status == EmploymentStatus.ACTIVE.value:
+        # The employer confirmed the (new) terms; the worker must look at them again.
+        employment.employer_confirmed_at = utc_now()
+        employment.worker_acknowledged_at = None
+        notify(
+            db,
+            employment.worker_id,
+            "employment_updated",
+            {"employer_name": employer.full_name},
+            f"/worker/work/{employment.id}",
+        )
     db.commit()
     db.refresh(employment)
     return employment
-
-
-# --------------------------------------------------------------------------- letter
-def employment_letter(db: Session, profile: Profile, employment_id: uuid.UUID) -> EmploymentLetter:
-    employment = get_party_employment(db, profile, employment_id)
-    repo = EmploymentRepository(db)
-    worker_profile, _ = repo.worker_party(employment.worker_id)
-    employer_profile, employer, society = repo.employer_party(employment.employer_id)
-    arrangement = current_arrangement(employment, repo.arrangements(employment.id))
-    return EmploymentLetter(
-        reference=reference_for("EMP", employment.id),
-        generated_at=utc_now(),
-        status=employment.status,
-        worker_name=worker_profile.full_name,
-        employer_name=employer_profile.full_name,
-        household_name=employer.household_name,
-        household_address=employer.household_address,
-        society_name=society.society_name if society else None,
-        city=society.city if society else None,
-        work_description=employment.work_description,
-        work_schedule=employment.work_schedule,
-        schedule=schedules.schedule_out(schedules.current_schedule(db, employment)),
-        payment_day=employment.payment_day,
-        start_date=employment.start_date,
-        end_date=employment.end_date,
-        monthly_salary=salary_calc.money(arrangement.monthly_amount) if arrangement else None,
-        salary_effective_from=arrangement.effective_from if arrangement else None,
-        employer_confirmed_at=employment.employer_confirmed_at,
-        worker_acknowledged_at=employment.worker_acknowledged_at,
-    )

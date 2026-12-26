@@ -173,6 +173,13 @@ class HomeProposal(StrictModel):
     home_id: uuid.UUID
 
 
+class EndingCheck(BaseModel):
+    worker_id: uuid.UUID  # the entry on the society's list
+    worker: str
+    valid_until: date
+    expired: bool
+
+
 # --------------------------------------------------------------------------- report
 class HomeNumbers(BaseModel):
     confirmed: int

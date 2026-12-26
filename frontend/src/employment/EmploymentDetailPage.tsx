@@ -1,267 +1,76 @@
 /**
- * One employment, seen by either party (the API decides who may open it and
- * reports `viewer_role`). Work terms, acknowledgement, salary month by month,
- * records, documents and ending the work.
+ * One employment, seen by either side (the API decides who may open it and
+ * reports `viewer_role`): what needs an answer, the money, the records, and
+ * the agreed details. The parts live in their own files next to this one.
  */
-import { FileText, Phone } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
-import { useParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useLocation, useParams } from 'react-router-dom'
 import { Alert } from '@/components/ui/Alert'
-import { Button, ButtonLink } from '@/components/ui/Button'
-import { Card, RowList } from '@/components/ui/Card'
+import { Button } from '@/components/ui/Button'
 import { Disclosure } from '@/components/ui/Disclosure'
-import { SelectField, TextField } from '@/components/ui/Field'
 import { RowLink } from '@/components/ui/RowLink'
+import { Panel, RowList } from '@/components/ui/Section'
 import { Spinner } from '@/components/ui/Spinner'
 import { StatusText } from '@/components/ui/Status'
-import { Switch } from '@/components/ui/Switch'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
-import { newSlot, readSlots, toDrafts } from '@/employment/schedule'
-import { ScheduleEditor } from '@/employment/ScheduleEditor'
-import { ScheduleText } from '@/employment/ScheduleText'
+import { Ended } from '@/employment/Ended'
+import { counterpartName, jobPath, stillOpen } from '@/employment/job'
+import { Documents } from '@/employment/Letter'
+import { AskForm, EarlierQuestions, OpenQuestions } from '@/employment/Questions'
 import { SalaryActions } from '@/employment/SalaryActions'
 import { SalaryRecords } from '@/employment/SalaryRecords'
-import { Amount, ConfirmCheckbox, Detail, EmploymentStatusText, MoneyBreakdown, MoneyMessage, MonthSelect } from '@/employment/ui'
+import { AgreementText, MoneyBreakdown, MoneyMessage, MonthSelect } from '@/employment/ui'
+import { ArrivalAlerts, EditTermsForm, SalaryHistory, Terms, type JobProps } from '@/employment/WorkDetails'
+import { ClashWarning, SuggestedTimes, WorkTimesForm } from '@/employment/WorkTimes'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
 import type { EmploymentDetail, EmploymentSalaryOverview } from '@/types/api'
-import { currentMonth, employmentMonths, formatDate, formatMoney, formatMonth, isPositive, todayIso, toMonthParam } from '@/utils/money'
-import { firstName } from '@/utils/format'
-import { blankToNull } from '@/utils/validation'
+import { currentMonth, formatDate, formatMoney, isPositive } from '@/utils/money'
 
-function counterpartName(employment: EmploymentDetail) {
-  if (employment.viewer_role === 'worker') return employment.employer?.household_name ?? employment.employer?.full_name ?? ''
-  return employment.worker?.full_name ?? ''
-}
 
-function Terms({ employment }: { employment: EmploymentDetail }) {
-  const { t, language } = useI18n()
-  const party = employment.viewer_role === 'worker' ? employment.employer : employment.worker
-  return (
-    <dl className="grid gap-4 sm:grid-cols-2">
-      <Detail label={t('employment.work')}>{employment.work_description}</Detail>
-      <Detail label={t('employment.salary')}>{employment.current_salary ? <Amount value={employment.current_salary} /> : t('employment.notSet')}</Detail>
-      <Detail label={t('employment.startDate')}>{formatDate(employment.start_date, language)}</Detail>
-      {employment.end_date && <Detail label={t('employment.endDate')}>{formatDate(employment.end_date, language)}</Detail>}
-      <Detail label={t('employment.schedule')}>
-        <ScheduleText schedule={employment.schedule} text={employment.work_schedule} />
-      </Detail>
-      {employment.hourly_pay && <Detail label={t('hourly.title')}>{t('hourly.about', { amount: formatMoney(employment.hourly_pay, language) })}</Detail>}
-      <Detail label={t('employment.paymentDay')}>
-        {employment.payment_day ? t('employment.paymentDayValue', { day: employment.payment_day }) : '—'}
-      </Detail>
-      {party?.phone && (
-        <Detail label={t('employment.phone')}>
-          <a href={`tel:${party.phone}`} className="inline-flex items-center gap-1.5 text-brand-700 hover:underline">
-            <Phone className="size-4" aria-hidden />
-            {party.phone}
-          </a>
-        </Detail>
-      )}
-      {employment.viewer_role === 'worker' && employment.employer?.household_address && (
-        <Detail label={t('fields.householdAddress')}>{employment.employer.household_address}</Detail>
-      )}
-    </dl>
-  )
-}
-
-function AcknowledgementBanner({ employment, onChanged }: { employment: EmploymentDetail; onChanged: () => void }) {
+/** Worker: are these details right? */
+function CheckDetails({ employment, onChanged }: JobProps) {
   const { t } = useI18n()
   const { busy, error, run } = useSubmit()
-  if (employment.worker_acknowledged_at || employment.status !== 'active') return null
-  if (employment.viewer_role === 'employer') return <Alert tone="info">{t('employment.waitingAck')}</Alert>
+  const [asking, setAsking] = useState(false)
   const acknowledge = async () => {
     if (await run(() => api.acknowledgeEmployment(employment.id))) onChanged()
   }
   return (
-    <div className="space-y-3 rounded-2xl border-2 border-marigold-500/50 bg-marigold-50 p-5">
-      <p className="text-lg font-bold text-ink">{t('employment.ackTitle')}</p>
+    <div className="space-y-4 rounded-lg border border-terracotta-500 bg-white p-5">
+      <h2 className="text-lg font-semibold">{t('employment.ackTitle')}</h2>
       <Terms employment={employment} />
-      <p>{t('employment.ackBody')}</p>
-      {error && <Alert tone="error">{error}</Alert>}
-      <Button onClick={() => void acknowledge()} loading={busy} size="lg" className="w-full sm:w-auto">
-        {t('employment.ackButton')}
-      </Button>
+      {asking ? (
+        <AskForm employment={employment} onChanged={onChanged} onClose={() => setAsking(false)} />
+      ) : (
+        <>
+          <p>{t('employment.ackBody')}</p>
+          {error && <Alert tone="error">{error}</Alert>}
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={() => void acknowledge()} loading={busy}>
+              {t('employment.ackButton')}
+            </Button>
+            <Button variant="secondary" onClick={() => setAsking(true)} disabled={busy}>
+              {t('question.ask')}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   )
 }
 
-function EditTermsForm({ employment, onChanged }: { employment: EmploymentDetail; onChanged: () => void }) {
+/** Worker, later on: a way to say that something is not right. */
+function AskLater(props: JobProps) {
   const { t } = useI18n()
-  const [open, setOpen] = useState(false)
-  const [work, setWork] = useState(employment.work_description)
-  const [start, setStart] = useState(employment.start_date)
-  const [payDay, setPayDay] = useState(employment.payment_day ? String(employment.payment_day) : '')
-  const [confirmed, setConfirmed] = useState(false)
-  const [errors, setErrors] = useState<{ work?: string; payDay?: string; confirm?: string }>({})
-  const { busy, error, run } = useSubmit()
-
-  if (!open) {
-    return (
-      <Button variant="secondary" className="mt-5" onClick={() => setOpen(true)}>
-        {t('employment.editTerms')}
-      </Button>
-    )
-  }
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    const day = payDay.trim() === '' ? null : Number(payDay)
-    const next = {
-      work: work.trim().length >= 2 ? undefined : t('validation.required'),
-      payDay: day === null || (Number.isInteger(day) && day >= 1 && day <= 31) ? undefined : t('employment.paymentDayInvalid'),
-      confirm: confirmed ? undefined : t('employment.confirmRequired'),
-    }
-    setErrors(next)
-    if (next.work || next.payDay || next.confirm) return
-    const body = {
-      work_description: work.trim(),
-      payment_day: day,
-      confirm_details: true as const,
-      ...(start !== employment.start_date ? { start_date: start } : {}),
-    }
-    if (await run(() => api.updateEmployment(employment.id, body))) {
-      setOpen(false)
-      setConfirmed(false)
-      onChanged()
-    }
-  }
-
+  const [asking, setAsking] = useState(false)
+  if (asking) return <AskForm {...props} onClose={() => setAsking(false)} />
   return (
-    <div className="mt-6 border-t border-sand-200 pt-5">
-      <h3 className="font-bold">{t('employment.editTerms')}</h3>
-      <p className="mb-4 text-muted">{t('employment.editHint')}</p>
-      <form onSubmit={submit} noValidate className="space-y-4">
-        <TextField label={t('employment.work')} maxLength={300} value={work} onChange={(e) => setWork(e.target.value)} error={errors.work} />
-        <TextField label={t('employment.startDate')} type="date" hint={t('employment.startLocked')} value={start} onChange={(e) => setStart(e.target.value)} />
-        <TextField label={t('employment.paymentDay')} optional inputMode="numeric" value={payDay} onChange={(e) => setPayDay(e.target.value)} error={errors.payDay} />
-        <ConfirmCheckbox checked={confirmed} onChange={setConfirmed} label={t('employment.confirmDetails')} error={errors.confirm} />
-        {error && <Alert tone="error">{error}</Alert>}
-        <div className="flex flex-wrap gap-3">
-          <Button type="submit" loading={busy}>
-            {t('common.save')}
-          </Button>
-          <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy}>
-            {t('common.cancel')}
-          </Button>
-        </div>
-      </form>
-    </div>
-  )
-}
-
-const GRACE_MINUTES = [0, 5, 10, 15, 20, 30, 45, 60]
-
-/** New times count from a date. Earlier days keep the times that were agreed then. */
-function ScheduleForm({ employment, onChanged }: { employment: EmploymentDetail; onChanged: () => void }) {
-  const { t } = useI18n()
-  const earliest = employment.start_date > todayIso() ? employment.start_date : todayIso()
-  const [open, setOpen] = useState(false)
-  const [times, setTimes] = useState(() => (employment.schedule ? toDrafts(employment.schedule.slots) : [newSlot()]))
-  // The first schedule may describe the whole work so far; a change normally starts today.
-  const [from, setFrom] = useState(employment.schedule ? earliest : employment.start_date)
-  const [grace, setGrace] = useState(employment.schedule?.grace_minutes ?? 15)
-  const [problem, setProblem] = useState<string>()
-  const { busy, error, run } = useSubmit()
-
-  if (!open) {
-    return (
-      <Button variant="secondary" className="mt-5" onClick={() => setOpen(true)}>
-        {t(employment.schedule ? 'schedule.change' : 'schedule.add')}
-      </Button>
-    )
-  }
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    const reading = readSlots(times)
-    if (!reading || 'error' in reading || !from) {
-      setProblem(t(reading && 'error' in reading ? reading.error : 'schedule.missing'))
-      return
-    }
-    setProblem(undefined)
-    if (await run(() => api.setSchedule(employment.id, { effective_from: from, slots: reading.slots, grace_minutes: grace }))) {
-      setOpen(false)
-      onChanged()
-    }
-  }
-
-  return (
-    <form onSubmit={submit} noValidate className="mt-6 space-y-4 border-t border-sand-200 pt-5">
-      <h3 className="font-bold">{t(employment.schedule ? 'schedule.change' : 'schedule.add')}</h3>
-      <p className="text-muted">{t('schedule.hint')}</p>
-      <ScheduleEditor value={times} onChange={setTimes} error={problem} />
-      <TextField label={t('schedule.effectiveFrom')} type="date" min={employment.start_date} value={from} onChange={(e) => setFrom(e.target.value)} />
-      <SelectField
-        label={t('schedule.late')}
-        value={String(grace)}
-        onChange={(e) => setGrace(Number(e.target.value))}
-        options={[...new Set([...GRACE_MINUTES, grace])]
-          .sort((a, b) => a - b)
-          .map((minutes) => ({ value: String(minutes), label: minutes === 0 ? t('schedule.lateAtOnce') : t('schedule.lateAfter', { minutes }) }))}
-      />
-      {error && <Alert tone="error">{error}</Alert>}
-      <div className="flex flex-wrap gap-3">
-        <Button type="submit" loading={busy}>
-          {t('common.save')}
-        </Button>
-        <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy}>
-          {t('common.cancel')}
-        </Button>
-      </div>
-    </form>
-  )
-}
-
-/** The employer can switch off messages about late arrivals, one worker at a time. */
-function ArrivalAlerts({ employment, onChanged }: { employment: EmploymentDetail; onChanged: () => void }) {
-  const { t } = useI18n()
-  const { busy, error, run } = useSubmit()
-  const save = async (on: boolean) => {
-    if (await run(() => api.setArrivalAlerts(employment.id, on))) onChanged()
-  }
-  return (
-    <div className="mt-5">
-      <Switch
-        label={t('arrival.switch', { name: firstName(employment.worker?.full_name ?? '') })}
-        hint={t(employment.schedule ? 'arrival.hint' : 'arrival.needTimes')}
-        checked={Boolean(employment.arrival_alerts && employment.schedule)}
-        disabled={busy || !employment.schedule}
-        onChange={(on) => void save(on)}
-      />
-      {error && <Alert tone="error">{error}</Alert>}
-    </div>
-  )
-}
-
-function EndEmployment({ employment, onChanged }: { employment: EmploymentDetail; onChanged: () => void }) {
-  const { t } = useI18n()
-  const [date, setDate] = useState(todayIso())
-  const [reason, setReason] = useState('')
-  const [confirmed, setConfirmed] = useState(false)
-  const [confirmError, setConfirmError] = useState<string | null>(null)
-  const { busy, error, run } = useSubmit()
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    setConfirmError(confirmed ? null : t('employment.confirmRequired'))
-    if (!confirmed) return
-    if (await run(() => api.endEmployment(employment.id, { end_date: date, reason: blankToNull(reason) }))) onChanged()
-  }
-  return (
-    <Disclosure title={t('employment.end')}>
-      <p className="mb-4 text-muted">{t('employment.endHint')}</p>
-      <form onSubmit={submit} noValidate className="space-y-4">
-        <TextField label={t('employment.endDate')} type="date" min={employment.start_date} value={date} onChange={(e) => setDate(e.target.value)} />
-        <TextField label={t('common.reason')} optional maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
-        <ConfirmCheckbox checked={confirmed} onChange={setConfirmed} label={t('employment.endConfirm')} error={confirmError} />
-        {error && <Alert tone="error">{error}</Alert>}
-        <Button type="submit" variant="danger" loading={busy}>
-          {t('employment.endButton')}
-        </Button>
-      </form>
-    </Disclosure>
+    <Button variant="secondary" onClick={() => setAsking(true)}>
+      {t('question.ask')}
+    </Button>
   )
 }
 
@@ -287,42 +96,24 @@ function SalaryMonths({ overview }: { overview: EmploymentSalaryOverview }) {
   )
 }
 
-function Documents({ employment }: { employment: EmploymentDetail }) {
-  const { t } = useI18n()
-  const months = employmentMonths(employment.start_date, employment.end_date)
-  const [month, setMonth] = useState(months[0] ?? toMonthParam(employment.start_date))
+/** The answer to "how much is still open?" for this home. */
+function MoneyNow({ employment, overview }: { employment: EmploymentDetail; overview: EmploymentSalaryOverview }) {
+  const { t, language } = useI18n()
+  const viewer = employment.viewer_role
+  // This month, or the last month worked.
+  const latest = overview.months.find((m) => m.month.slice(0, 7) === currentMonth()) ?? overview.months[0]
+  if (!latest) return null
+  const total = viewer === 'worker' ? overview.total_to_receive : overview.total_outstanding
   return (
-    <div className="space-y-5">
-      <p className="text-muted">{t('employment.documentsHint')}</p>
-      <ButtonLink to={`/documents/employment/${employment.id}/letter`} variant="secondary" icon={<FileText className="size-5" aria-hidden />}>
-        {t('employment.letter')}
-      </ButtonLink>
-      <div className="flex flex-wrap items-end gap-3">
-        <MonthSelect label={t('employment.statement')} value={month} months={months} onChange={setMonth} />
-        <ButtonLink to={`/documents/employment/${employment.id}/statement/${month}`} variant="secondary">
-          {t('employment.openStatement')}
-        </ButtonLink>
-      </div>
-    </div>
-  )
-}
-
-function SalaryHistory({ employment }: { employment: EmploymentDetail }) {
-  const { language, t } = useI18n()
-  if (employment.salary_history.length === 0) return null
-  return (
-    <div className="mt-6 border-t border-sand-200 pt-4">
-      <h3 className="font-bold">{t('employment.salaryHistory')}</h3>
-      <ul className="divide-y divide-sand-200">
-        {employment.salary_history.map((arrangement) => (
-          <li key={arrangement.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-            <span>{t('employment.fromMonth', { month: formatMonth(arrangement.effective_from, language) })}</span>
-            <Amount value={arrangement.monthly_amount} className="font-semibold" />
-            {arrangement.notes && <span className="w-full text-sm text-muted">{arrangement.notes}</span>}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <Panel>
+      <MoneyMessage figures={latest} month={latest.month} viewer={viewer} as="h2" />
+      {Number(total) > Number(stillOpen(latest, viewer)) && (
+        <p className="mt-2 font-medium text-terracotta-800">{t(`money.${viewer}.total`, { amount: formatMoney(total, language) })}</p>
+      )}
+      {isPositive(overview.advance_balance) && (
+        <p className="mt-2 text-muted">{t('money.advanceLeft', { amount: formatMoney(overview.advance_balance, language) })}</p>
+      )}
+    </Panel>
   )
 }
 
@@ -334,82 +125,90 @@ export function EmploymentDetailPage() {
 
 function EmploymentView({ id }: { id: string }) {
   const { t, language } = useI18n()
+  const { hash } = useLocation()
   const { data, error, loading, reload } = useAsync(() => Promise.all([api.employment(id), api.employmentSalary(id)]))
+  const loaded = data !== null
+  // A link to one part of this page, for example "#advances": the part exists only now.
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [loaded, hash])
   if (loading && !data) return <Spinner />
   if (error || !data) return <LoadError error={error!} onRetry={reload} />
   const [employment, overview] = data
-  const viewer = employment.viewer_role
-  const isEmployer = viewer === 'employer'
+  const isEmployer = employment.viewer_role === 'employer'
   const active = employment.status === 'active'
-  // The month the money message is about: this month, or the last month worked.
-  const latest = overview.months.find((m) => m.month.slice(0, 7) === currentMonth()) ?? overview.months[0]
+  const job = { employment, onChanged: reload }
+  const hasOpenQuestion = employment.questions.some((question) => question.status === 'open')
+  const mustConfirm = !isEmployer && active && !employment.worker_acknowledged_at && !hasOpenQuestion
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-7">
       <div>
         <PageTitle
           title={counterpartName(employment)}
           subtitle={!isEmployer && employment.employer?.household_name ? employment.employer.full_name : undefined}
           backTo={isEmployer ? '/employer/workers' : '/worker/work'}
         />
-        <EmploymentStatusText status={employment.status} viewer={viewer} />
+        <AgreementText record={employment.agreement} viewer={employment.viewer_role} />
       </div>
 
-      <AcknowledgementBanner employment={employment} onChanged={reload} />
-      {!active && (
-        <Alert tone="info" title={t('employment.ended', { date: formatDate(employment.end_date, language) })}>
-          {employment.ended_reason ? t('employment.endedReason', { reason: employment.ended_reason }) : null}
-        </Alert>
-      )}
+      {!active && <Ended {...job} />}
+      {employment.schedule_change && <SuggestedTimes {...job} change={employment.schedule_change} />}
+      <OpenQuestions {...job} />
+      {mustConfirm && <CheckDetails {...job} />}
+      {active && <ClashWarning clashes={employment.clashes} />}
 
-      {latest && (
-        <Card>
-          <MoneyMessage figures={latest} month={latest.month} viewer={viewer} as="h2" />
-          {Number(overview.total_outstanding) > Number(latest.outstanding) && (
-            <p className="mt-2 font-medium text-marigold-800">{t(`money.${viewer}.total`, { amount: formatMoney(overview.total_outstanding, language) })}</p>
-          )}
-          {isPositive(overview.advance_balance) && (
-            <p className="mt-2 text-muted">{t('money.advanceLeft', { amount: formatMoney(overview.advance_balance, language) })}</p>
-          )}
-        </Card>
-      )}
-
+      <MoneyNow employment={employment} overview={overview} />
       {isEmployer && <SalaryActions employment={employment} overview={overview} onSaved={reload} />}
-
       <SalaryRecords employment={employment} transactions={overview.transactions} advances={overview.advances} onChanged={reload} />
+
+      <div>
+        <Disclosure title={t('employment.details')} summary={employment.work_description}>
+          <div className="space-y-5">
+            <Terms employment={employment} />
+            {employment.worker_acknowledged_at && (
+              <StatusText tone="success">
+                {t(isEmployer ? 'employment.workerAcknowledged' : 'employment.acknowledged', { date: formatDate(employment.worker_acknowledged_at, language) })}
+              </StatusText>
+            )}
+            {isEmployer && active && <ArrivalAlerts {...job} />}
+            {/* The key gives the forms fresh values after each change. */}
+            <div key={employment.employer_confirmed_at} className="space-y-4">
+              {active && !employment.schedule_change && <WorkTimesForm {...job} />}
+              {isEmployer && active && <EditTermsForm {...job} />}
+              {!isEmployer && !mustConfirm && <AskLater {...job} />}
+            </div>
+          </div>
+        </Disclosure>
+        <Disclosure title={t('salary.months')}>
+          <SalaryMonths key={overview.months.length} overview={overview} />
+          <SalaryHistory employment={employment} />
+        </Disclosure>
+        <Disclosure title={t('employment.documents')}>
+          <Documents employment={employment} />
+        </Disclosure>
+        <EarlierQuestions questions={employment.questions} />
+      </div>
 
       <RowList>
         <li>
-          <RowLink to={`${isEmployer ? '/employer/workers' : '/worker/work'}/${employment.id}/days`} title={t('days.title')}>
+          <RowLink to={`${jobPath(employment)}/days`} title={t('days.title')}>
             {t('days.linkHint')}
           </RowLink>
         </li>
+        <li>
+          <RowLink to={`${jobPath(employment)}/history`} title={t('timeline.link')}>
+            {t('timeline.linkHint')}
+          </RowLink>
+        </li>
+        {active && (
+          <li>
+            <RowLink to={`${jobPath(employment)}/end`} title={t('ending.link')}>
+              {t('ending.linkHint')}
+            </RowLink>
+          </li>
+        )}
       </RowList>
-
-      <Disclosure title={t('employment.details')} summary={employment.work_description}>
-        <Terms employment={employment} />
-        {employment.worker_acknowledged_at && (
-          <StatusText tone="success" className="mt-4">
-            {t(isEmployer ? 'employment.workerAcknowledged' : 'employment.acknowledged', { date: formatDate(employment.worker_acknowledged_at, language) })}
-          </StatusText>
-        )}
-        {isEmployer && active && <ArrivalAlerts employment={employment} onChanged={reload} />}
-        {isEmployer && active && (
-          // The key gives the forms fresh values after each change.
-          <div key={employment.employer_confirmed_at} className="space-y-3">
-            <ScheduleForm employment={employment} onChanged={reload} />
-            <EditTermsForm employment={employment} onChanged={reload} />
-          </div>
-        )}
-      </Disclosure>
-      <Disclosure title={t('salary.months')}>
-        <SalaryMonths key={overview.months.length} overview={overview} />
-        <SalaryHistory employment={employment} />
-      </Disclosure>
-      <Disclosure title={t('employment.documents')}>
-        <Documents employment={employment} />
-      </Disclosure>
-      {active && <EndEmployment employment={employment} onChanged={reload} />}
     </div>
   )
 }

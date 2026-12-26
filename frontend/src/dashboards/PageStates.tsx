@@ -20,7 +20,7 @@ export function LoadError({ error, onRetry }: { error: ApiError; onRetry: () => 
   )
 }
 
-const backClasses = '-ml-2 mb-1 inline-flex min-h-12 items-center gap-1.5 rounded-xl px-2 font-semibold text-brand-700 hover:bg-brand-50'
+const backClasses = '-ml-2 mb-1 inline-flex min-h-12 items-center gap-1.5 rounded-lg px-2 font-semibold text-brand-700 hover:bg-brand-50'
 
 /** Page heading. `backTo` adds a link to the page above this one, `onBack` goes back one step within the page. */
 export function PageTitle({ title, subtitle, backTo, onBack }: { title: string; subtitle?: string; backTo?: string; onBack?: () => void }) {
@@ -45,7 +45,7 @@ export function PageTitle({ title, subtitle, backTo, onBack }: { title: string; 
           </Link>
         )
       )}
-      <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       {subtitle && <p className="mt-1 text-muted">{subtitle}</p>}
     </div>
   )

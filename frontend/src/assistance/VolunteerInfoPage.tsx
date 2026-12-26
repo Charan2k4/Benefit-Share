@@ -29,11 +29,12 @@ export function VolunteerInfoPage() {
           </ButtonLink>
         ) : (
           <>
-            <ButtonLink to="/register?as=volunteer" size="lg" className="w-full" onClick={remember}>
-              {t('auth.createAccount')}
+            {/* A household account needs no approval, and everything in it is optional. */}
+            <ButtonLink to="/login?for=employer" size="lg" className="w-full" onClick={remember}>
+              {t('volunteer.withPhone')}
             </ButtonLink>
-            <ButtonLink to="/login" variant="secondary" size="lg" className="w-full" onClick={remember}>
-              {t('volunteer.haveAccount')}
+            <ButtonLink to="/register?as=volunteer" variant="secondary" size="lg" className="w-full" onClick={remember}>
+              {t('register.chooseTitle')}
             </ButtonLink>
           </>
         )}

@@ -14,8 +14,8 @@
                                                                                   (RLS on every table)
 ```
 
-* The browser uses Supabase **only for authentication**. It never reads or writes
-  application tables directly. RLS would block it anyway.
+* The browser uses Supabase **for authentication, and for copies of papers** in the private bucket `worker-files`. It never
+  reads or writes application tables directly. RLS would block it anyway.
 * Every application request goes to FastAPI with the user's access token.
 * FastAPI verifies the token itself and loads the user's **role from the
   `profiles` table**. The browser never supplies a role that is trusted.
@@ -32,7 +32,7 @@
 | `models/` | SQLAlchemy tables (mirror `database/migrations`) | `Profile` |
 | `core/` | Settings, DB engine, JWT verification, errors, logging | `security.py` |
 | `middleware/` | Security headers, uniform error JSON | `error_handlers.py` |
-| `integrations/` | Calls to other services: WhatsApp, Supabase admin | `whatsapp.py` |
+| `integrations/` | Calls to other services: WhatsApp, SMS, Supabase admin | `whatsapp.py` |
 | `data/` | Government schemes in both languages | `welfare_schemes.json` |
 | `cli.py` | Operator commands: approvals, schemes, reminders, sample accounts | `python -m app.cli --help` |
 
@@ -43,15 +43,15 @@ The frontend translates by `code` where needed.
 
 | Folder | Responsibility |
 |---|---|
-| `services/` | `supabaseClient` (login only), `apiClient` (requests, token, one retry), one file of typed functions per area |
+| `services/` | `supabaseClient`, `apiClient` (requests, token, one retry), `connection` (is the server there, what was loaded last), `paperFiles`, one file of typed functions per area |
 | `contexts/` | `AuthContext` (login and role from the server), `I18nContext` |
 | `components/ui/` | The building blocks of every page: Button, fields, Card, Section, RowList, StatusText, Alert … |
 | `components/routing/`, `layouts/` | Page guards (for convenience; the backend decides), header and menus |
-| `pages/`, `account/` | Language choice, first page, login, registration, waiting for approval, login details |
+| `pages/`, `account/`, `legal/` | Language choice, first page, login, registration, waiting for approval, login details, privacy, *Your numbers*, closing the account, terms and privacy policy |
 | `dashboards/` | Home and profile of the four roles |
 | `employment/`, `documents/` | Household link and QR code, work details, salary, letter and statement |
 | `workdays/` | Attendance, leave, holidays, calendar (M6) |
-| `help/`, `plan/`, `passport/` | Schemes and papers, money plan, Employment Passport (M7) |
+| `help/`, `plan/`, `passport/`, `files/` | Schemes and papers, money plan, Employment Passport, copies of papers (M7) |
 | `assistance/` | Help with money, volunteers (M8) |
 | `society/`, `organisations/`, `notifications/` | Societies, lists of workers of societies and agencies, messages (M9) |
 | `phone/` | What the Android and iOS app and the installed website do differently (M10) |
@@ -87,14 +87,20 @@ Employer: POST /employer/connection-requests/{id}/approve
              → employments (active, employer_confirmed_at) [+ salary_arrangements] + notification
           or /reject {response_note}
 Worker:   POST /worker/employments/{id}/acknowledge  → worker_acknowledged_at
-Either:   POST /employments/{id}/end {end_date, reason}  (records kept; what is still due can be paid and recorded)
-Either:   GET  /employments/{id}/letter               → data for the printable letter
+Either:   GET  /employments/{id}/ending?…             → what is still open on that day (nothing is saved)
+          POST /employments/{id}/end {end_date, reason, part_month_salary?}  (records kept; what is still due can be paid and recorded)
+Other:    POST /employments/{id}/end/confirm          → end_confirmed_at
+Either:   GET  /employments/{id}/letter               → the letter as it was created, or a preview
+Either:   GET  /employments/{id}/timeline             → every step with date and side
 ```
 
 * An employment can be opened only by its worker or its employer
   (`get_party_employment`); anyone else gets 404, so ids cannot be probed.
-* Changing terms resets the worker's acknowledgement; the start date is locked
-  once money has been recorded.
+* Changing terms resets the worker's acknowledgement, and the old value stays in `employment_changes`. The start date is
+  locked once money has been recorded.
+* **Who confirmed what.** `work_records.py` answers this for every job: entered by the worker or the employer, waiting, confirmed
+  by both, or disputed. The worker can question a detail (`employment_questions`); working times change only when both agree
+  (`schedule_change_requests`).
 * A worker can work for many households; a household can employ many workers.
   At most one pending request and one active employment per pair (partial unique indexes).
 
@@ -139,6 +145,11 @@ calendars and reminders. Nothing here changes a salary.
 the worker's answers with the conditions and says at most "may suit you". The passport is a random link (only its hash is stored)
 that shows the parts the worker chose, until it ends or is stopped.
 
+## Copies of papers
+
+The file goes from the phone straight into the private bucket; `worker_files` and `file_shares` hold the list and the permissions. Storage
+rules and the backend check the same permission. Opening goes through the backend first, which writes down who opened what.
+
 ## Help (M8)
 
 Promises and money given have their own tables; no salary code reads them. A volunteer sees a request without name and number until
@@ -153,8 +164,8 @@ agencies returns an amount of money.
 
 ## Messages and reminders
 
-`notify()` stores a message as code and values; the app adds the words in the user's language. `messaging.py` queues it for WhatsApp if
-the user wants that. `jobs.py` creates reminders and sends the queue, either every minute in the server (`BACKGROUND_JOBS`) or by
+`notify()` stores a message as code and values; the app adds the words in the user's language. `messaging.py` queues it for WhatsApp and SMS
+if the user wants that and the operator switched it on. `jobs.py` creates reminders, sends the queue and closes accounts that are due, either every minute in the server (`BACKGROUND_JOBS`) or by
 `python -m app.cli run-jobs`. Running it twice is harmless.
 
 ## Adding something

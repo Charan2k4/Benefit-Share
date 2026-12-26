@@ -1,14 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { AccountLinks } from '@/account/AccountLinks'
 import { LoginDetailsCard } from '@/account/LoginDetailsCard'
-import { VolunteerLink } from '@/assistance/VolunteerLink'
 import { AccountDetailsForm } from '@/components/forms/AccountDetailsForm'
 import { LogoutButton } from '@/components/LogoutButton'
 import { CopyButton } from '@/components/ShareButtons'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, SectionHeader } from '@/components/ui/Card'
+import { Block, SectionHeader } from '@/components/ui/Section'
 import { TextField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'
 import { useAuth } from '@/contexts/AuthContext'
@@ -16,6 +16,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
 import { useAsync } from '@/hooks/useAsync'
 import { History } from '@/organisations/History'
+import { MessagesCard } from '@/notifications/MessagesCard'
 import { InstallApp } from '@/phone/InstallApp'
 import { api } from '@/services/api'
 import type { CreatedInvitation, PendingInvitation, Society } from '@/types/api'
@@ -52,7 +53,7 @@ function SocietyDetailsForm({ society }: { society: Society }) {
   })
 
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('societyProfile.details')} />
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <TextField label={t('fields.societyName')} error={errors.societyName?.message} {...register('societyName')} />
@@ -67,7 +68,7 @@ function SocietyDetailsForm({ society }: { society: Society }) {
           {t('common.save')}
         </Button>
       </form>
-    </Card>
+    </Block>
   )
 }
 
@@ -96,7 +97,7 @@ function InviteAdminCard({ pending }: { pending: PendingInvitation[] }) {
   })
 
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('societyProfile.inviteTitle')} description={t('societyProfile.inviteHint')} />
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <TextField label={t('fields.email')} type="email" error={errors.email?.message} {...register('email')} />
@@ -125,7 +126,7 @@ function InviteAdminCard({ pending }: { pending: PendingInvitation[] }) {
           </ul>
         </div>
       )}
-    </Card>
+    </Block>
   )
 }
 
@@ -146,7 +147,8 @@ export function SocietyProfilePage() {
       <History load={api.societyHistory} />
       <AccountDetailsForm profile={profile} />
       <LoginDetailsCard profile={profile} />
-      <VolunteerLink />
+      <MessagesCard key={String(profile.phone_verified)} />
+      <AccountLinks />
       <InstallApp />
       <LogoutButton />
     </div>

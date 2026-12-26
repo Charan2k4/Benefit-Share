@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.constants import MAX_AMOUNT, PaymentMethod
 from app.schemas.common import StrictModel, optional_text
@@ -87,9 +87,43 @@ class VoidRequest(StrictModel):
 class WorkerResponseRequest(StrictModel):
     response: Literal["acknowledged", "disputed"]
     note: optional_text(500) = None
+    # "I got a different amount" (0: nothing arrived). Only together with "disputed".
+    received_amount: Annotated[
+        Decimal | None, Field(default=None, ge=0, le=MAX_AMOUNT, max_digits=12, decimal_places=2)
+    ] = None
+
+    @model_validator(mode="after")
+    def _amount_only_when_disputed(self) -> "WorkerResponseRequest":
+        if self.received_amount is not None and self.response != "disputed":
+            raise ValueError("An amount can only be given when something is not right.")
+        return self
+
+
+class RecordReply(StrictModel):
+    """The household answers a worker who disagrees with a record."""
+
+    reply: Annotated[str, Field(min_length=2, max_length=500)]
+
+
+class RecordCorrection(_Idempotent):
+    """Cancel a wrong payment and write down the right amount, in one step."""
+
+    amount: PositiveAmount
 
 
 # --------------------------------------------------------------------------- responses
+class RecordStep(BaseModel):
+    """One step in the history of a payment or an advance."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    action: str
+    by_role: Literal["worker", "employer"]
+    amount: Decimal | None
+    note: str | None
+    created_at: datetime
+
+
 class TransactionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -108,10 +142,14 @@ class TransactionOut(BaseModel):
     notes: str | None
     worker_status: str
     worker_note: str | None
+    worker_amount: Decimal | None
     worker_responded_at: datetime | None
+    employer_reply: str | None
+    employer_replied_at: datetime | None
     voided_at: datetime | None
     void_reason: str | None
     created_at: datetime
+    history: list[RecordStep] = []
 
 
 class AdvanceOut(BaseModel):
@@ -125,9 +163,14 @@ class AdvanceOut(BaseModel):
     remaining: Decimal
     worker_status: str
     worker_note: str | None
+    worker_amount: Decimal | None
+    worker_responded_at: datetime | None
+    employer_reply: str | None
+    employer_replied_at: datetime | None
     voided_at: datetime | None
     void_reason: str | None
     created_at: datetime
+    history: list[RecordStep] = []
 
 
 class MonthSummary(BaseModel):
@@ -136,6 +179,9 @@ class MonthSummary(BaseModel):
     due         = agreed_salary + adjustments + overtime
     outstanding = due - payments - advance_deductions   (never below 0)
     Bonuses and advances given are shown separately and never reduce what is due.
+
+    A payment counts as received only after the worker confirmed it:
+    to_receive  = due - confirmed - advance_deductions   (never below 0)
     """
 
     month: str
@@ -150,7 +196,10 @@ class MonthSummary(BaseModel):
     outstanding: Decimal
     bonuses: Decimal
     advances_given: Decimal
-    total_received: Decimal  # payments + bonuses + advances given this month (cash in hand)
+    total_received: Decimal  # payments + bonuses + advances given this month, as the household recorded them
+    confirmed: Decimal  # salary payments the worker confirmed
+    waiting: Decimal  # salary payments the worker has not answered yet
+    to_receive: Decimal
 
 
 class EmploymentSalaryOverview(BaseModel):
@@ -158,6 +207,7 @@ class EmploymentSalaryOverview(BaseModel):
     viewer_role: Literal["worker", "employer"]
     current_salary: Decimal | None
     total_outstanding: Decimal  # all months up to now
+    total_to_receive: Decimal
     advance_balance: Decimal  # advances not yet recovered
     months: list[MonthSummary]  # newest first
     transactions: list[TransactionOut]
@@ -172,6 +222,7 @@ class HouseholdMonthRow(BaseModel):
     work_description: str
     summary: MonthSummary
     total_outstanding: Decimal
+    total_to_receive: Decimal
 
 
 class MonthTotals(BaseModel):
@@ -185,7 +236,11 @@ class MonthTotals(BaseModel):
     bonuses: Decimal
     advances_given: Decimal
     total_received: Decimal
+    confirmed: Decimal
+    waiting: Decimal
+    to_receive: Decimal
     total_outstanding_all_months: Decimal
+    total_to_receive_all_months: Decimal
 
 
 class ConsolidatedMonth(BaseModel):

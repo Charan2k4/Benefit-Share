@@ -6,16 +6,16 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, SectionHeader } from '@/components/ui/Card'
+import { Block, SectionHeader } from '@/components/ui/Section'
 import { SelectField, TextField } from '@/components/ui/Field'
 import { useI18n } from '@/contexts/I18nContext'
-import { MonthSelect } from '@/employment/ui'
+import { Amount, MonthSelect } from '@/employment/ui'
 import { useSubmit } from '@/hooks/useSubmit'
 import { api } from '@/services/api'
 import type { EmploymentDetail, EmploymentSalaryOverview, PaymentMethod } from '@/types/api'
 import { newClientReference } from '@/utils/clientRef'
 import { cn } from '@/utils/cn'
-import { currentMonth, employmentMonths, formatMoney, formatMonth, parseAmount, parseHours, PAYMENT_METHODS, recentMonths, todayIso, toMonthParam } from '@/utils/money'
+import { addMonths, currentMonth, employmentMonths, formatDate, formatMoney, formatMonth, parseAmount, parseHours, PAYMENT_METHODS, recentMonths, todayIso, toMonthParam } from '@/utils/money'
 import { blankToNull } from '@/utils/validation'
 
 type Tab = 'salary' | 'payment' | 'advance' | 'overtime' | 'bonus' | 'adjustment'
@@ -56,6 +56,43 @@ function FormFooter({ busy, error, saved, label }: { busy: boolean; error: strin
   )
 }
 
+/**
+ * The person and the amount once more, before money is written down. A payment
+ * to the wrong person or with a zero too many is hard to explain later.
+ */
+function Review({ kind, name, amount, details, busy, error, onSave, onChange }: {
+  kind: 'payment' | 'advance' | 'bonus'
+  name: string
+  amount: string
+  details: (string | null)[]
+  busy: boolean
+  error: string | null
+  onSave: () => void
+  onChange: () => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="space-y-4 rounded-lg border border-brand-700 bg-white p-5">
+      <h3 className="font-semibold">{t('review.title')}</h3>
+      <div>
+        <p className="text-lg">{t(`review.${kind}`, { name })}</p>
+        <Amount value={amount} className="block text-4xl font-semibold text-brand-700" />
+        <p className="mt-1">{details.filter(Boolean).join(' · ')}</p>
+      </div>
+      <p className="text-sm text-muted">{t('review.askWorker')}</p>
+      {error && <Alert tone="error">{error}</Alert>}
+      <div className="flex flex-wrap gap-3">
+        <Button onClick={onSave} loading={busy}>
+          {t('review.save')}
+        </Button>
+        <Button variant="secondary" onClick={onChange} disabled={busy}>
+          {t('review.change')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function Hint({ children }: { children: ReactNode }) {
   return <p className="text-muted">{children}</p>
 }
@@ -65,7 +102,7 @@ function SalaryForm({ employment, onSaved }: FormProps) {
   const form = useRecordForm(onSaved)
   const start = toMonthParam(employment.start_date)
   // Up to three months ahead, back to the start of the employment.
-  const ahead = recentMonths(4, nextMonths(currentMonth(), 3))
+  const ahead = recentMonths(4, addMonths(currentMonth(), 3))
   const months = [...new Set([...ahead, ...employmentMonths(employment.start_date, null)])].filter((m) => m >= start)
   const [month, setMonth] = useState(months.includes(currentMonth()) ? currentMonth() : months[months.length - 1])
   const [amount, setAmount] = useState(employment.current_salary ? String(Number(employment.current_salary)) : '')
@@ -91,7 +128,7 @@ function SalaryForm({ employment, onSaved }: FormProps) {
   )
 }
 
-function PaymentForm({ employment, overview, onSaved }: FormProps) {
+export function PaymentForm({ employment, overview, onSaved }: FormProps) {
   const { t, language } = useI18n()
   const form = useRecordForm(onSaved)
   const months = employmentMonths(employment.start_date, employment.end_date)
@@ -104,16 +141,40 @@ function PaymentForm({ employment, overview, onSaved }: FormProps) {
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [notes, setNotes] = useState('')
   const [fieldError, setFieldError] = useState<string | null>(null)
+  const [checked, setChecked] = useState<string | null>(null)
 
-  const onSubmit = async (event: FormEvent) => {
+  const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     const value = parseAmount(amount)
     setFieldError(value ? null : t('salary.invalidAmount'))
-    if (!value || !date) return
+    if (value && date) setChecked(value)
+  }
+  const save = async (value: string) => {
     const ok = await form.save((ref) =>
       api.recordPayment(employment.id, { amount: value, payment_date: date, period_month: month, payment_method: method, notes: blankToNull(notes), client_reference: ref }),
     )
-    if (ok) setAmount('')
+    if (!ok) return
+    setAmount('')
+    setNotes('')
+    setChecked(null)
+  }
+
+  if (checked) {
+    return (
+      <Review
+        kind="payment"
+        name={employment.worker?.full_name ?? ''}
+        amount={checked}
+        details={[t('txn.forMonth', { month: formatMonth(month, language) }), formatDate(date, language), t(`method.${method}`)]}
+        busy={form.busy}
+        error={form.error}
+        onSave={() => void save(checked)}
+        onChange={() => {
+          form.setError(null)
+          setChecked(null)
+        }}
+      />
+    )
   }
 
   return (
@@ -139,23 +200,44 @@ function PaymentForm({ employment, overview, onSaved }: FormProps) {
 }
 
 function AdvanceForm({ employment, onSaved }: FormProps) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
+  const [checked, setChecked] = useState<string | null>(null)
   const form = useRecordForm(onSaved)
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(todayIso())
   const [reason, setReason] = useState('')
   const [fieldError, setFieldError] = useState<string | null>(null)
 
-  const onSubmit = async (event: FormEvent) => {
+  const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     const value = parseAmount(amount)
     setFieldError(value ? null : t('salary.invalidAmount'))
-    if (!value || !date) return
+    if (value && date) setChecked(value)
+  }
+  const save = async (value: string) => {
     const ok = await form.save((ref) => api.recordAdvance(employment.id, { amount: value, given_on: date, reason: blankToNull(reason), client_reference: ref }))
-    if (ok) {
-      setAmount('')
-      setReason('')
-    }
+    if (!ok) return
+    setAmount('')
+    setReason('')
+    setChecked(null)
+  }
+
+  if (checked) {
+    return (
+      <Review
+        kind="advance"
+        name={employment.worker?.full_name ?? ''}
+        amount={checked}
+        details={[formatDate(date, language), blankToNull(reason)]}
+        busy={form.busy}
+        error={form.error}
+        onSave={() => void save(checked)}
+        onChange={() => {
+          form.setError(null)
+          setChecked(null)
+        }}
+      />
+    )
   }
 
   return (
@@ -219,7 +301,8 @@ function OvertimeForm({ employment, onSaved }: FormProps) {
 }
 
 function BonusForm({ employment, onSaved }: FormProps) {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
+  const [checked, setChecked] = useState<string | null>(null)
   const form = useRecordForm(onSaved)
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(todayIso())
@@ -227,19 +310,39 @@ function BonusForm({ employment, onSaved }: FormProps) {
   const [method, setMethod] = useState<PaymentMethod | ''>('cash')
   const [errors, setErrors] = useState<{ amount?: string; reason?: string }>({})
 
-  const onSubmit = async (event: FormEvent) => {
+  const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     const value = parseAmount(amount)
     const next = { amount: value ? undefined : t('salary.invalidAmount'), reason: reason.trim().length >= 2 ? undefined : t('salary.reasonRequired') }
     setErrors(next)
-    if (!value || next.reason || !date) return
+    if (value && !next.reason && date) setChecked(value)
+  }
+  const save = async (value: string) => {
     const ok = await form.save((ref) =>
       api.recordBonus(employment.id, { amount: value, bonus_date: date, reason: reason.trim(), payment_method: method || null, notes: null, client_reference: ref }),
     )
-    if (ok) {
-      setAmount('')
-      setReason('')
-    }
+    if (!ok) return
+    setAmount('')
+    setReason('')
+    setChecked(null)
+  }
+
+  if (checked) {
+    return (
+      <Review
+        kind="bonus"
+        name={employment.worker?.full_name ?? ''}
+        amount={checked}
+        details={[formatDate(date, language), method ? t(`method.${method}`) : null, reason.trim()]}
+        busy={form.busy}
+        error={form.error}
+        onSave={() => void save(checked)}
+        onChange={() => {
+          form.setError(null)
+          setChecked(null)
+        }}
+      />
+    )
   }
 
   return (
@@ -295,13 +398,6 @@ function AdjustmentForm({ employment, onSaved }: FormProps) {
   )
 }
 
-/** "2026-12" plus n months. */
-function nextMonths(month: string, n: number): string {
-  const [year, m] = month.split('-').map(Number)
-  const index = year * 12 + (m - 1) + n
-  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`
-}
-
 export function SalaryActions(props: FormProps) {
   const { t } = useI18n()
   const hasSalary = props.overview.current_salary !== null || props.employment.salary_history.length > 0
@@ -321,7 +417,7 @@ export function SalaryActions(props: FormProps) {
   const Form = { salary: SalaryForm, payment: PaymentForm, advance: AdvanceForm, overtime: OvertimeForm, bonus: BonusForm, adjustment: AdjustmentForm }[tab]
 
   return (
-    <Card>
+    <Block>
       <SectionHeader title={t('salary.addRecord')} description={active ? undefined : t('salary.endedSettle')} />
       <div role="group" aria-label={t('salary.addRecord')} className="mb-5 flex flex-wrap gap-2">
         {available.map((item) => (
@@ -331,8 +427,8 @@ export function SalaryActions(props: FormProps) {
             aria-pressed={tab === item.id}
             onClick={() => setTab(item.id)}
             className={cn(
-              'min-h-12 rounded-xl border px-4 text-sm font-semibold',
-              tab === item.id ? 'border-brand-700 bg-brand-700 text-white' : 'border-sand-300 bg-white text-ink hover:bg-sand-100',
+              'min-h-12 rounded-lg border px-4 text-sm font-semibold',
+              tab === item.id ? 'border-brand-700 bg-brand-700 text-white' : 'border-edge bg-white text-brand-700 hover:bg-brand-50',
             )}
           >
             {item.label}
@@ -341,6 +437,6 @@ export function SalaryActions(props: FormProps) {
       </div>
       {/* key: a fresh form (and a fresh idempotency key) for each tab */}
       <Form key={tab} {...props} />
-    </Card>
+    </Block>
   )
 }

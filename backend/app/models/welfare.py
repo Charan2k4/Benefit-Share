@@ -1,7 +1,8 @@
 """Government schemes, the worker's money plan and Employment Passport links (M7).
 
-Mirrors database/migrations/0009_schemes_money_plan_passport.sql. Everything
-about a worker in this file is private to that worker.
+Mirrors database/migrations/0009_schemes_money_plan_passport.sql and
+0012_shared_records_and_consent.sql. Everything about a worker in this file is
+private to that worker, unless they share it.
 """
 
 import uuid
@@ -22,11 +23,16 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.constants import (
+    FILE_KINDS,
+    FILE_TYPES,
+    MAX_FILE_BYTES,
     SUPPORTED_LANGUAGES,
+    ApplyAt,
     DocumentKind,
     ExpenseCategory,
     IncomeCategory,
@@ -37,6 +43,7 @@ from app.core.constants import (
 from app.models.base import Base, JsonType, OptionalJson, TimestampMixin, utcnow, uuid_pk
 
 Money = Numeric(12, 2, asdecimal=True)
+_IN_USE = text("revoked_at IS NULL")
 _ENTRY_CATEGORIES = (
     f"(kind = 'expense' AND {in_list('category', ExpenseCategory)})"
     f" OR (kind = 'income' AND {in_list('category', IncomeCategory)})"
@@ -61,6 +68,7 @@ class WelfareScheme(TimestampMixin, Base):
         CheckConstraint(
             "official_url LIKE 'https://%' AND (apply_url IS NULL OR apply_url LIKE 'https://%')", name="urls_secure"
         ),
+        CheckConstraint(f"apply_at IS NULL OR {in_list('apply_at', ApplyAt)}", name="apply_at_valid"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -69,6 +77,7 @@ class WelfareScheme(TimestampMixin, Base):
     position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     official_url: Mapped[str] = mapped_column(Text, nullable=False)
     apply_url: Mapped[str | None] = mapped_column(Text)
+    apply_at: Mapped[str | None] = mapped_column(Text)
     phones: Mapped[list[str]] = mapped_column(JsonType, nullable=False)
     sources: Mapped[list[str]] = mapped_column(JsonType, nullable=False)
     last_verified_on: Mapped[date] = mapped_column(Date, nullable=False)
@@ -119,6 +128,12 @@ class WelfareApplication(TimestampMixin, Base):
         CheckConstraint(in_list("status", WelfareStatus), name="status_valid"),
         CheckConstraint("status <> 'planned' OR applied_on IS NULL", name="planned_has_no_date"),
         CheckConstraint("note IS NULL OR length(note) <= 300", name="note_length"),
+        Index(
+            "ix_welfare_applications_follow_up",
+            "follow_up_on",
+            postgresql_where=text("follow_up_on IS NOT NULL"),
+            sqlite_where=text("follow_up_on IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -129,6 +144,8 @@ class WelfareApplication(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(Text, nullable=False)
     applied_on: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
+    # The worker wants to be reminded on this day.
+    follow_up_on: Mapped[date | None] = mapped_column(Date)
 
 
 class WorkerDocument(TimestampMixin, Base):
@@ -140,6 +157,60 @@ class WorkerDocument(TimestampMixin, Base):
     worker_id: Mapped[uuid.UUID] = _worker_id(primary_key=True)
     kind: Mapped[str] = mapped_column(Text, primary_key=True)
     valid_until: Mapped[date | None] = mapped_column(Date)
+
+
+class WorkerFile(Base):
+    """A copy of a paper in the private storage bucket. Added only by the worker."""
+
+    __tablename__ = "worker_files"
+    __table_args__ = (
+        UniqueConstraint("path", name="uq_worker_files_path"),
+        UniqueConstraint("id", "worker_id", name="uq_worker_files_id_worker"),
+        CheckConstraint(in_list("kind", FILE_KINDS), name="kind_valid"),
+        CheckConstraint(in_list("mime_type", FILE_TYPES), name="mime_type_valid"),
+        CheckConstraint(f"size_bytes BETWEEN 1 AND {MAX_FILE_BYTES}", name="size_range"),
+        CheckConstraint("path LIKE worker_id::text || '/%'", name="path_owner").ddl_if(dialect="postgresql"),
+        Index("ix_worker_files_worker", "worker_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    worker_id: Mapped[uuid.UUID] = _worker_id()
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    path: Mapped[str] = mapped_column(Text, nullable=False)
+    mime_type: Mapped[str] = mapped_column(Text, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class FileShare(Base):
+    """The worker lets one person open one copy, until they take it back."""
+
+    __tablename__ = "file_shares"
+    __table_args__ = (
+        CheckConstraint("(match_id IS NULL) <> (recipient_id IS NULL)", name="one_reason"),
+        Index("ix_file_shares_file", "file_id"),
+        Index("ix_file_shares_shared_with", "shared_with", postgresql_where=_IN_USE, sqlite_where=_IN_USE),
+        Index(
+            "uq_file_shares_one_open",
+            "file_id",
+            "shared_with",
+            unique=True,
+            postgresql_where=_IN_USE,
+            sqlite_where=_IN_USE,
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    file_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("worker_files.id", ondelete="CASCADE"), nullable=False)
+    match_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("volunteer_matches.id", ondelete="CASCADE"))
+    recipient_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("assistance_recipients.id", ondelete="CASCADE")
+    )
+    shared_with: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 # --------------------------------------------------------------------------- money plan
@@ -222,6 +293,9 @@ class PassportShare(Base):
     token_hash: Mapped[str] = mapped_column(Text, nullable=False)
     shared_with: Mapped[str | None] = mapped_column(Text)
     includes_salary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Exactly what the worker chose. Null: a link made before there was a choice.
+    sections: Mapped[list[str] | None] = mapped_column(OptionalJson)
+    jobs: Mapped[list[str] | None] = mapped_column(OptionalJson)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     views: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

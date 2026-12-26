@@ -14,7 +14,9 @@ import { workdays } from './en/workdays'
 import { schemes } from './en/schemes'
 import { plan } from './en/plan'
 import { support } from './en/support'
+import { account } from './en/account'
+import { records } from './en/records'
 
-export const en = { ...common, ...auth, ...home, ...work, ...money, ...society, ...agency, ...workdays, ...schemes, ...plan, ...support } as const
+export const en = { ...common, ...auth, ...home, ...work, ...money, ...society, ...agency, ...workdays, ...schemes, ...plan, ...support, ...account, ...records } as const
 
 export type TranslationKey = keyof typeof en

@@ -5,9 +5,9 @@ and it always happens on the server:
 
 * Worker: needs a mobile number confirmed with an SMS code. The number is read
   from Supabase Auth, never from the form.
-* Employer: needs a confirmed email address.
-* Society administrator: needs a confirmed email and a valid, unexpired, unused
-  invitation issued to that same address (or an approved application).
+* Employer: needs a confirmed mobile number or a confirmed email address.
+* Society administrator: needs a valid, unexpired, unused invitation and the
+  confirmed email address it was issued to (or an approved application).
 * Staffing agency: only through an approved application.
 
 Profiles are created once. A second attempt returns 409 Conflict, so a worker
@@ -31,6 +31,7 @@ from app.schemas.onboarding import PublicOnboardingRequest, SocietyAdminOnboardi
 from app.services import recovery
 from app.services.contacts import release_stale_contact
 from app.services.invitations import InvalidInvitationError, get_valid_invitation, utc_now
+from app.services.profiles import note_terms
 from app.services.roster import link_invitations
 
 
@@ -42,6 +43,11 @@ class EmailNotVerifiedError(PermissionDeniedError):
 class PhoneNotVerifiedError(PermissionDeniedError):
     code = "phone_not_verified"
     message = "Please confirm your mobile number with the SMS code before continuing."
+
+
+class ContactNotVerifiedError(PermissionDeniedError):
+    code = "contact_not_verified"
+    message = "Please confirm your mobile number or your email address before continuing."
 
 
 class ProfileExistsError(ConflictError):
@@ -59,6 +65,12 @@ def require_new_account(db: Session, user_id: uuid.UUID, contact: AuthContact) -
     if ProfileRepository(db).get(user_id) is not None:
         raise ProfileExistsError()
     release_stale_contact(db, contact, None)
+
+
+def require_confirmed(contact: AuthContact) -> None:
+    """Everybody can be reached: by a number or an email address that is really theirs."""
+    if contact.phone is None and contact.email is None:
+        raise ContactNotVerifiedError()
 
 
 def build_profile(
@@ -100,8 +112,7 @@ def onboard_public_user(
     role = Role(request.account_type)
     if role is Role.WORKER and contact.phone is None:
         raise PhoneNotVerifiedError()
-    if role is Role.EMPLOYER and contact.email is None:
-        raise EmailNotVerifiedError()
+    require_confirmed(contact)
     require_new_account(db, user.user_id, contact)
 
     profile = build_profile(
@@ -112,6 +123,8 @@ def onboard_public_user(
         preferred_language=request.preferred_language,
         contact_phone=request.phone,
     )
+    if request.accept_terms:
+        note_terms(profile)
     if role is Role.WORKER:
         detail: WorkerProfile | EmployerProfile = WorkerProfile(
             user_id=user.user_id,
@@ -151,6 +164,8 @@ def onboard_society_admin(
         preferred_language=request.preferred_language,
         contact_phone=request.phone,
     )
+    if request.accept_terms:
+        note_terms(profile)
     db.add(profile)
     db.flush()
     db.add(

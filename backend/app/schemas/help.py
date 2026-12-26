@@ -5,7 +5,9 @@ What each side may see is decided here:
 * A household sees one request and its own answers. Not who else was asked, and
   not what others promised or gave, only how much is still needed.
 * A volunteer sees what kind of help is needed, where and when. The worker's
-  name and number appear only after the worker accepted the volunteer.
+  name, number and own words appear only after the worker accepted the volunteer.
+* Copies of papers are never part of a request. The worker shares each one with
+  one person and can take the permission back.
 """
 
 import uuid
@@ -13,10 +15,11 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from app.core.constants import AssistancePurpose, HelpTime, PaperHelpKind, PaymentMethod
+from app.core.constants import AssistanceKind, AssistancePurpose, HelpTime, PaperHelpKind, PaymentMethod
 from app.schemas.common import RequiredPhone, StrictModel, optional_text, required_text
+from app.schemas.files import SharedFile
 from app.schemas.organisation import ServiceAreas
 from app.schemas.salary import PositiveAmount
 
@@ -29,13 +32,29 @@ HelpKinds = Annotated[list[PaperHelpKind], Field(min_length=1), AfterValidator(_
 
 
 # --------------------------------------------------------------------------- money: requests
-class AssistanceCreate(StrictModel):
+class AssistanceDetails(StrictModel):
+    """`gift`: money that is not paid back, `loan`: money to pay back, `other`: something else, for example a bed."""
+
+    kind: AssistanceKind = AssistanceKind.GIFT
     purpose: AssistancePurpose
-    amount: PositiveAmount
+    amount: PositiveAmount | None = None
+    repay_plan: optional_text(300) = None  # only for a loan
     message: optional_text(500) = None
     needed_by: date | None = None
-    # The worker chooses who is asked, by the work they do there.
-    employment_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=20), AfterValidator(_unique)]
+    # The worker chooses who is asked, by the work they do there. A draft may still be without.
+    employment_ids: Annotated[list[uuid.UUID], Field(max_length=20), AfterValidator(_unique)] = []
+
+    @model_validator(mode="after")
+    def _fields_match_the_kind(self) -> "AssistanceDetails":
+        if self.repay_plan is not None and self.kind is not AssistanceKind.LOAN:
+            raise ValueError("Paying back is only for a loan.")
+        if self.amount is not None and self.kind is AssistanceKind.OTHER:
+            raise ValueError("An amount is only for help with money.")
+        return self
+
+
+class AssistanceCreate(AssistanceDetails):
+    draft: bool = False  # true: only saved, nobody is asked yet
     client_reference: uuid.UUID
 
 
@@ -44,7 +63,7 @@ class AssistanceShare(StrictModel):
 
 
 class PledgeCreate(StrictModel):
-    amount: PositiveAmount
+    amount: PositiveAmount | None = None  # may be left out only for "other" help
     note: optional_text(300) = None
 
 
@@ -67,6 +86,8 @@ class ContributionOut(BaseModel):
     note: str | None
     worker_status: str
     worker_note: str | None
+    worker_amount: Decimal | None
+    employer_reply: str | None
     voided_at: datetime | None
     void_reason: str | None
     created_at: datetime
@@ -77,10 +98,13 @@ class _HouseholdPart(BaseModel):
 
     id: uuid.UUID
     declined: bool
+    offered: bool  # there is an open promise, with or without an amount
     promised: Decimal  # not given yet
     promise_note: str | None
-    given: Decimal
+    given: Decimal  # written down by the household
+    received: Decimal  # confirmed by the worker
     contributions: list[ContributionOut]
+    files: list[SharedFile]  # copies of papers the worker shared with this household
 
 
 class AskedHousehold(_HouseholdPart):
@@ -95,30 +119,39 @@ class AssistanceOut(BaseModel):
     """For the worker."""
 
     id: uuid.UUID
+    # draft, shared (nobody answered), offered, partly (some money confirmed), received (all of it), closed
+    state: str
+    kind: str
     purpose: str
-    amount: Decimal
+    amount: Decimal | None
+    repay_plan: str | None
     message: str | None
     needed_by: date | None
     open: bool
     created_at: datetime
+    shared_at: datetime | None
     closed_at: datetime | None
     given: Decimal
+    received: Decimal
     promised: Decimal
-    still_needed: Decimal
+    still_needed: Decimal | None  # null: no amount was asked for
     households: list[AskedHousehold]
+    draft_homes: list[uuid.UUID]  # the jobs a draft is meant for; they cannot see it
 
 
 class SharedAssistance(_HouseholdPart):
     """For a household. `id` is the household's own part, not the worker's request."""
 
     worker_name: str
+    kind: str
     purpose: str
-    amount: Decimal
+    amount: Decimal | None
+    repay_plan: str | None
     message: str | None  # only while the request is open
     needed_by: date | None
     open: bool
     created_at: datetime
-    still_needed: Decimal
+    still_needed: Decimal | None
 
 
 # --------------------------------------------------------------------------- papers: requests
@@ -174,7 +207,6 @@ class Offer(BaseModel):
 class _PaperHelp(BaseModel):
     id: uuid.UUID
     kind: str
-    details: str | None
     city: str
     area: str | None
     times: list[HelpTime]
@@ -185,6 +217,7 @@ class PaperHelpOut(_PaperHelp):
     """For the worker."""
 
     status: str
+    details: str | None
     closed_at: datetime | None
     offers: list[Offer]
 
@@ -197,7 +230,7 @@ class PaperHelpHome(BaseModel):
 
 
 class OpenPaperHelp(_PaperHelp):
-    """For volunteers: no name, no number."""
+    """For volunteers: no name, no number, none of the worker's own words."""
 
     near: bool  # in one of the areas the volunteer named
 
@@ -207,7 +240,10 @@ class VolunteerMatchOut(_PaperHelp):
 
     status: str
     message: str | None
-    worker: Contact | None  # only while accepted
+    # Only while accepted:
+    worker: Contact | None
+    details: str | None
+    files: list[SharedFile]
 
 
 class VolunteerOut(BaseModel):

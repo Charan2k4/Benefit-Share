@@ -15,7 +15,7 @@ from app.core.errors import PermissionDeniedError
 from app.models import Profile, Society
 from app.repositories.societies import SocietyRepository
 from app.schemas.dashboard import DashboardAlert, SocietyStats
-from app.schemas.society import SocietyUpdate
+from app.schemas.society import EndingCheck, SocietyUpdate
 from app.services import audit, society_homes, society_links, society_reports, society_workers
 
 
@@ -39,7 +39,7 @@ def update_society(db: Session, admin: Profile, society: Society, update: Societ
     return society
 
 
-def society_overview(db: Session, society: Society) -> tuple[SocietyStats, list[DashboardAlert]]:
+def society_overview(db: Session, society: Society) -> tuple[SocietyStats, list[DashboardAlert], list[EndingCheck]]:
     repo = SocietyRepository(db)
     homes = Counter(home.status for home in society_homes.homes(db, society))
     people = society_workers.workers(db, society)
@@ -55,7 +55,7 @@ def society_overview(db: Session, society: Society) -> tuple[SocietyStats, list[
     )
     today = business_today()
     unchecked = sum(society_reports.standing(person, CheckKind.IDENTITY) is None for person in active)
-    ending = sum(society_reports.police_state(person, today) in ("ends_soon", "expired") for person in active)
+    ending = society_reports.ending_checks(active, today)
     waiting = [
         (
             "society_homes_waiting",
@@ -63,7 +63,9 @@ def society_overview(db: Session, society: Society) -> tuple[SocietyStats, list[
             homes[SocietyHomeStatus.WAITING_SOCIETY.value],
             society_homes.SOCIETY_PAGE,
         ),
-        ("society_checks_ending", "warning", ending, society_links.SOCIETY_PAGE),
+        ("society_checks_expired", "warning", sum(check.expired for check in ending), society_links.SOCIETY_PAGE),
+        ("society_checks_ending", "warning", sum(not check.expired for check in ending), society_links.SOCIETY_PAGE),
+        ("society_workers_waiting", "info", stats.waiting_for_worker, society_links.SOCIETY_PAGE),
         ("society_identity_missing", "info", unchecked, society_links.SOCIETY_PAGE),
     ]
     alerts = [
@@ -73,4 +75,4 @@ def society_overview(db: Session, society: Society) -> tuple[SocietyStats, list[
     ]
     if not homes[SocietyHomeStatus.CONFIRMED.value]:
         alerts.append(DashboardAlert(code="society_no_households", level="info", link=society_homes.SOCIETY_PAGE))
-    return stats, alerts
+    return stats, alerts, ending

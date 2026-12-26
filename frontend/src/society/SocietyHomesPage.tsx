@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { ListSearch } from '@/components/ListSearch'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
-import { Card, RowList, Section } from '@/components/ui/Card'
+import { Block, RowList, Section } from '@/components/ui/Section'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Disclosure } from '@/components/ui/Disclosure'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -20,6 +21,7 @@ import type { Building, SocietyHome } from '@/types/api'
 import { cleanHouseholdCode } from '@/utils/householdCode'
 import { formatDate } from '@/utils/money'
 import { isHouseholdCode } from '@/utils/remember'
+import { matches } from '@/utils/search'
 import { blankToNull } from '@/utils/validation'
 
 const NOWHERE: HomePlaceInput = { building_id: null, unit: null }
@@ -82,7 +84,7 @@ function OpenHome({ home, buildings, onChanged }: { home: SocietyHome; buildings
   return (
     <HomeRow home={home}>
       {place ? (
-        <form onSubmit={save} noValidate className="space-y-4 rounded-xl bg-sand-50 p-4">
+        <form onSubmit={save} noValidate className="space-y-4 rounded-lg bg-sand-50 p-4">
           <PlaceFields buildings={buildings} value={place} onChange={setPlace} />
           {error && <Alert tone="error">{error}</Alert>}
           <div className="flex flex-wrap gap-3">
@@ -131,7 +133,7 @@ function AddHome({ buildings, onChanged }: { buildings: Building[]; onChanged: (
     onChanged()
   }
   return (
-    <Card>
+    <Block>
       <form onSubmit={submit} noValidate className="space-y-4">
         <TextField
           label={t('work.code')}
@@ -151,7 +153,7 @@ function AddHome({ buildings, onChanged }: { buildings: Building[]; onChanged: (
           {t('homes.ask')}
         </Button>
       </form>
-    </Card>
+    </Block>
   )
 }
 
@@ -161,13 +163,17 @@ const load = () => Promise.all([api.societyHomes(), api.buildings()])
 export function SocietyHomesPage() {
   const { t } = useI18n()
   const { data, error, loading, reload } = useAsync(load)
+  const [search, setSearch] = useState('')
   if (loading && !data) return <Spinner />
   if (error || !data) return <LoadError error={error!} onRetry={reload} />
   const [homes, buildings] = data
   const order = new Map(buildings.map((building, index) => [building.id, index]))
   const position = (home: SocietyHome) => (home.building_id ? (order.get(home.building_id) ?? 0) : buildings.length)
-  const having = (...statuses: SocietyHome['status'][]) => homes.filter((home) => statuses.includes(home.status))
-  const asking = having('waiting_society')
+  // What waits for an answer is always shown.
+  const asking = homes.filter((home) => home.status === 'waiting_society')
+  const others = homes.filter((home) => home.status !== 'waiting_society')
+  const found = others.filter((home) => matches(search, [home.name, home.contact, home.building, home.unit]))
+  const having = (...statuses: SocietyHome['status'][]) => found.filter((home) => statuses.includes(home.status))
   const asked = having('waiting_household')
   const earlier = having('declined', 'ended')
   const confirmed = having('confirmed').sort((a, b) => position(a) - position(b) || (a.unit ?? '').localeCompare(b.unit ?? '', undefined, { numeric: true }))
@@ -185,9 +191,11 @@ export function SocietyHomesPage() {
         </Section>
       )}
 
+      <ListSearch label={t('homes.search')} value={search} onChange={setSearch} total={others.length} found={found.length} />
+
       <Section title={t('homes.list')}>
         {confirmed.length === 0 ? (
-          <EmptyState title={t('homes.none')} description={t('homes.noneHint')} />
+          !search && <EmptyState title={t('homes.none')} description={t('homes.noneHint')} />
         ) : (
           <RowList>
             {confirmed.map((home) => (
@@ -214,7 +222,7 @@ export function SocietyHomesPage() {
       <Buildings buildings={buildings} onChanged={reload} />
 
       {earlier.length > 0 && (
-        <Disclosure title={t('homes.earlier')}>
+        <Disclosure title={t('homes.earlier')} open={search.trim() ? true : undefined}>
           <ul className="-my-4 divide-y divide-sand-200">
             {earlier.map((home) => (
               <HomeRow key={home.id} home={home} />
