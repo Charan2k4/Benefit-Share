@@ -1,55 +1,71 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ArrowLeft, Building2, House, UserRound, UsersRound } from 'lucide-react'
+import { HandHelping, House, UserRound, UsersRound, Building2 } from 'lucide-react'
 import { useForm } from 'react-hook-form'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthAction } from '@/account/useAuthAction'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { ChoiceLink } from '@/components/ui/ChoiceLink'
 import { TextField } from '@/components/ui/Field'
+import { TextLink } from '@/components/ui/TextLink'
 import { useI18n } from '@/contexts/I18nContext'
 import { AuthLayout } from '@/layouts/AuthLayout'
 import { signUp } from '@/services/authService'
-import type { OrganisationKind } from '@/types/api'
 import { registerSchema, type RegisterValues } from '@/utils/validation'
 
-/** Volunteers get a household account: it needs no approval, and everything in it is optional. */
-type EmailAccount = 'employer' | 'volunteer' | OrganisationKind
+/** Workers join with their mobile number, societies and office helpers with an invitation. */
+type EmailAccount = 'employer' | 'volunteer' | 'staffing_agency'
 
-const EMAIL_ACCOUNTS: EmailAccount[] = ['employer', 'volunteer', 'society', 'staffing_agency']
-const BACK: Partial<Record<EmailAccount, string>> = { employer: '/register', volunteer: '/volunteer' }
-const icon = 'size-8'
+const EMAIL_ACCOUNTS: EmailAccount[] = ['employer', 'volunteer', 'staffing_agency']
+const BACK: Record<EmailAccount, string> = { employer: '/login?for=employer', volunteer: '/volunteer', staffing_agency: '/login?for=organisation' }
+const icon = 'size-7'
 
-/** Who is the account for? Workers join with their mobile number instead. */
-function ChooseAccount({ onlyOrganisations }: { onlyOrganisations: boolean }) {
+function HaveAccount({ who }: { who?: string }) {
   const { t } = useI18n()
   return (
-    <AuthLayout
-      title={t('register.chooseTitle')}
-      footer={
-        <>
-          {t('auth.haveAccount')}{' '}
-          <Link to="/login?with=email" className="font-semibold text-brand-700 underline underline-offset-4">
-            {t('auth.login')}
-          </Link>
-        </>
-      }
-    >
-      <div>
-        {!onlyOrganisations && (
-          <>
-            <ChoiceLink to="/login?for=worker" icon={<UserRound className={icon} aria-hidden />} title={t('landing.worker')} hint={t('register.workerHint')} />
-            <ChoiceLink to="/register?as=employer" icon={<House className={icon} aria-hidden />} title={t('landing.employer')} />
-          </>
-        )}
-        <ChoiceLink to="/register?as=society" icon={<Building2 className={icon} aria-hidden />} title={t('register.society')} hint={t('register.societyHint')} />
-        <ChoiceLink
-          to="/register?as=staffing_agency"
-          icon={<UsersRound className={icon} aria-hidden />}
-          title={t('register.agency')}
-          hint={t('register.agencyHint')}
-        />
-      </div>
+    <p className="mt-6 flex flex-wrap items-center gap-x-2 text-muted">
+      {t('auth.haveAccount')} <TextLink to={who ? `/login?for=${who}` : '/login'}>{t('auth.login')}</TextLink>
+    </p>
+  )
+}
+
+/** Who is the account for? */
+function ChooseAccount() {
+  const { t } = useI18n()
+  return (
+    <AuthLayout title={t('register.chooseTitle')} subtitle={t('register.chooseHint')} backTo="/">
+      <ChoiceLink to="/login?for=worker" icon={<UserRound className={icon} aria-hidden />} title={t('landing.worker')} hint={t('register.workerHint')} />
+      <ChoiceLink to="/register?as=employer" icon={<House className={icon} aria-hidden />} title={t('landing.employer')} hint={t('register.employerHint')} />
+      <ChoiceLink to="/register?as=staffing_agency" icon={<UsersRound className={icon} aria-hidden />} title={t('register.agency')} hint={t('register.agencyHint')} />
+      <ChoiceLink to="/register?as=society" icon={<Building2 className={icon} aria-hidden />} title={t('register.society')} hint={t('register.societyHint')} />
+      <ChoiceLink to="/volunteer" icon={<HandHelping className={icon} aria-hidden />} title={t('landing.volunteer')} hint={t('register.volunteerHint')} />
+      <HaveAccount />
+    </AuthLayout>
+  )
+}
+
+/** Societies cannot join on their own: a wrong administrator would see who works in every home. */
+export function SocietyByInvitation() {
+  const { t } = useI18n()
+  return (
+    <ol className="list-decimal space-y-3 pl-6">
+      <li>{t('register.society.step1')}</li>
+      <li>{t('register.society.step2')}</li>
+      <li>{t('register.society.step3')}</li>
+    </ol>
+  )
+}
+
+function SocietyPage() {
+  const { t } = useI18n()
+  return (
+    <AuthLayout title={t('register.society')} subtitle={t('register.society.why')} backTo="/login?for=organisation">
+      <SocietyByInvitation />
+      <Alert className="mt-6" title={t('register.haveInvitation')}>
+        {t('register.haveInvitationHint')}
+      </Alert>
+      <p className="mt-6">{t('register.society.helper')}</p>
+      <HaveAccount who="organisation" />
     </AuthLayout>
   )
 }
@@ -64,31 +80,13 @@ function EmailAccountForm({ accountType }: { accountType: EmailAccount }) {
 
   const onSubmit = handleSubmit(async (values) => {
     const sent = await run(() =>
-      signUp({
-        email: values.email,
-        password: values.password,
-        fullName: values.fullName,
-        preferredLanguage: language,
-        requestedAccountType: accountType === 'volunteer' ? 'employer' : accountType,
-      }),
+      signUp({ email: values.email, password: values.password, fullName: values.fullName, preferredLanguage: language, requestedAccountType: accountType }),
     )
-    if (sent) navigate('/verify-email', { state: { email: values.email } })
+    if (sent) navigate('/verify-email', { state: { email: values.email, who: accountType } })
   })
 
   return (
-    <AuthLayout title={t(`register.${accountType}.title`)} subtitle={t(`register.${accountType}.next`)}>
-      <Link
-        to={BACK[accountType] ?? '/register?as=organisation'}
-        className="-mt-2 mb-3 inline-flex min-h-12 items-center gap-1.5 font-semibold text-brand-700"
-      >
-        <ArrowLeft className="size-5" aria-hidden />
-        {t('common.back')}
-      </Link>
-      {accountType === 'society' && (
-        <Alert className="mb-5" title={t('register.haveInvitation')}>
-          {t('register.haveInvitationHint')}
-        </Alert>
-      )}
+    <AuthLayout title={t(`register.${accountType}.title`)} subtitle={t(`register.${accountType}.next`)} backTo={BACK[accountType]}>
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <TextField label={t('fields.yourName')} autoComplete="name" error={errors.fullName?.message} {...register('fullName')} />
         <TextField label={t('fields.email')} type="email" autoComplete="email" inputMode="email" error={errors.email?.message} {...register('email')} />
@@ -103,9 +101,10 @@ function EmailAccountForm({ accountType }: { accountType: EmailAccount }) {
         <TextField label={t('fields.confirmPassword')} type="password" autoComplete="new-password" error={errors.confirmPassword?.message} {...register('confirmPassword')} />
         {error && <Alert tone="error">{error}</Alert>}
         <Button type="submit" size="lg" className="w-full" loading={busy}>
-          {t('auth.createAccount')}
+          {t('auth.join')}
         </Button>
       </form>
+      <HaveAccount who={accountType === 'staffing_agency' ? 'organisation' : accountType} />
     </AuthLayout>
   )
 }
@@ -115,5 +114,6 @@ export function RegisterPage() {
   const as = params.get('as')
   const accountType = EMAIL_ACCOUNTS.find((type) => type === as)
   // The key gives each account type a fresh form.
-  return accountType ? <EmailAccountForm key={accountType} accountType={accountType} /> : <ChooseAccount onlyOrganisations={as === 'organisation'} />
+  if (accountType) return <EmailAccountForm key={accountType} accountType={accountType} />
+  return as === 'society' ? <SocietyPage /> : <ChooseAccount />
 }

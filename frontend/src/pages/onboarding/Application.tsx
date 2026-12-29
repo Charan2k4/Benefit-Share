@@ -1,5 +1,6 @@
-/** Societies and staffing agencies ask to join. The BenefitShare team approves them. */
+/** Staffing agencies ask to join. The BenefitShare team approves them. */
 import { zodResolver } from '@hookform/resolvers/zod'
+import type { ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
@@ -16,10 +17,8 @@ import {
   agencyApplicationSchema,
   blankToNull,
   normalizePhone,
-  societyApplicationSchema,
   splitList,
   type AgencyApplicationValues,
-  type SocietyApplicationValues,
 } from '@/utils/validation'
 
 interface FormProps {
@@ -27,7 +26,7 @@ interface FormProps {
   onBack?: () => void
 }
 
-function RejectedNote({ application }: { application: OrganisationApplication | null }) {
+export function RejectedNote({ application }: { application: OrganisationApplication | null }) {
   const { t } = useI18n()
   if (application?.status !== 'rejected') return null
   return (
@@ -48,48 +47,6 @@ function useApply() {
       await refreshProfile()
     })
   return { busy, error, apply }
-}
-
-export function SocietyApplicationForm({ rejected, onBack }: FormProps) {
-  const { t, language } = useI18n()
-  const { confirmed, signupHints } = useAuth()
-  const { busy, error, apply } = useApply()
-  const { register, handleSubmit, formState } = useForm<SocietyApplicationValues>({
-    resolver: zodResolver(societyApplicationSchema),
-    defaultValues: { contactPerson: asString(signupHints.full_name), contactPhone: confirmed.phone ?? '', societyName: '', address: '', city: '', state: '', message: '' },
-  })
-  const errors = formState.errors
-  const onSubmit = handleSubmit((values) =>
-    apply({
-      kind: 'society',
-      applicant_name: values.contactPerson,
-      contact_phone: normalizePhone(values.contactPhone),
-      preferred_language: language,
-      organisation_name: values.societyName,
-      address: values.address,
-      city: values.city,
-      state: values.state,
-      service_areas: [],
-      gst_number: null,
-      message: blankToNull(values.message),
-    }),
-  )
-  return (
-    <form onSubmit={onSubmit} noValidate className="space-y-5">
-      <RejectedNote application={rejected} />
-      <TextField label={t('fields.societyName')} error={errors.societyName?.message} {...register('societyName')} />
-      <TextField label={t('fields.address')} autoComplete="street-address" error={errors.address?.message} {...register('address')} />
-      <div className="grid gap-5 sm:grid-cols-2">
-        <TextField label={t('fields.city')} error={errors.city?.message} {...register('city')} />
-        <TextField label={t('fields.state')} error={errors.state?.message} {...register('state')} />
-      </div>
-      <TextField label={t('fields.yourName')} autoComplete="name" error={errors.contactPerson?.message} {...register('contactPerson')} />
-      <TextField label={t('fields.contactPhone')} hint={t('apply.phoneHint')} type="tel" inputMode="tel" autoComplete="tel" error={errors.contactPhone?.message} {...register('contactPhone')} />
-      <TextAreaField label={t('apply.societyMessage')} hint={t('apply.societyMessageHint')} optional rows={2} error={errors.message?.message} {...register('message')} />
-      {error && <Alert tone="error">{error}</Alert>}
-      <FormButtons label={t('apply.send')} busy={busy} onBack={onBack} />
-    </form>
-  )
 }
 
 export function AgencyApplicationForm({ rejected, onBack }: FormProps) {
@@ -132,6 +89,16 @@ export function AgencyApplicationForm({ rejected, onBack }: FormProps) {
   )
 }
 
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4 py-3">
+      <dt className="text-muted">{label}</dt>
+      <dd className="text-right font-semibold">{children}</dd>
+    </div>
+  )
+}
+
+/** Sent and not answered yet: what was sent, when, and what happens next. No promise about how long it takes. */
 export function ApplicationWaiting({ application }: { application: OrganisationApplication }) {
   const { t, language } = useI18n()
   const { refreshProfile } = useAuth()
@@ -143,10 +110,13 @@ export function ApplicationWaiting({ application }: { application: OrganisationA
     })
   return (
     <div className="space-y-5">
-      <p className="text-lg">
-        {t('waiting.applicationBody', { name: application.organisation_name, date: formatDate(application.created_at, language) })}
-      </p>
-      <p className="text-muted">{t('waiting.applicationNext')}</p>
+      <dl className="divide-y divide-sand-300 border-y border-sand-300">
+        <Fact label={t('waiting.organisation')}>{application.organisation_name}</Fact>
+        <Fact label={t('waiting.sent')}>{formatDate(application.created_at, language)}</Fact>
+        <Fact label={t('waiting.status')}>{t('waiting.pending')}</Fact>
+      </dl>
+      <p className="text-lg">{t('waiting.applicationNext')}</p>
+      <p className="text-muted">{t('waiting.applicationThen')}</p>
       {error && <Alert tone="error">{error}</Alert>}
       <Button size="lg" className="w-full" onClick={() => void run(refreshProfile)} loading={busy}>
         {t('waiting.checkAgain')}

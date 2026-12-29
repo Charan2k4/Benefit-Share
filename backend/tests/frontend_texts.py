@@ -48,6 +48,8 @@ def _codes(body: object) -> Iterator[tuple[str, str, Mapping]]:
     elif isinstance(body, dict):
         if "action" in body and "actor_role" in body:
             yield "history", body["action"], body["details"]
+        elif {"action", "by", "details"} <= body.keys():
+            yield "operatorLog", body["action"], body["details"]
         elif "code" in body and isinstance(body.get("params"), dict):
             prefix = "alerts" if "level" in body else "notifications" if "read_at" in body else "tip"
             yield prefix, body["code"], body["params"]

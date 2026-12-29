@@ -105,9 +105,13 @@ def _summary(
     match = reason = None
     if answers:
         match = eligibility.match(scheme.rules, scheme.have_rule, answers)
-        if match == "not_now":
+        # The condition that decided it: one that is not met, or the first one nobody knows yet.
+        if match in ("not_now", "maybe"):
+            open_answer = False if match == "not_now" else None
             reason = next(
-                text.conditions[i] for i, rule in enumerate(scheme.rules) if eligibility.fits(rule, answers) is False
+                text.conditions[i]
+                for i, rule in enumerate(scheme.rules)
+                if eligibility.fits(rule, answers) is open_answer
             )
     return SchemeSummary(
         slug=scheme.slug,

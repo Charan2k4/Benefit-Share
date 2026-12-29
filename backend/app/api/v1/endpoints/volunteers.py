@@ -4,7 +4,7 @@ import uuid
 
 from fastapi import APIRouter, status
 
-from app.api.deps import CurrentProfile, DbSession, WorkerProfileDep
+from app.api.deps import DbSession, VolunteerProfileDep, WorkerProfileDep
 from app.schemas.help import (
     MatchEnd,
     OfferCreate,
@@ -58,25 +58,25 @@ def end_help(match_id: uuid.UUID, data: MatchEnd, profile: WorkerProfileDep, db:
 
 # --------------------------------------------------------------------------- volunteer (any role)
 @router.get("", response_model=VolunteerHome)
-def volunteer_home(profile: CurrentProfile, db: DbSession) -> VolunteerHome:
+def volunteer_home(profile: VolunteerProfileDep, db: DbSession) -> VolunteerHome:
     return volunteers.home(db, profile)
 
 
 @router.put("", response_model=VolunteerHome)
-def save_volunteer(data: VolunteerSave, profile: CurrentProfile, db: DbSession) -> VolunteerHome:
+def save_volunteer(data: VolunteerSave, profile: VolunteerProfileDep, db: DbSession) -> VolunteerHome:
     return volunteers.save(db, profile, data)
 
 
 @router.post("/pause", response_model=VolunteerHome)
-def pause_volunteering(data: VolunteerPause, profile: CurrentProfile, db: DbSession) -> VolunteerHome:
+def pause_volunteering(data: VolunteerPause, profile: VolunteerProfileDep, db: DbSession) -> VolunteerHome:
     return volunteers.pause(db, profile, data.paused)
 
 
 @router.post("/requests/{request_id}/offer", response_model=VolunteerHome)
-def offer_help(request_id: uuid.UUID, data: OfferCreate, profile: CurrentProfile, db: DbSession) -> VolunteerHome:
+def offer_help(request_id: uuid.UUID, data: OfferCreate, profile: VolunteerProfileDep, db: DbSession) -> VolunteerHome:
     return volunteers.offer(db, profile, request_id, data.message)
 
 
 @router.post("/offers/{match_id}/withdraw", response_model=VolunteerHome)
-def withdraw_offer(match_id: uuid.UUID, profile: CurrentProfile, db: DbSession) -> VolunteerHome:
+def withdraw_offer(match_id: uuid.UUID, profile: VolunteerProfileDep, db: DbSession) -> VolunteerHome:
     return volunteers.withdraw(db, profile, match_id)

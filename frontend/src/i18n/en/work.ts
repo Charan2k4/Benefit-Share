@@ -1,6 +1,7 @@
 /** Households, workers, Household Code, requests, work details and documents. */
 export const work = {
   'work.title': 'Work',
+  'work.hint': 'Your homes, your calendar and your leave',
   'work.homes': 'My households',
   'work.connectAnother': 'Join another household',
   'work.connectTitle': 'Join a household',
@@ -77,6 +78,7 @@ export const work = {
   'employment.openStatement': 'Open statement',
 
   'requests.title': 'Requests',
+  'requests.hint': 'Invite a worker, and answer workers who want to join',
   'requests.pending': 'Waiting for your answer',
   'requests.none': 'No new requests',
   'requests.noneHint': 'Share your Household Code with your worker. Their request will appear here.',
@@ -127,6 +129,7 @@ export const work = {
   'household.regenerateHint': 'The old Household Code, QR code and link will stop working. Workers who already joined stay connected.',
 
   'workers.title': 'My Workers',
+  'workers.hint': 'Open a worker to see working days, salary and payments',
   'workers.none': 'No worker has joined your household yet.',
   'workers.noneHint': 'Share your Household Code, then approve the request.',
   'workers.owed': 'Still to pay: {amount}',
@@ -136,6 +139,14 @@ export const work = {
   'workers.ended': 'People who worked here before',
   'employer.recordPayment': 'Record a payment',
   'employer.addWorker': 'Add a worker',
+  'employer.firstTitle': 'Add the person who works in your home',
+  'employer.first1': 'Tap “Add a worker” and send the link or the code.',
+  'employer.first2': 'The worker opens it and sends a request.',
+  'employer.first3': 'You approve it and write down the work and the salary.',
+  'employer.firstCode': 'Your Household Code:',
+  'employer.firstProfile': 'Give your household a name first',
+  'employer.firstWaiting': 'Somebody wants to join your household',
+  'employer.answerRequest': 'See the request',
   'employer.household': 'Your household',
   'employer.householdHint': 'Only workers who joined your household see your address.',
   'employer.notInSociety': 'We do not live in a listed society',

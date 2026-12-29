@@ -11,6 +11,7 @@ from app.core.constants import (
     AttendanceStatus,
     HomeWorkerStatus,
     LeaveStatus,
+    MatchStatus,
     Role,
     RosterStatus,
     SocietyHomeStatus,
@@ -31,6 +32,7 @@ from app.models import (
     SalaryTransaction,
     SocietyHomeWorker,
     SocietyHousehold,
+    VolunteerMatch,
     WelfareApplication,
     WorkerCheck,
 )
@@ -119,12 +121,29 @@ def _society(db: Session, profile: Profile) -> dict:
     }
 
 
+def _volunteer(profile: Profile) -> dict:
+    mine = VolunteerMatch.volunteer_id == profile.id
+    return {
+        "help_offered": select(func.count(VolunteerMatch.id)).where(mine),
+        "help_given": select(func.count(VolunteerMatch.id)).where(
+            mine, VolunteerMatch.status.in_((MatchStatus.ACCEPTED.value, MatchStatus.DONE.value))
+        ),
+    }
+
+
 def numbers(db: Session, profile: Profile) -> NumbersOut:
     role = Role(profile.role)
     if role is Role.SOCIETY_ADMIN:
         counts = _society(db, profile)
     else:
-        counts = {Role.WORKER: _worker, Role.EMPLOYER: _employer, Role.STAFFING_AGENCY: _agency}[role](profile)
+        by_role = {
+            Role.WORKER: _worker,
+            Role.EMPLOYER: _employer,
+            Role.STAFFING_AGENCY: _agency,
+            Role.VOLUNTEER: _volunteer,
+        }
+        # Office helpers and the team have no numbers of their own.
+        counts = by_role[role](profile) if role in by_role else {}
     return NumbersOut(
         since=profile.created_at,
         items=[NumberOut(code=code, count=db.scalar(statement) or 0) for code, statement in counts.items()],

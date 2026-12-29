@@ -21,6 +21,11 @@ _CONFIRMED_CONTACT = text(
 ).bindparams(bindparam("id", type_=Uuid))
 
 
+_BY_EMAIL = text("SELECT id FROM auth.users WHERE lower(email) = :email AND email_confirmed_at IS NOT NULL").columns(
+    id=Uuid
+)
+
+
 @dataclass(frozen=True)
 class AuthContact:
     """What Supabase Auth has confirmed about a login. Unconfirmed values are None."""
@@ -43,3 +48,7 @@ class AuthUserRepository:
             # Supabase stores numbers without the leading "+".
             phone="+" + phone.lstrip("+") if phone else None,
         )
+
+    def find_confirmed_email(self, email: str) -> uuid.UUID | None:
+        """The login with this confirmed address. Only for the operator's command line."""
+        return self._db.execute(_BY_EMAIL, {"email": email.strip().lower()}).scalar()

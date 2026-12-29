@@ -180,7 +180,7 @@ export function SocietyHomesPage() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('nav.homes')} />
+      <PageTitle title={t('nav.homes')} subtitle={t('society.homesHint')} />
       {asking.length > 0 && (
         <Section title={t('homes.asking')} description={t('homes.askingHint')}>
           <RowList>

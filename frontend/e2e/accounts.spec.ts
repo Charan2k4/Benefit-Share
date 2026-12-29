@@ -1,5 +1,22 @@
-/** Joining and logging in, for all four kinds of accounts. */
-import { agreeToTerms, emailLink, enterPhoneAndCode, expect, joinAsAgency, joinAsEmployer, joinAsSociety, joinAsWorker, joinWithEmail, newEmail, newPhone, PASSWORD, SMS_CODE, test } from './support'
+/** Joining and logging in, for all kinds of accounts. */
+import {
+  acceptInvitation,
+  agreeToTerms,
+  emailLink,
+  enterPhoneAndCode,
+  expect,
+  joinAsAgency,
+  joinAsEmployer,
+  joinAsSociety,
+  joinAsWorker,
+  logInWithEmail,
+  newEmail,
+  newPhone,
+  operator,
+  PASSWORD,
+  SMS_CODE,
+  test,
+} from './support'
 
 test('a worker chooses a language, joins with a mobile number and stays logged in', async ({ device }) => {
   const page = await device(null)
@@ -11,10 +28,10 @@ test('a worker chooses a language, joins with a mobile number and stays logged i
   await page.getByRole('link', { name: /I work in homes/ }).click()
 
   await page.getByLabel('Your mobile number').fill('12345')
-  await page.getByRole('button', { name: 'Send me the code' }).click()
+  await page.getByRole('button', { name: 'I log in with my mobile number' }).click()
   await expect(page.getByText('Enter a mobile number with 10 digits.')).toBeVisible()
   await page.getByLabel('Your mobile number').fill(phone)
-  await page.getByRole('button', { name: 'Send me the code' }).click()
+  await page.getByRole('button', { name: 'I log in with my mobile number' }).click()
   await expect(page.getByText(/ask for a new code in \d+ seconds/)).toBeVisible()
   await page.getByLabel('Type the code from the SMS').fill('000000')
   await expect(page.getByText(/This code is not correct/)).toBeVisible()
@@ -28,11 +45,12 @@ test('a worker chooses a language, joins with a mobile number and stays logged i
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { name: 'Namaste, Lakshmi' })).toBeVisible()
   await expect(page).toHaveURL(/\/worker\/dashboard$/)
+  await expect(page.getByText('Signed in as: Worker')).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Namaste, Lakshmi' })).toBeVisible()
 
   // Pages of other roles are closed, whatever address is typed.
-  for (const other of ['/employer/dashboard', '/society/dashboard', '/agency/dashboard']) {
+  for (const other of ['/employer/dashboard', '/society/dashboard', '/office/dashboard', '/agency/dashboard', '/volunteering/dashboard', '/operator/dashboard']) {
     await page.goto(other)
     await expect(page.getByRole('heading', { name: 'This page is not for your account' })).toBeVisible()
   }
@@ -55,31 +73,54 @@ test('the language can be changed on a phone after logging in, and is remembered
 
   // On another phone, the language comes from the profile.
   const other = await device()
-  await other.goto('/login?with=phone')
+  await other.goto('/login?for=worker')
   await enterPhoneAndCode(other, phone)
   await expect(other.getByRole('heading', { name: 'नमस्ते, Lakshmi' })).toBeVisible()
 })
 
-test('an employer joins with a mobile number and gives it only once', async ({ device }) => {
+test('a mobile number alone opens no household account', async ({ device }) => {
   const page = await device()
-  const phone = await joinAsEmployer(page)
+  await page.goto('/login?for=employer&with=phone')
+  await enterPhoneAndCode(page, newPhone())
+  await expect(page.getByRole('heading', { name: 'This account needs an email' })).toBeVisible()
+  await page.getByRole('button', { name: 'Join with an email' }).click()
+  await expect(page).toHaveURL(/\/register\?as=employer$/)
+})
+
+test('one login has one role: the other choice explains it and changes nothing', async ({ device }) => {
+  const page = await device()
+  await joinAsEmployer(page)
+  await expect(page.getByText('Signed in as: Employer')).toBeVisible()
+  await page.goto('/login?for=organisation')
+  await expect(page.getByRole('heading', { name: 'You already have an account' })).toBeVisible()
+  await expect(page.getByText('The role of this login is: Employer.')).toBeVisible()
+
+  // Also with a valid invitation: the employer does not become an administrator.
+  const society = /[0-9a-f-]{36}/.exec(operator('create-society', '--name', 'Lake View', '--address', 'Main road', '--city', 'Pune', '--state', 'Maharashtra'))![0]
+  const invited = newEmail('invited')
+  const link = new URL(/https?:\/\/\S+/.exec(operator('invite-admin', '--society-id', society, '--email', invited))![0])
+  await page.goto(link.pathname + link.search)
+  await expect(page.getByRole('heading', { name: 'You already have an account' })).toBeVisible()
+  await page.getByRole('link', { name: 'Open my account' }).click()
   await expect(page).toHaveURL(/\/employer\/dashboard$/)
-  await page.goto('/employer/profile')
-  await expect(page.getByRole('main')).toContainText(new RegExp(phone.replace(/^(.{5})/, '$1 ?')))
-  await expect(page.getByText('This number is verified.')).toBeVisible()
+
+  // The same link still works for the invited person, once.
+  const office = await device()
+  await acceptInvitation(office, link.href, invited, 'Anita Shah')
+  await expect(office.getByText('Signed in as: Society administrator')).toBeVisible()
+  const late = await device()
+  await late.goto(link.pathname + link.search)
+  await expect(late.getByText(/This invitation was already used/)).toBeVisible()
 })
 
 test('an employer confirms the email, logs in, and can choose a new password', async ({ device }) => {
   const page = await device()
-  const email = await joinWithEmail(page)
+  const email = await joinAsEmployer(page)
   await expect(page).toHaveURL(/\/employer\/dashboard$/)
   await page.goto('/employer/profile')
   await page.getByRole('main').getByRole('button', { name: 'Log out' }).click()
 
-  await page.goto('/login?with=email')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password', { exact: true }).fill('WrongPassword1')
-  await page.getByRole('button', { name: 'Log in' }).click()
+  await logInWithEmail(page, 'employer', email, 'WrongPassword1')
   await expect(page.getByText('The email or the password is not correct.')).toBeVisible()
 
   await page.getByRole('link', { name: 'I forgot my password' }).click()
@@ -101,12 +142,9 @@ test('an email account does not work before the email is confirmed', async ({ de
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
   await page.getByLabel('Type the password again').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Create an account' }).click()
+  await page.getByRole('button', { name: 'Join' }).click()
   await expect(page.getByText(`We sent a link to ${email}.`)).toBeVisible()
-  await page.goto('/login?with=email')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
-  await page.getByRole('button', { name: 'Log in' }).click()
+  await logInWithEmail(page, 'employer', email)
   await expect(page.getByText('Please open the link in your email first.')).toBeVisible()
 })
 
@@ -117,7 +155,7 @@ test('a staffing agency starts only after it is approved', async ({ device }) =>
   await expect(page.getByText(company).first()).toBeVisible()
 })
 
-test('a society starts only after it is approved, and sees no money', async ({ device }) => {
+test('a society joins with an invitation, and sees no money', async ({ device }) => {
   const page = await device()
   const society = await joinAsSociety(page)
   await expect(page).toHaveURL(/\/society\/dashboard$/)

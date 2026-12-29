@@ -60,17 +60,27 @@ export function operator(...args: string[]): string {
 
 export async function enterPhoneAndCode(page: Page, phone: string) {
   await page.getByLabel('Your mobile number').fill(phone)
-  await page.getByRole('button', { name: 'Send me the code' }).click()
+  await page.getByRole('button', { name: 'I log in with my mobile number' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your SMS' })).toBeVisible()
   // The sixth digit sends the code, there is no button to press.
   await page.getByLabel('Type the code from the SMS').fill(SMS_CODE)
+}
+
+export async function logInWithEmail(page: Page, who: 'employer' | 'organisation' | 'volunteer' | 'operator', email: string, password = PASSWORD) {
+  await page.goto(`/login?for=${who}`)
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Log in' }).click()
 }
 
 /** Nobody gets an account without agreeing to the terms. */
 export const agreeToTerms = (page: Page) => page.getByRole('checkbox', { name: /I have read the terms/ }).check()
 
-/** Everybody can join with a mobile number; the first page says for whom the account is. */
-async function joinWithPhone(page: Page, who: 'worker' | 'employer', name: string, phone: string): Promise<string> {
-  await page.goto(`/login?for=${who}`)
+const menu = (page: Page) => expect(page.getByRole('navigation', { name: 'Main menu' }).first()).toBeAttached()
+
+/** Workers join and log in with a mobile number, in the same way. */
+export async function joinAsWorker(page: Page, name = 'Lakshmi Devi', phone = newPhone()): Promise<string> {
+  await page.goto('/login?for=worker')
   await enterPhoneAndCode(page, phone)
   await page.getByLabel('What is your name?').fill(name)
   await agreeToTerms(page)
@@ -79,22 +89,24 @@ async function joinWithPhone(page: Page, who: 'worker' | 'employer', name: strin
   return phone
 }
 
-export const joinAsWorker = (page: Page, name = 'Lakshmi Devi', phone = newPhone()) => joinWithPhone(page, 'worker', name, phone)
-export const joinAsEmployer = (page: Page, name = 'Ravi Kumar', phone = newPhone()) => joinWithPhone(page, 'employer', name, phone)
-
-async function confirmEmail(page: Page, as: string, name: string, email: string) {
+/** Everybody else joins with an email, and opens the link in it. */
+export async function confirmEmail(page: Page, as: 'employer' | 'volunteer' | 'staffing_agency', name: string, email: string) {
   await page.goto(`/register?as=${as}`)
   await page.getByLabel('Your name').fill(name)
   await page.getByLabel('Email').fill(email)
+  await choosePassword(page, email)
+}
+
+async function choosePassword(page: Page, email: string) {
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
   await page.getByLabel('Type the password again').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Create an account' }).click()
+  await page.getByRole('button', { name: 'Join' }).click()
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
   await page.goto(await emailLink(page, email))
 }
 
-/** The second way: an account with an email and a password. */
-export async function joinWithEmail(page: Page, name = 'Ravi Kumar', email = newEmail('employer')): Promise<string> {
+/** Returns the email. */
+export async function joinAsEmployer(page: Page, name = 'Ravi Kumar', email = newEmail('employer')): Promise<string> {
   await confirmEmail(page, 'employer', name, email)
   await agreeToTerms(page)
   await page.getByRole('button', { name: 'Continue' }).click()
@@ -102,44 +114,73 @@ export async function joinWithEmail(page: Page, name = 'Ravi Kumar', email = new
   return email
 }
 
-/** Asks to join, is approved by the BenefitShare team, and opens the dashboard. */
-export async function joinAsAgency(page: Page, company = `Helping Hands ${randomInt(0, 1_000_000)}`): Promise<string> {
-  await confirmEmail(page, 'staffing_agency', 'Meera Joshi', newEmail('agency'))
+/** Sends the application of a staffing agency. Returns the email. */
+export async function applyAsAgency(page: Page, company: string): Promise<string> {
+  const email = newEmail('agency')
+  await confirmEmail(page, 'staffing_agency', 'Meera Joshi', email)
   await page.getByLabel('Company name').fill(company)
   await page.getByLabel('Phone number').fill(newPhone())
   await page.getByLabel('City').fill('Hyderabad')
   await page.getByLabel('Areas you serve').fill('Madhapur, Kondapur')
-  await page.getByRole('button', { name: 'Ask to join' }).click()
-  await approveApplication(page, company)
-  return company
+  await page.getByRole('button', { name: 'Send application' }).click()
+  await expect(page.getByText('Your application is waiting for review.')).toBeVisible()
+  return email
 }
 
-export async function joinAsSociety(page: Page, society = `Green Meadows ${randomInt(0, 1_000_000)}`): Promise<string> {
-  await confirmEmail(page, 'society', 'Anita Shah', newEmail('society'))
-  await page.getByLabel('Society name').fill(society)
-  await page.getByLabel('Phone number').fill(newPhone())
-  await page.getByLabel('Address').fill('Plot 12, MG Road')
-  await page.getByLabel('City').fill('Hyderabad')
-  await page.getByLabel('State').fill('Telangana')
-  await page.getByLabel(/your role in the society/i).fill('Secretary')
-  await page.getByRole('button', { name: 'Ask to join' }).click()
-  await approveApplication(page, society)
-  return society
-}
-
-async function approveApplication(page: Page, organisation: string) {
-  await expect(page.getByRole('heading', { name: 'We are checking your details' })).toBeVisible()
-  // One block per application, the id on its first line.
-  const block = operator('list-applications')
-    .split(/\r?\n\r?\n/)
-    .find((text) => text.includes(organisation))
-  const id = /[0-9a-f-]{36}/.exec(block ?? '')?.[0]
-  expect(id, `the application of ${organisation}`).toBeTruthy()
-  operator('approve-application', '--id', id!)
+/** After the yes of the team. */
+export async function startAsAgency(page: Page) {
   await page.getByRole('button', { name: 'Check again' }).click()
   await agreeToTerms(page)
   await page.getByRole('button', { name: 'Agree and continue' }).click()
-  await expect(page.getByRole('navigation', { name: 'Main menu' }).first()).toBeAttached()
+  await menu(page)
+}
+
+/** Asks to join, is approved with a command of the BenefitShare team, and opens the dashboard. */
+export async function joinAsAgency(page: Page, company = `Helping Hands ${randomInt(0, 1_000_000)}`): Promise<string> {
+  await applyAsAgency(page, company)
+  // One block per application, the id on its first line.
+  const block = operator('list-applications')
+    .split(/\r?\n\r?\n/)
+    .find((text) => text.includes(company))
+  const id = /[0-9a-f-]{36}/.exec(block ?? '')?.[0]
+  expect(id, `the application of ${company}`).toBeTruthy()
+  operator('approve-application', '--id', id!)
+  await startAsAgency(page)
+  return company
+}
+
+/** Opens an invitation of a society, chooses a password and confirms the email. */
+export async function acceptInvitation(page: Page, link: string, email: string, name: string) {
+  const { pathname, search } = new URL(link)
+  await page.goto(pathname + search)
+  await expect(page.getByLabel('Email')).toHaveValue(email)
+  await choosePassword(page, email)
+  await page.getByLabel('What is your name?').fill(name)
+  await page.getByLabel(/phone number/i).fill(newPhone())
+  await agreeToTerms(page)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await menu(page)
+}
+
+/** The team adds the society and invites its first administrator. */
+export async function joinAsSociety(page: Page, society = `Green Meadows ${randomInt(0, 1_000_000)}`): Promise<string> {
+  const email = newEmail('society')
+  const created = operator('create-society', '--name', society, '--address', 'Plot 12, MG Road', '--city', 'Hyderabad', '--state', 'Telangana')
+  const invited = operator('invite-admin', '--society-id', /[0-9a-f-]{36}/.exec(created)![0], '--email', email)
+  await acceptInvitation(page, /https?:\/\/\S+/.exec(invited)![0], email, 'Anita Shah')
+  return society
+}
+
+/** The first login of the team is made in the Supabase Dashboard, its role with a command on the server. */
+export async function joinAsOperator(page: Page, name = 'Asha Menon'): Promise<string> {
+  const email = newEmail('team')
+  await page.request.post(`${AUTH}/test/login`, { data: { email, password: PASSWORD } })
+  operator('create-operator', '--email', email, '--name', name)
+  await logInWithEmail(page, 'operator', email)
+  await agreeToTerms(page)
+  await page.getByRole('button', { name: 'Agree and continue' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'BenefitShare team' })).toBeVisible()
+  return email
 }
 
 /** A new employer names the household. Returns the Household Code. */

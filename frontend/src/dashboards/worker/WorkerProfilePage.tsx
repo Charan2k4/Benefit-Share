@@ -80,7 +80,7 @@ export function WorkerProfilePage() {
   if (error || !data || !profile) return <LoadError error={error!} onRetry={reload} />
   return (
     <div className="max-w-2xl space-y-6">
-      <PageTitle title={t('profile.myProfile')} />
+      <PageTitle title={t('profile.myProfile')} subtitle={t('profile.hint')} />
       <LoginDetailsCard profile={profile} />
       <MessagesCard key={String(profile.phone_verified)} />
       <WorkerDetailsForm worker={data.worker} />

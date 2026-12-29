@@ -118,7 +118,7 @@ export function RequestsPage() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('requests.title')} />
+      <PageTitle title={t('requests.title')} subtitle={t('requests.hint')} />
       {approvedName !== null && (
         <Alert tone="success">
           {t('requests.approved', { name: approvedName })}{' '}

@@ -4,10 +4,12 @@ import { Link, NavLink, Outlet } from 'react-router-dom'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { Logo } from '@/components/Logo'
 import { NotificationBell } from '@/components/NotificationBell'
+import { SignedInAs } from '@/components/SignedInAs'
 import { ClosingBanner, ConnectionBanner, DemoBanner } from '@/components/StatusBanners'
 import { Spinner } from '@/components/ui/Spinner'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
+import { NavContext } from '@/contexts/NavContext'
 import { cn } from '@/utils/cn'
 
 export interface NavItem {
@@ -22,10 +24,10 @@ export interface NavItem {
 
 interface DashboardLayoutProps {
   nav: NavItem[]
-  /** Label shown under the user's name, e.g. "Worker". */
-  roleLabel: string
   /** Where the pages of this role start, e.g. "/worker". */
   base: string
+  /** Passed on to the page, for layouts that load something first. */
+  context?: unknown
 }
 
 /**
@@ -33,9 +35,10 @@ interface DashboardLayoutProps {
  * bottom navigation bar on phones. Messages, language and the profile are
  * always in the header. On phones, logging out is on the Profile page.
  */
-export function DashboardLayout({ nav, roleLabel, base }: DashboardLayoutProps) {
+export function DashboardLayout({ nav, base, context }: DashboardLayoutProps) {
   const { profile, signOut } = useAuth()
   const { t } = useI18n()
+  const navigation = { home: `${base}/dashboard`, main: nav.filter((item) => !item.wideOnly).map((item) => item.to) }
 
   return (
     <div className="min-h-dvh">
@@ -44,13 +47,10 @@ export function DashboardLayout({ nav, roleLabel, base }: DashboardLayoutProps) 
       </a>
       <DemoBanner />
       <header className="sticky top-0 z-20 border-b border-sand-300 bg-white pt-[env(safe-area-inset-top)] print:hidden">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 pt-1 sm:px-6">
           <Logo narrow />
           <div className="flex items-center gap-1 sm:gap-3">
-            <div className="hidden text-right md:block">
-              <p className="text-sm font-semibold leading-tight">{profile?.full_name}</p>
-              <p className="text-xs text-muted">{roleLabel}</p>
-            </div>
+            <p className="hidden text-sm font-semibold md:block">{profile?.full_name}</p>
             <NotificationBell to={`${base}/notifications`} />
             <LanguageSwitcher />
             <Link to={`${base}/profile`} aria-label={t('nav.profile')} className="inline-flex size-12 shrink-0 items-center justify-center rounded-lg text-brand-700 hover:bg-sand-100">
@@ -66,6 +66,7 @@ export function DashboardLayout({ nav, roleLabel, base }: DashboardLayoutProps) 
             </button>
           </div>
         </div>
+        <SignedInAs className="mx-auto max-w-6xl px-4 pb-1.5 sm:px-6" />
         <ConnectionBanner />
       </header>
       <ClosingBanner />
@@ -88,10 +89,12 @@ export function DashboardLayout({ nav, roleLabel, base }: DashboardLayoutProps) 
             </NavLink>
           ))}
         </nav>
-        <main id="main" className="min-w-0 flex-1 pb-32 pt-6 lg:pb-12">
-          <Suspense fallback={<Spinner />}>
-            <Outlet />
-          </Suspense>
+        <main id="main" className="min-w-0 flex-1 pb-28 pt-4 sm:pt-6 lg:pb-12">
+          <NavContext value={navigation}>
+            <Suspense fallback={<Spinner />}>
+              <Outlet context={context} />
+            </Suspense>
+          </NavContext>
         </main>
       </div>
 
@@ -106,7 +109,7 @@ export function DashboardLayout({ nav, roleLabel, base }: DashboardLayoutProps) 
                 to={item.to}
                 className={({ isActive }) =>
                   cn(
-                    'flex min-h-18 flex-col items-center justify-start gap-1 px-0.5 pt-2 text-center text-xs font-semibold leading-tight text-muted',
+                    'flex min-h-18 flex-col items-center justify-start gap-1 px-0.5 pt-2 text-center text-xs font-semibold leading-tight tracking-tight text-muted',
                     isActive && 'text-brand-700',
                   )
                 }

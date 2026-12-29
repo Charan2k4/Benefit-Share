@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { StatusText } from '@/components/ui/Status'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
+import { useArea } from '@/hooks/useArea'
 import { useAsync } from '@/hooks/useAsync'
 import { InviteWorkerForm } from '@/organisations/InviteWorkerForm'
 import { RosterStatus } from '@/organisations/RosterParts'
@@ -58,10 +59,11 @@ function AddWorker({ onAdded }: { onAdded: () => void }) {
 
 function WorkerRow({ worker }: { worker: SocietyWorker }) {
   const { t } = useI18n()
+  const area = useArea()
   const homes = worker.homes.filter((home) => home.status === 'confirmed').map((home) => home.household)
   return (
     <li className="py-1">
-      <RowLink to={`/society/workers/${worker.id}`} title={worker.name}>
+      <RowLink to={`${area}/workers/${worker.id}`} title={worker.name}>
         {[worker.job_title, ...homes].filter(Boolean).join(' · ')}
         {worker.status !== 'active' ? (
           <RosterStatus worker={worker} />
@@ -91,7 +93,7 @@ export function SocietyWorkersPage() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('nav.agencyWorkers')} />
+      <PageTitle title={t('nav.agencyWorkers')} subtitle={t('society.workersHint')} />
       <ListSearch label={t('roster.search')} value={search} onChange={setSearch} total={everybody.length} found={workers.length} />
       {!search && active.length === 0 && <EmptyState title={t('roster.empty')} description={t('roster.emptyHint')} />}
       {groups

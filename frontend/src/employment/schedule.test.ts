@@ -89,6 +89,9 @@ describe('household links and QR codes', () => {
     expect(startPath('worker', '/employer/workers')).toBe('/worker/dashboard')
     expect(startPath('employer', 'https://evil.example')).toBe('/employer/dashboard')
     expect(startPath('employer', '//evil.example/employer/')).toBe('/employer/dashboard')
+    // One link of /delete-account serves societies and agencies.
+    expect(startPath('staffing_agency', '/society/close-account')).toBe('/agency/close-account')
+    expect(startPath('operator', '/society/close-account')).toBe('/operator/dashboard')
     invitedTo.save('ABCD2345')
     expect(startPath('worker')).toBe('/worker/work?code=ABCD2345')
     expect(startPath('employer')).toBe('/employer/dashboard')

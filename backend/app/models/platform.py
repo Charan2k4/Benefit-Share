@@ -33,6 +33,7 @@ class AuditLog(Base):
         CheckConstraint("action ~ '^[a-z_]{3,60}$'", name="action_format").ddl_if(dialect="postgresql"),
         Index("ix_audit_logs_organisation", "organisation_id", text("created_at DESC")),
         Index("ix_audit_logs_entity", "entity_type", "entity_id"),
+        Index("ix_audit_logs_actor", "actor_role", text("created_at DESC")),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()

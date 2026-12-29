@@ -39,10 +39,25 @@ def test_only_token_hash_is_stored(db, society):
     assert created.token not in stored.invitation_token_hash
 
 
-def test_unknown_token_gets_generic_error(client):
-    response = client.post(VALIDATE, json={"token": "x" * 43})
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "invalid_invitation"
+def test_a_refused_link_says_why(client, db, society, make_user):
+    """Only somebody with the secret link can ask, so the reason helps and reveals nothing."""
+
+    def why(token):
+        response = client.post(VALIDATE, json={"token": token})
+        assert response.status_code == 400
+        return response.json()["error"]["code"]
+
+    assert why("x" * 43) == "invalid_invitation"
+    old, new = _invite(db, society, "a@example.com"), _invite(db, society, "a@example.com")
+    assert why(old.token) == "invitation_revoked"
+    new.invitation.created_at = datetime.now(UTC) - timedelta(days=2)
+    new.invitation.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    db.commit()
+    assert why(new.token) == "invitation_expired"
+    user = make_user("b@example.com")
+    used = _invite(db, society, user.email)
+    assert _accept(client, user, used.token).status_code == 201
+    assert why(used.token) == "invitation_used"
 
 
 def test_expired_invitation_is_rejected(client, db, society, make_user):

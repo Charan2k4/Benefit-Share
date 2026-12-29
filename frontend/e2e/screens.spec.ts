@@ -3,13 +3,14 @@ import { checkPage, checkPages, PICTURES } from './pages'
 import { expect, joinAsAgency, joinAsEmployer, joinAsSociety, joinAsWorker, test } from './support'
 
 test('public pages', async ({ device }) => {
+  test.setTimeout(180_000)
   const page = await device(null)
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'English' })).toBeVisible()
   await page.screenshot({ path: `${PICTURES}/public-language.png`, fullPage: true })
   for (const language of ['en', 'hi']) {
     await page.evaluate((code) => localStorage.setItem('benefitshare.language', code), language)
-    for (const path of ['/', '/login?with=phone', '/login?with=email', '/register', '/register?as=employer', '/register?as=society', '/register?as=volunteer', '/volunteer', '/login?for=organisation', '/forgot-password', '/lost-number', '/privacy', '/terms']) {
+    for (const path of ['/', '/login', '/login?for=worker', '/login?for=employer', '/login?for=volunteer', '/login?for=operator', '/login?for=employer&with=phone', '/register', '/register?as=employer', '/register?as=society', '/register?as=staffing_agency', '/register?as=volunteer', '/volunteer', '/login?for=organisation', '/forgot-password', '/lost-number', '/privacy', '/terms', '/delete-account']) {
       await checkPage(page, path, `public-${language}-${path.replace(/\W+/g, '-')}`)
     }
   }
@@ -30,7 +31,7 @@ test('pages of an employer without a worker', async ({ device }) => {
 test('pages of a society', async ({ device }) => {
   const page = await device()
   await joinAsSociety(page)
-  await checkPages(page, 'society', ['/society/dashboard', '/society/households', '/society/workers', '/society/report', '/society/numbers', '/society/close-account', '/society/profile', '/society/volunteer', '/society/notifications'])
+  await checkPages(page, 'society', ['/society/dashboard', '/society/households', '/society/workers', '/society/helpers', '/society/report', '/society/numbers', '/society/close-account', '/society/profile', '/society/volunteer', '/society/notifications'])
 })
 
 test('pages of a staffing agency', async ({ device }) => {

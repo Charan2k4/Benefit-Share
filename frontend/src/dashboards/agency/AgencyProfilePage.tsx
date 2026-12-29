@@ -84,7 +84,7 @@ export function AgencyProfilePage() {
   if (error || !agency || !profile) return <LoadError error={error!} onRetry={reload} />
   return (
     <div className="max-w-2xl space-y-6">
-      <PageTitle title={t('nav.agency')} />
+      <PageTitle title={t('nav.agency')} subtitle={t('agency.profileHint')} />
       <AgencyDetailsForm agency={agency} />
       <History load={api.agencyHistory} />
       <AccountDetailsForm profile={profile} />

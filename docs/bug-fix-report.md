@@ -2,6 +2,40 @@
 
 The newest corrections come first. "Checked by" names the test that fails if the problem returns.
 
+## December 29, 2026: the student's feedback
+
+| Problem | Cause | Correction | Checked by |
+|---|---|---|---|
+| Nobody knew who approves an agency, a volunteer or a society, and where. Applicants waited for ever at *We are checking your details* | Approving was possible only with commands on the server | An operator account with its own dashboard: applications, invitations, accounts, lost numbers, history | `test_operator.py`, `operator.test.tsx`, `e2e/operator.spec.ts` |
+| *Your account is already set up*, without saying which account | The server refused a second role with one general sentence | The page names the role of this login, says why a second one is not possible and what to do. Only after logging in | `auth-pages.test.tsx`, `guards.test.tsx`, `test_onboarding.py` |
+| A person could not see which kind of account was open | The role was nowhere on the page | *Signed in as: …* in the header of every page, from the server's answer | `guards.test.tsx`, `e2e/screens.spec.ts` |
+| Employers landed at the login for workers, and everybody saw both ways of logging in | One login page with two tabs for all | Workers see only the mobile number, everybody else only email and password. The answer on the first page decides which page opens | `auth-pages.test.tsx`, `e2e/accounts.spec.ts` |
+| Somebody who manages a society could register like an agency | One form for both kinds of organisation | Societies join only with an invitation. The page says how to get one. Earlier applications can still be answered | `test_accounts.py`, `test_invitations.py`, `e2e/accounts.spec.ts` |
+| A wrong, old, used or taken-back invitation gave the same message | One error for all cases | Four messages, each with the next step | `test_invitations.py`, `test_office_helpers.py` |
+| People who help in a society's office had to use the administrator's login | There was no such role | Office helper: invitation, joining, approval by the administrator, up to three rights, end of access, history | `test_office_helpers.py`, `office.test.tsx`, `e2e/operator.spec.ts` |
+| A volunteer needed a worker or household account | Volunteering existed only inside other roles | An own registration and area. Offering help from an existing account still works | `test_operator.py`, `volunteers.test.tsx`, `e2e/assistance.spec.ts` |
+| A wrong kind of account could only be repaired in the database | No procedure | The operator can let an **unused** worker or household account start again. With a reason, in the history. Accounts with records are never touched | `test_an_unused_account_with_the_wrong_role_can_start_again`, `test_an_account_with_records_keeps_its_role` |
+| Two questions of the survey had the same number, and others were missed | The place was stored as a number, while the list of questions became longer or shorter with the answers | The place is stored as the name of the question; the number is counted from the questions that are really shown | `help.test.tsx` *counts every question once* |
+| *Save and see the schemes* appeared after the first question, without a word about what that means | The button was always there | A first result after five questions, with how many answers it is based on, and *Continue* or *See the schemes now* | `help.test.tsx`, `e2e/help.spec.ts` |
+| Answers were lost when the page was reloaded | Saved only at the end | Saved after every answer. After a reload the survey continues at the same question | `help.test.tsx` *continues at the same question after a refresh* |
+| *I am not sure* looked like a wrong answer, and nobody knew what the result makes of it | The result did not say which condition was still open | *Not sure / Skip this one*. The scheme moves to *One more thing to check* and names the open condition. Unknown is never *no* | `test_schemes.py`, `help.test.tsx` |
+| *How much does your whole family earn* was understood differently | Unclear words | *How much do all of you earn together in a year? Everyone who lives in your home and earns.* It says why it is asked and that it can be skipped | `help.test.tsx` *says why it asks about money* |
+| The question filled the whole screen, and every answer was a box | Large headings and bordered cards | Smaller heading, simple rows with thin lines | pictures of `e2e/help.spec.ts` |
+| A new employer read *no worker yet* and did not know how a worker joins | One button without the steps | The first steps with the Household Code: share it, approve the request, enter the salary | `dashboards.test.tsx` |
+| Some pages had no way back and no explanation | Each page made its own heading | Every page has a title and one line of explanation; pages outside the menu have *Back* | `guards.test.tsx`, `e2e/screens.spec.ts` |
+| The page about a lost number said that the identity *is checked*, but not how | | It says what really happens: the team calls the new number, asks about homes and work, and may ask a household | `auth-pages.test.tsx` |
+| A paused account read *Your account is not active. Please contact support* | Support does not exist under that name | *Your account is paused*, by the BenefitShare team, and all records stay | `e2e/operator.spec.ts` |
+
+### Found while working on it
+
+| Problem | Correction | Checked by |
+|---|---|---|
+| "Volunteers" ran into the word next to it in the operator's menu on small phones | Slightly closer letters in the bottom menu | `e2e/operator.spec.ts` measures the menu on every page |
+| Google Play asks for a public address about deleting an account. The page existed only behind the login | `/delete-account`, open to everybody, leads to the right login and then to *Close my account* | `account-pages.test.tsx`, `schedule.test.ts`, `e2e/screens.spec.ts` |
+| The first visit to `/privacy` asked for a language before showing the text. A store's reviewer would have seen only that question | The privacy policy, the terms and `/delete-account` open directly | `e2e/screens.spec.ts` |
+| The iOS project had no privacy manifest, which Apple requires for `@capacitor/filesystem` | `ios/App/App/PrivacyInfo.xcprivacy`, also in the Xcode project | needs a Mac |
+| Links for office helpers would not have opened the Android app | `/register/office` in `AndroidManifest.xml` | needs a phone |
+
 ## December 26, 2026
 
 | Problem | Cause | Correction | Checked by |

@@ -45,6 +45,7 @@
                 <data android:pathPrefix="/connect/" />
                 <data android:pathPrefix="/passport/" />
                 <data android:pathPrefix="/register/society" />
+                <data android:pathPrefix="/register/office" />
                 <data android:path="/verify-email" />
                 <data android:path="/reset-password" />
             </intent-filter>

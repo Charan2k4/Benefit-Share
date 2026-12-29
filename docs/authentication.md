@@ -4,20 +4,48 @@ Supabase Auth proves who somebody is (SMS code, or email and password). The Bene
 do. The role is stored in `profiles.role`, set only by the backend, and read from the database on every request. A role
 sent by the browser is ignored.
 
-| Role | How the account starts |
-|---|---|
-| Worker | Alone, with a confirmed mobile number |
-| Household (employer) | Alone, with a confirmed mobile number or email |
-| Society administrator | Applies and is approved by the operator, or opens an invitation |
-| Staffing agency | Applies and is approved by the operator |
+| Role | How the account starts | Who says yes | Login |
+|---|---|---|---|
+| **Worker** | Alone, with a confirmed mobile number | nobody | mobile number and SMS code |
+| **Employer** (household) | Alone, with a confirmed email | nobody | email and password |
+| **Society administrator** | Only with an invitation link, bound to one email | the platform operator, or an administrator of the same society, by inviting | email and password |
+| **Office helper** | Only with an invitation link of a society | its administrator, **after** the helper joined. Before that the helper sees nothing | email and password |
+| **Staffing agency** | Application after confirming an email | the platform operator | email and password |
+| **Volunteer** | Application after confirming an email | the platform operator, after speaking to the person | email and password |
+| **Platform operator** | Only with a command on the server. No page of the website can create one | whoever has the database password | email and password |
 
-**All four log in with mobile number and SMS code.** Email and password is the second way, on the tab *Email*. There is no open
-registration for society administrators or agencies: an application gives no access until it is approved.
+Every page after the login says *Signed in as: …*. A worker who has added an email as a backup can use it if the number is lost.
 
-## Mobile number and SMS code
+## One login, one role
 
-1. On the first page the person says who they are: *I work in homes*, *Someone works in my home*, or *I manage a society or a
-   staffing agency*. This choice is not asked again.
+A login gets its role once and keeps it. No page and no function of the API changes a role, and a login that asks for a second one is
+refused: somebody who opens a society invitation while logged in as a household sees *You already have an account*, with the role of
+this login and the way out (another login with another email). This is on purpose: a household must never become the administrator of
+a society by accident.
+
+**Somebody chose the wrong kind of account:** the operator opens the account under *Accounts* and presses *Let this person choose again*. This
+works only for a worker or household account without any record. The login stays, the empty account is removed, and the
+person chooses again. In every other case the person uses another email or number.
+
+## The login pages
+
+| Page | For | Address |
+|---|---|---|
+| Worker | Workers | `/login?for=worker` |
+| Household | Employers | `/login?for=employer` |
+| Societies and staffing agencies | Administrators, office helpers, agencies | `/login?for=organisation` |
+| Volunteer | Volunteers | `/login?for=volunteer` |
+| BenefitShare team | Operators. Not linked from the first page, because nobody can join there | `/login?for=operator` |
+
+The page only decides the words and the way of logging in. Where the person lands is decided by the role the server returns, so a
+household that uses the page for societies still lands on the household's Home.
+
+**Accounts that were opened with a mobile number before December 2026.** Households, societies and agencies could join by SMS then. Their accounts still
+work: `/login?for=employer&with=phone`, also linked on the page *I forgot my password*. They can add an email under *Profile > How you log in*.
+
+## Workers: mobile number and SMS code
+
+1. On the first page the person chooses *I work in homes*. This choice is not asked again.
 2. They type ten digits; India (+91) is preselected. Supabase sends a code with 6 digits, and the app sends it off by itself after
    the sixth digit.
 3. New number: the app asks for a name, and the person agrees to the terms. Known number: Home opens.
@@ -26,7 +54,7 @@ A number that was confirmed this way is not asked for again in the profile. Buil
 5 codes per hour on one phone, clear messages for a wrong or expired code and for too many tries, and the code page stays
 open when the phone reloads it. The limits that really protect against abuse are Supabase's own, see below.
 
-If the Phone provider is off, the app says that no code was sent and offers the email. It never shows or accepts a made-up code.
+If the Phone provider is off, the app says that no code was sent. It never shows or accepts a made-up code.
 
 ### Test numbers for development
 
@@ -55,8 +83,7 @@ Supabase supports Twilio, MessageBird, Vonage and Textlocal. You need:
    the app (the CAPTCHA token must be sent with the request), which is not built.
 5. A code that is valid for 10 minutes (600 seconds) on the Phone provider page. Supabase's default is one hour.
 
-**Status:** the whole flow was tested in a browser against a stand-in for Supabase Auth. It was not tested with real SMS, because
-the Phone provider of the project was off when this was last checked (24 December 2026).
+**Status:** the whole flow was tested in a browser against a stand-in for Supabase Auth. No real SMS was sent.
 
 ### Changing the number
 
@@ -67,7 +94,8 @@ always takes the number from Supabase, never from a form.
 
 * **With a backup email** (*Profile > Add an email*): log in by email link, then change the number.
 * **Without:** the worker logs in with the new number, chooses *I do not have my old number any more* and says who they are.
-  The operator sees the request together with the households that can confirm the person:
+  The operator sees the request under *Lost numbers and closing*, together with the households that can confirm the person. The same
+  from the command line:
 
 ```bash
 python -m app.cli list-recoveries
@@ -76,14 +104,15 @@ python -m app.cli approve-recovery --id <id> --identity-checked
 python -m app.cli reject-recovery --id <id> --reason "We could not reach you"
 ```
 
-  Approving moves the account to the new number and needs `SUPABASE_SECRET_KEY` in `backend/.env`.
+  Approving moves the account to the new number and needs `SUPABASE_SECRET_KEY` where the backend runs (for the page), or in
+  `backend/.env` (for the command).
 
-### Accounts that were made with an email earlier
+### Workers who joined with an email earlier
 
-They keep their account, their role and their password. Do **not** delete and register again: log in on the tab *Email*, then
-*Profile > How you log in > Verify my mobile number*. From then on both ways open the same account.
+They keep their account and their records. Do **not** delete and register again: open `/login?for=employer`, log in with the email, then
+*Profile > How you log in > Verify my mobile number*. The app opens the worker's Home, because the role comes from the server.
 
-## Email and password
+## Everybody else: email and password
 
 * The email must be confirmed before anything works. Links open `/verify-email`; a new password is set on
   `/reset-password`. Both addresses must be in **Authentication > URL Configuration > Redirect URLs**, once for every
@@ -99,26 +128,81 @@ accounts, at the next login. The date and the version are stored (`profiles.term
 the texts in `frontend/src/legal/`, raise `LEGAL_VERSION` in `LegalPage.tsx` and `TERMS_VERSION` in `backend/app/core/constants.py`
 together: then everybody is asked again.
 
-## Societies and agencies: approval
+## The platform operator
+
+The operator answers applications, invites societies, moves lost numbers and pauses accounts. The dashboard is at
+`/operator/dashboard`.
+
+| The operator can | The operator cannot |
+|---|---|
+| see name, contact details, role and state of an account | see salaries, payments, savings, requests for help, scheme answers or papers: no function of the operator returns them |
+| approve or refuse agencies and volunteers, with a reason | change a role, or make another operator on the website |
+| add a society, create and take back invitations of administrators | read a society's homes and workers |
+| answer requests about lost numbers | edit or delete any record |
+| pause an account and let it work again, with a reason | pause themselves or another operator |
+
+Everything an operator does is written down in *History* and cannot be changed.
+
+### Make the first operator
+
+1. The login: **Supabase > Authentication > Users > Add user > Create new user**, with the operator's email, a long password, and *Auto Confirm User* ticked.
+   Without this button: register in the app as a household with this email, open the link in the email, and close the page **before**
+   entering a name.
+2. The role, on the computer that has `backend/.env`:
 
 ```bash
-python -m app.cli list-applications
-python -m app.cli approve-application --id <id>
-python -m app.cli reject-application --id <id> --reason "Please add your GST number"
+python -m app.cli create-operator --email team@example.com --name "Full Name"
+python -m app.cli list-operators
 ```
 
-Call the phone number in the application first. Approval creates the society or agency and gives the role. The applicant
-sees the decision, or your reason, in the app.
+3. Open `/login?for=operator` and log in.
 
-Inviting a society administrator directly:
+The command refuses an email that has no confirmed login or already has another role. `stop-operator --email …` ends the access at
+once. There is no password in the code and none is printed.
 
-```bash
-python -m app.cli create-society --name "Green Meadows" --address "Plot 12, MG Road" --city Hyderabad --state Telangana
-python -m app.cli invite-admin --society-id <id> --email admin@example.com
-```
+## Societies: invitation only
 
-The link is shown once, works once, only for that email address, and for 72 hours. Administrators can invite others for
-their own society on the *Society* page.
+1. The operator adds the society under *Societies and invitations*, after checking that it exists and who speaks for it.
+2. The operator enters the administrator's email and passes the link on. It is shown once, works once, only for this email, for
+   72 hours (`INVITATION_TTL_HOURS`). Nothing is sent by the app itself.
+3. The administrator opens the link, chooses a password, confirms the email and is in.
+
+Administrators can invite further administrators of their own society on the *Society* page. An invitation that is used, too old, taken
+back or meant for another email says so, in its own words.
+
+From the command line: `create-society --name … --address … --city … --state …` and `invite-admin --society-id … --email …`.
+
+**Applications that societies sent earlier** are not lost. They are on the operator's Home under *Earlier applications of societies*, and can
+still be approved or refused.
+
+## Office helpers
+
+1. The administrator: *Society > Manage office helpers > Invite a helper*. The link goes to one email, like the one above.
+2. The helper joins and sees *Waiting for approval*, and nothing of the society.
+3. The administrator ticks what this person may do and presses *Yes, approve*:
+
+| Right | Opens |
+|---|---|
+| Homes | buildings and homes, requests of homes |
+| Workers | the list of workers, housekeeping staff, identity checks |
+| Reports | the monthly report |
+
+The server checks these rights on every request. Helpers cannot invite anybody, change the society or see other helpers. *End the access* works from
+the next click.
+
+## Staffing agencies and volunteers: approval
+
+The person confirms the email, fills in the form and reads *Your application is waiting for review.* The operator calls them, then approves or
+refuses with a reason. The applicant reads the reason, can correct the details and send them again. That is also the way to ask for
+missing information.
+
+Before approving a volunteer: speak to the person, check who they are, and explain the rules (no money, no original papers, no photos of
+papers). The page asks the operator to confirm this.
+
+A household or an agency that also wants to help keeps its account and asks inside it. That is not a second role: only the page for volunteers opens.
+
+The same from the command line: `list-applications`, `approve-application`, `reject-application`, `list-volunteers`,
+`approve-volunteer`, `reject-volunteer`, `stop-volunteer`.
 
 ## Sessions
 

@@ -58,6 +58,8 @@ export const account = {
   'numbers.homes_joined': 'Homes that joined your society',
   'numbers.work_confirmed': 'Workers confirmed in homes',
   'numbers.checks_recorded': 'Checks you wrote down',
+  'numbers.help_given': 'Workers you helped',
+  'numbers.help_offered': 'Times you offered to help',
 
   'closing.title': 'Close my account',
   'closing.link': 'Close my account',
@@ -84,4 +86,9 @@ export const account = {
   'closing.keep': 'Keep my account',
   'closing.banner': 'Your account closes on {date}.',
   'closing.lastAdministrator': 'You are the only administrator of your society. Invite another one first.',
+  'closing.publicTitle': 'Delete your BenefitShare account',
+  'closing.publicHint': 'Log in here on the website, then tap “Close my account”. You do not need the phone app.',
+  'closing.publicWorker': 'Log in with your mobile number, then close the account.',
+  'closing.publicEmail': 'Log in with your email, then close the account.',
+  'closing.publicLost': 'If you cannot log in any more, write to the grievance officer named in our privacy policy.',
 } as const

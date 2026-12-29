@@ -467,6 +467,8 @@ def test_the_report_counts_what_is_there(client, society_admin, onboard, connect
         "waiting_for_worker": 1,
         "workers_in_homes": 2,
         "administrators": 1,
+        "helpers": 0,
+        "helpers_waiting": 0,
     }
 
     call(client, society_admin, "POST", f"/society/households/{home_id}/end")
@@ -562,8 +564,10 @@ def test_societies_cannot_touch_each_other(client, society_admin, other_admin, w
     ]
     for method, path, body in attempts:
         assert refused(client, other_admin, method, path, body)[0] == 404, path
-    for path in ("households", "workers", "history"):
+    for path in ("households", "workers", "helpers"):
         assert call(client, other_admin, "GET", f"/society/{path}") == []
+    history = call(client, other_admin, "GET", "/society/history")
+    assert {entry["action"] for entry in history} == {"administrator_invited", "administrator_joined"}
     # Nothing changed for the first society.
     assert of_worker(client, society_admin, entry_id)["homes"][0]["status"] == "confirmed"
 
@@ -584,7 +588,7 @@ def test_the_history_names_who_and_what(client, society_admin, worker, home):
     actions = {entry["action"] for entry in entries}
     assert actions == {
         "home_invited", "home_confirmed", "worker_invited", "worker_accepted", "work_proposed", "work_confirmed",
-        "check_recorded", "society_changed",
+        "check_recorded", "society_changed", "administrator_invited", "administrator_joined",
     }  # fmt: skip
     assert "Saw a card" not in json.dumps(entries)
 

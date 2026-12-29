@@ -2,18 +2,20 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { Link } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useAuthAction } from '@/account/useAuthAction'
 import { Alert } from '@/components/ui/Alert'
 import { Button, ButtonLink } from '@/components/ui/Button'
 import { Section } from '@/components/ui/Section'
 import { TextField } from '@/components/ui/Field'
 import { FullPageSpinner } from '@/components/ui/Spinner'
+import { TextLink } from '@/components/ui/TextLink'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { AuthLayout } from '@/layouts/AuthLayout'
 import { sendLoginLink, sendPasswordReset, setNewPassword } from '@/services/authService'
-import { DASHBOARD_PATH } from '@/utils/roles'
+import { ACCOUNT_CHOICES } from '@/utils/remember'
+import { dashboardPath } from '@/utils/roles'
 import { emailOnlySchema, newPasswordSchema, type EmailOnlyValues, type NewPasswordValues } from '@/utils/validation'
 
 /** One email field and a button. The answer never reveals whether the email has an account. */
@@ -44,20 +46,21 @@ function EmailLinkForm({ send, button }: { send: (email: string) => Promise<void
   )
 }
 
-const BackToLogin = ({ with: method }: { with: 'phone' | 'email' }) => {
-  const { t } = useI18n()
-  return (
-    <Link to={`/login?with=${method}`} className="font-semibold text-brand-700 underline underline-offset-4">
-      {t('verify.backToLogin')}
-    </Link>
-  )
-}
-
+/** /forgot-password?for=employer: for everybody who logs in with an email. */
 export function ForgotPasswordPage() {
   const { t } = useI18n()
+  const [params] = useSearchParams()
+  const who = ACCOUNT_CHOICES.find((choice) => choice === params.get('for'))
   return (
-    <AuthLayout title={t('help.forgotTitle')} subtitle={t('help.forgotHint')} footer={<BackToLogin with="email" />}>
+    <AuthLayout title={t('help.forgotTitle')} subtitle={t('help.forgotHint')} backTo={who ? `/login?for=${who}` : '/login'}>
       <EmailLinkForm send={sendPasswordReset} button={t('help.sendLink')} />
+      {who !== 'operator' && (
+        <div className="mt-8 border-t border-sand-300 pt-4">
+          <p className="font-semibold">{t('help.earlierPhone')}</p>
+          <p className="mt-1 text-muted">{t('help.earlierPhoneHint')}</p>
+          <TextLink to="/login?with=phone">{t('login.withPhone')}</TextLink>
+        </div>
+      )}
     </AuthLayout>
   )
 }
@@ -66,13 +69,13 @@ export function ForgotPasswordPage() {
 export function LostNumberPage() {
   const { t } = useI18n()
   return (
-    <AuthLayout title={t('help.lostTitle')} footer={<BackToLogin with="phone" />}>
+    <AuthLayout title={t('help.lostTitle')} subtitle={t('help.lostHint')} backTo="/login?for=worker">
       <div className="space-y-8">
         <Section title={t('help.lostWithEmail')} description={t('help.lostWithEmailHint')}>
           <EmailLinkForm send={sendLoginLink} button={t('help.sendLoginLink')} />
         </Section>
         <Section title={t('help.lostNoEmail')} description={t('help.lostNoEmailHint')}>
-          <ButtonLink to="/login" variant="secondary" size="lg" className="w-full">
+          <ButtonLink to="/login?for=worker" variant="secondary" size="lg" className="w-full">
             {t('help.useNewNumber')}
           </ButtonLink>
         </Section>
@@ -95,7 +98,7 @@ export function ResetPasswordPage() {
   if (status === 'loading') return <FullPageSpinner />
   if (status === 'signed-out' || status === 'unconfigured') {
     return (
-      <AuthLayout title={t('verify.linkInvalidTitle')} footer={<BackToLogin with="email" />}>
+      <AuthLayout title={t('verify.linkInvalidTitle')} backTo="/login">
         <div className="space-y-4">
           <p>{t('help.resetLinkInvalid')}</p>
           <ButtonLink to="/forgot-password" size="lg" className="w-full">
@@ -108,7 +111,7 @@ export function ResetPasswordPage() {
   if (saved) {
     return (
       <AuthLayout title={t('help.passwordSaved')}>
-        <ButtonLink to={role ? DASHBOARD_PATH[role] : '/onboarding'} size="lg" className="w-full">
+        <ButtonLink to={role ? dashboardPath(role) : '/onboarding'} size="lg" className="w-full">
           {t('onboarding.finish')}
         </ButtonLink>
       </AuthLayout>

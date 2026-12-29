@@ -8,6 +8,7 @@ import { ArrowLeft, Download, FileText, Printer } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Logo } from '@/components/Logo'
+import { SignedInAs } from '@/components/SignedInAs'
 import { Alert } from '@/components/ui/Alert'
 import { Button, ButtonLink } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
@@ -48,6 +49,7 @@ function DocumentShell({ children, actions, above }: DocumentShellProps) {
           </Button>
         </div>
       </div>
+      <SignedInAs className="mx-auto mb-3 max-w-3xl px-4" />
       {above && <div className="mx-auto mb-6 max-w-3xl space-y-3 px-4 print:hidden">{above}</div>}
       <article className="mx-auto max-w-3xl space-y-6 bg-white p-6 sm:p-10 print:max-w-none print:p-0">{children}</article>
     </div>

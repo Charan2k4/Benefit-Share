@@ -1,3 +1,4 @@
+import { Languages } from 'lucide-react'
 import { useId } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -23,7 +24,8 @@ export function LanguageSwitcher() {
   }
 
   return (
-    <div>
+    <div className="relative flex items-center text-brand-700">
+      <Languages className="pointer-events-none absolute left-1 size-5" aria-hidden />
       <label htmlFor={id} className="sr-only">
         {t('common.language')}
       </label>
@@ -31,7 +33,7 @@ export function LanguageSwitcher() {
         id={id}
         value={language}
         onChange={(event) => change(event.target.value)}
-        className="min-h-12 rounded-lg border border-edge bg-white px-2 text-sm font-semibold text-brand-700"
+        className="min-h-12 max-w-32 cursor-pointer rounded-lg border-0 bg-transparent pl-8 pr-1 text-sm font-medium hover:bg-sand-100"
       >
         {SUPPORTED_LANGUAGES.map((option) => (
           <option key={option.code} value={option.code} lang={option.code}>

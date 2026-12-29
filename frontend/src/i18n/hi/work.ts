@@ -2,6 +2,7 @@ import type { work as en } from '../en/work'
 
 export const work: Record<keyof typeof en, string> = {
   'work.title': 'काम',
+  'work.hint': 'आपके घर, आपका कैलेंडर और आपकी छुट्टी',
   'work.homes': 'मेरे घर',
   'work.connectAnother': 'किसी और घर से जुड़ें',
   'work.connectTitle': 'किसी घर से जुड़ें',
@@ -78,6 +79,7 @@ export const work: Record<keyof typeof en, string> = {
   'employment.openStatement': 'पर्ची खोलें',
 
   'requests.title': 'अनुरोध',
+  'requests.hint': 'कामगार को बुलाएँ, और जुड़ने वालों को जवाब दें',
   'requests.pending': 'आपके जवाब का इंतज़ार',
   'requests.none': 'कोई नया अनुरोध नहीं',
   'requests.noneHint': 'अपना घर कोड कामगार को दें। उनका अनुरोध यहाँ दिखेगा।',
@@ -128,6 +130,7 @@ export const work: Record<keyof typeof en, string> = {
   'household.regenerateHint': 'पुराना घर कोड, QR कोड और लिंक काम नहीं करेंगे। जो कामगार जुड़ चुके हैं, वे जुड़े रहेंगे।',
 
   'workers.title': 'मेरे कामगार',
+  'workers.hint': 'काम के दिन, वेतन और भुगतान देखने के लिए नाम खोलें',
   'workers.none': 'अभी कोई कामगार आपके घर से नहीं जुड़ा।',
   'workers.noneHint': 'अपना घर कोड दें, फिर अनुरोध मंज़ूर करें।',
   'workers.owed': 'देने बाकी: {amount}',
@@ -137,6 +140,14 @@ export const work: Record<keyof typeof en, string> = {
   'workers.ended': 'जो पहले यहाँ काम करते थे',
   'employer.recordPayment': 'भुगतान लिखें',
   'employer.addWorker': 'कामगार जोड़ें',
+  'employer.firstTitle': 'अपने घर में काम करने वाले को जोड़ें',
+  'employer.first1': '“कामगार जोड़ें” पर टैप करें और लिंक या कोड भेजें।',
+  'employer.first2': 'कामगार उसे खोलकर अनुरोध भेजेगा।',
+  'employer.first3': 'आप मंज़ूर करें और काम व वेतन लिखें।',
+  'employer.firstCode': 'आपका घर कोड:',
+  'employer.firstProfile': 'पहले अपने घर का नाम लिखें',
+  'employer.firstWaiting': 'कोई आपके घर से जुड़ना चाहता है',
+  'employer.answerRequest': 'अनुरोध देखें',
   'employer.household': 'आपका घर',
   'employer.householdHint': 'आपका पता सिर्फ़ उन्हीं कामगारों को दिखता है जो आपके घर से जुड़े हैं।',
   'employer.notInSociety': 'हम सूची की किसी सोसाइटी में नहीं रहते',

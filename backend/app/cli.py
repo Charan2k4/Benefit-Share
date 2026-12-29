@@ -1,10 +1,15 @@
-"""Operator command line: societies, applications to join, volunteers, lost phone numbers, schemes and regular jobs.
+"""Operator command line: the team's accounts, applications, invitations, lost phone numbers, schemes and regular jobs.
 
 Whoever can run this already holds the server's DATABASE_URL, i.e. is the
-platform administrator. There is deliberately no public HTTP endpoint for these
-actions: nobody can make themselves a society administrator or an agency.
+platform administrator. Most of it can also be done on the operator pages of
+the website. Operator accounts themselves are made only here: nobody can make
+themselves an operator over the internet.
 
 Usage (from backend/, with the virtualenv active and backend/.env filled in):
+
+    python -m app.cli create-operator --email team@example.com --name "Asha Verma"
+    python -m app.cli list-operators
+    python -m app.cli stop-operator --email team@example.com
 
     python -m app.cli list-applications
     python -m app.cli approve-application --id <uuid>
@@ -46,24 +51,37 @@ from app.core.constants import VolunteerStatus
 from app.core.database import get_session_factory
 from app.core.errors import AppError
 from app.integrations.supabase_admin import SupabaseAdmin
-from app.models import Employment, Society
-from app.repositories.employment import EmploymentRepository
-from app.services import account_deletion, applications, demo, jobs, recovery, scheme_loader, volunteers
+from app.models import Society
+from app.schemas.operator import SocietyCreate
+from app.services import account_deletion, applications, demo, jobs, operators, recovery, scheme_loader, volunteers
 from app.services.invitations import create_invitation
 from app.services.message_templates import TEMPLATES, template_name
 
 
+# --------------------------------------------------------------------------- the team
+def _create_operator(db: Session, args: argparse.Namespace) -> None:
+    profile = operators.create(db, email=args.email, full_name=args.name.strip())
+    print(f"{profile.full_name} ({profile.email}) is an operator now.")
+    print(f"Log in at {get_settings().frontend_url}/login?for=operator with this email and its password.")
+
+
+def _list_operators(db: Session, _: argparse.Namespace) -> None:
+    team = operators.team(db)
+    if not team:
+        print("There is no operator yet. Create the first one with create-operator.")
+    for profile in team:
+        print(f"{profile.email or 'closed'}  {profile.full_name}  {profile.account_status}")
+
+
+def _stop_operator(db: Session, args: argparse.Namespace) -> None:
+    profile = operators.stop(db, email=args.email)
+    print(f"Stopped. {profile.full_name} cannot open the operator pages any more.")
+
+
 # --------------------------------------------------------------------------- societies
-def create_society(db: Session, *, name: str, address: str, city: str, state: str) -> Society:
-    society = Society(society_name=name.strip(), address=address.strip(), city=city.strip(), state=state.strip())
-    db.add(society)
-    db.commit()
-    db.refresh(society)
-    return society
-
-
 def _create_society(db: Session, args: argparse.Namespace) -> None:
-    society = create_society(db, name=args.name, address=args.address, city=args.city, state=args.state)
+    data = SocietyCreate(society_name=args.name, address=args.address, city=args.city, state=args.state)
+    society = operators.create_society(db, data)
     print(f"Created society '{society.society_name}' with id {society.id}")
 
 
@@ -125,7 +143,6 @@ def _list_recoveries(db: Session, _: argparse.Namespace) -> None:
     waiting = recovery.waiting(db)
     if not waiting:
         print("No request is waiting.")
-    repo = EmploymentRepository(db)
     for request, profile in waiting:
         print(f"\n{request.id}  sent {request.created_at:%Y-%m-%d}")
         print(f"  They say: {request.full_name}, old number {request.old_phone}, new number {request.new_phone}")
@@ -135,9 +152,8 @@ def _list_recoveries(db: Session, _: argparse.Namespace) -> None:
             print("  No account uses the old number.")
             continue
         print(f"  Account:  {profile.full_name}, since {profile.created_at:%Y-%m-%d}")
-        for employment in db.scalars(select(Employment).where(Employment.worker_id == profile.id)):
-            employer, _, _ = repo.employer_party(employment.employer_id)
-            print(f"  You can ask: {employer.full_name}, {employer.phone or employer.email} ({employment.status})")
+        for name, contact in recovery.people_to_ask(db, profile):
+            print(f"  You can ask: {name}, {contact or 'no contact'}")
 
 
 def _approve_recovery(db: Session, args: argparse.Namespace) -> None:
@@ -265,6 +281,12 @@ def _parser() -> argparse.ArgumentParser:
     p = command("create-society", _create_society, "Create a residential society")
     for option in ("--name", "--address", "--city", "--state"):
         p.add_argument(option, required=True)
+    p = command("create-operator", _create_operator, "Turn a login into an operator account (BenefitShare team)")
+    p.add_argument("--email", required=True, help="A confirmed login, made in the Supabase Dashboard")
+    p.add_argument("--name", required=True)
+    command("list-operators", _list_operators, "List the team's accounts")
+    p = command("stop-operator", _stop_operator, "End an operator's access at once")
+    p.add_argument("--email", required=True)
     command("list-societies", _list_societies, "List societies and their ids")
     p = command("invite-admin", _invite_admin, "Create a single-use society administrator invitation")
     p.add_argument("--society-id", required=True, type=uuid.UUID)

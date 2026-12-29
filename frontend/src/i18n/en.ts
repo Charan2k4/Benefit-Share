@@ -16,7 +16,9 @@ import { plan } from './en/plan'
 import { support } from './en/support'
 import { account } from './en/account'
 import { records } from './en/records'
+import { office } from './en/office'
+import { operator } from './en/operator'
 
-export const en = { ...common, ...auth, ...home, ...work, ...money, ...society, ...agency, ...workdays, ...schemes, ...plan, ...support, ...account, ...records } as const
+export const en = { ...common, ...auth, ...home, ...work, ...money, ...society, ...agency, ...workdays, ...schemes, ...plan, ...support, ...account, ...records, ...office, ...operator } as const
 
 export type TranslationKey = keyof typeof en

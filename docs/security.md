@@ -10,7 +10,7 @@
 | Expired session | `exp` required; frontend refreshes once, then signs out | `security.py`, `apiClient.ts` | backend + `apiClient.test.ts` |
 | anon / service_role key used as a user session | `role` claim must be `authenticated`; anonymous users rejected | `core/security.py` | same |
 | Role escalation through `user_metadata` | Role never read from token metadata; tests embed a hostile `user_metadata.role` | `api/deps.py` | `test_user_metadata_role_in_token_is_ignored` |
-| Choosing "society_admin" or "staffing_agency" at sign-up | Public onboarding accepts only `worker`/`employer`; the others need an invitation or the operator's approval | `schemas/onboarding.py` | `test_society_admin_cannot_be_chosen…` |
+| Choosing "society_admin", "staffing_agency" or "operator" at sign-up | Public onboarding accepts only `worker` and `employer`; the others need an invitation or an approval; `operator` exists only in the server's command | `schemas/onboarding.py` | `test_society_admin_cannot_be_chosen…` |
 | Sending `role`, `account_status`, `email`, `verification_status` in updates | Strict schemas reject unknown fields (422) | `schemas/common.py` | `test_profiles.py` |
 | Worker becoming employer by registering again | One profile per user (PK + 409) | `services/onboarding.py` | `test_duplicate_onboarding_is_rejected` |
 | Opening another role's page or API | `require_roles` on every role endpoint; route guards in UI | `api/deps.py`, `guards.tsx` | `test_authorization.py` tries every route with no login and every wrong role |
@@ -18,7 +18,11 @@
 | Society admin seeing private data | Own society only: homes, and workers who agreed, never an amount of money or a private paper | `services/societies.py`, `society_*.py` | `test_society.py`, `test_society_management.py` |
 | Calling Supabase REST directly with the anon key | RLS on every table, privileges revoked, column-level grants, protection triggers | `database/policies/0002…` | `test_row_level_security.py` (PostgreSQL) |
 | Invitation guessing / reuse / forwarding | 256-bit random token, SHA-256 hash stored, single-use (atomic update), expiry, revocation, bound to email | `services/invitations.py` | `test_invitations.py` |
-| Creating invitations without authority | CLI needs server DB credentials; API only for existing society admins, own society | `cli.py`, `endpoints/society.py` | `test_workers_and_employers_cannot_create_invitations` |
+| Creating invitations without authority | Operators for every society, administrators only for their own, or the command line with the database password | `cli.py`, `endpoints/{operator,society}.py` | `test_workers_and_employers_cannot_create_invitations`, `test_operator.py` |
+| An office helper sees the society before anybody agreed | Joining stores *pending*; every request checks *active* and the right for this page | `services/society_helpers.py`, `api/deps.py` | `test_office_helpers.py` |
+| Calling the functions of the operator without the page | Every address below `/operator` needs the role `operator` from the database | `api/deps.py` | `test_authorization.py` tries each with every other role |
+| An operator who is curious | No function returns wages, savings, requests for help, answers or papers; every action is in the history, which nobody can edit | `services/operators.py` | `test_the_team_sees_no_wages_and_no_private_help` |
+| Making an account an operator by mistake | Needs a confirmed login without any role, and the database password | `cli.py` | `test_the_first_operator_is_made_on_the_server` |
 | Account enumeration | Same "check your email" response for new and existing addresses; same resend message; generic login error | `authService.ts`, pages | `auth-pages.test.tsx` |
 | Suspended users | `account_status` checked on every request | `api/deps.py` | `test_suspended_account_is_blocked_everywhere` |
 | Unverified emails | Onboarding checks `auth.users.email_confirmed_at` (not the user-editable flag) | `repositories/auth_users.py` | `test_unverified_email_cannot_onboard` |
@@ -55,9 +59,12 @@
 | Role | How it is obtained |
 |---|---|
 | `worker` | Public: confirmed mobile number |
-| `employer` | Public: confirmed mobile number or email |
-| `society_admin` | Invitation (from the operator or an administrator of the same society), or an approved application |
-| `staffing_agency` | Approved application |
+| `employer` | Public: confirmed email (earlier accounts: mobile number) |
+| `society_admin` | Invitation from the operator or an administrator of the same society |
+| `society_helper` | Invitation from an administrator, then their approval, with at most three rights |
+| `staffing_agency` | Application, approved by the operator |
+| `volunteer` | Application, approved by the operator |
+| `operator` | `python -m app.cli create-operator` with the database password. Never on the website |
 
 Within an employment, permissions come from the employment row, not the role
 alone: only *its* employer may record money or change terms; only *its* worker
@@ -71,7 +78,8 @@ consistent.
 
 1. **A copied access token works until it expires**, also after logging out (Supabase's default: one hour). A shorter time can be
    set in Supabase.
-2. **The operator is trusted.** Whoever has `DATABASE_URL` can read everything. Give it to as few people as possible.
+2. **The database password is the master key.** The operator's pages are limited, but whoever has `DATABASE_URL` can read everything and make
+   operators. Give it to as few people as possible. Operators need it only once, for the first account.
 3. **On the website, the login is stored in the browser** (local storage), as supabase-js does. The Content Security Policy keeps
    foreign scripts out. The phone app uses the Keystore or Keychain.
 4. **No CAPTCHA** for SMS codes. Supabase's own limits protect until one is added.

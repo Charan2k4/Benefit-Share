@@ -55,15 +55,23 @@ test('a worker finds schemes, plans money and shows the passport', async ({ devi
     await phone.getByRole('button', { name: 'Next' }).click()
     await phone.getByRole('button', { name: 'Yes' }).click() // bank account
     await phone.getByRole('button', { name: 'No', exact: true }).click() // income tax
+    // Five questions are enough for a first result. Then the worker goes on.
+    await expect(phone.getByRole('heading', { name: 'Your first result' })).toBeVisible()
+    await expect(phone.getByText('It is based on 5 questions only.')).toBeVisible()
+    await phone.getByRole('button', { name: /^Continue \(/ }).click()
+    // A refresh keeps the place and the answers.
+    await expect(phone.getByText(/^Question 6 of/)).toBeVisible()
+    await phone.reload()
+    await expect(phone.getByText(/^Question 6 of/)).toBeVisible()
     await phone.getByRole('button', { name: 'No', exact: true }).click() // PF or ESI
     await phone.getByRole('button', { name: 'Yes' }).click() // e-Shram
     await phone.getByRole('button', { name: 'Save and see the schemes' }).click()
-    await expect(phone.getByRole('heading', { name: 'May suit you' })).toBeVisible()
+    await expect(phone.getByRole('heading', { name: 'May be relevant to you' })).toBeVisible()
     await expect(phone.getByText('You already have (2)')).toBeVisible()
   })
 
   const scheme = await test.step('the worker opens one, ticks a paper and writes down the application', async () => {
-    const section = phone.locator('section').filter({ has: phone.getByRole('heading', { name: 'May suit you' }) })
+    const section = phone.locator('section').filter({ has: phone.getByRole('heading', { name: 'May be relevant to you' }) })
     await section.getByRole('link').first().click()
     await expect(phone.getByRole('heading', { name: 'What you get' })).toBeVisible()
     await phone.getByRole('checkbox').first().click()

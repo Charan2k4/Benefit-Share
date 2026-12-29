@@ -92,7 +92,7 @@ export function SocietyReportPage() {
   if (error || !data) return <LoadError error={error!} onRetry={reload} />
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('report.title')} backTo="/society/dashboard" />
+      <PageTitle title={t('report.title')} subtitle={t('report.hint')} />
       <MonthNav month={month} first={addMonths(currentMonth(), -24)} last={currentMonth()} onChange={change} />
       <div className={loading ? 'space-y-8 opacity-50' : 'space-y-8'} aria-busy={loading}>
         <Numbers report={data} />

@@ -41,7 +41,7 @@ export function PhoneField({ label, hint, error, value, onChange, autoFocus }: P
           aria-label={t('phone.country')}
           value={value.code}
           onChange={(event) => onChange({ ...value, code: event.target.value })}
-          className={cn(control, 'w-28 shrink-0 px-2', border)}
+          className={cn(control, 'w-32 shrink-0 px-2 text-base', border)}
         >
           {COUNTRIES.map((country) => (
             <option key={country.region} value={country.code}>

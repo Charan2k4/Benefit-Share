@@ -105,7 +105,7 @@ export function EmployerProfilePage() {
   const [{ employer }, societies, society] = data
   return (
     <div className="max-w-2xl space-y-6">
-      <PageTitle title={t('profile.myProfile')} />
+      <PageTitle title={t('profile.myProfile')} subtitle={t('profile.hint')} />
       <HouseholdForm employer={employer} societies={societies} unit={society.unit} onSaved={reload} />
       <MySociety view={society} onChanged={reload} />
       <HouseholdCodeCard employer={employer} manage />

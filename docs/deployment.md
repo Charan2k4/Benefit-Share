@@ -7,7 +7,8 @@ enough for a demonstration. The configuration files are ready: [render.yaml](../
 **Status:** the files were written and the security rules in `vercel.json` were tested in a browser with the production
 build. Nothing has been deployed, because that needs your accounts.
 
-Order: database, backend, app, and then the addresses in both directions.
+Order: database, backend, app, and then the addresses in both directions. Every click is described in
+[OWNER_MANUAL_COMPLETION_GUIDE.md](OWNER_MANUAL_COMPLETION_GUIDE.md), tasks 1, 6 and 7.
 
 ## 1. Database
 
@@ -32,10 +33,12 @@ Update Supabase as described in [database/README.md](../database/README.md) and 
 WhatsApp messages, SMS and the closing of accounts also wait while it sleeps. For real use, choose a paid plan. `BACKGROUND_JOBS=true` then sends
 them every minute. (Alternative: set it to `false` and run `python -m app.cli run-jobs` from a scheduler.)
 
-**Operator commands** run on your own computer, with the project's `DATABASE_URL` in `backend/.env`. The free plan has no
-shell. Also set `FRONTEND_URL` there to the real address before you create invitation links.
+**The operator** works on the website: `https://<app>/login?for=operator`. Only the first operator account is made with a command on your own
+computer, with the project's `DATABASE_URL` in `backend/.env` ([authentication.md](authentication.md#the-platform-operator)). The free plan has no shell.
+Invitation links use `FRONTEND_URL`: on Render for the website, and in `backend/.env` for the command `invite-admin`.
 
-`SUPABASE_SECRET_KEY` is optional on Render. It is needed where accounts are closed: that happens in `run-jobs`, 7 days after a
+`SUPABASE_SECRET_KEY` is optional on Render. Without it there, the operator can answer everything on the website except one thing: moving an account to
+a new number, which then needs `approve-recovery` on a computer that has the key. The key is also needed where accounts are closed: that happens in `run-jobs`, 7 days after a
 person asked for it. Either set it on Render, or leave it out and run `python -m app.cli run-jobs` regularly on a computer that has it.
 Without it nothing is deleted, and `python -m app.cli list-deletions` shows who is waiting. The key opens everything, so
 never put it into the app or into Git.
@@ -65,14 +68,17 @@ The last four are never invented: while one is empty, the page marks the gap and
 ## 4. Connect them
 
 1. Render: put the final address into `FRONTEND_URL` and `CORS_ORIGINS`.
-2. Supabase > Authentication > URL Configuration: set the **Site URL** to the app's address and add
+2. Supabase > Authentication > Emails > SMTP Settings: your own email service. Everybody except workers joins with an email, and Supabase's own service
+   sends only to your team.
+3. Supabase > Authentication > URL Configuration: set the **Site URL** to the app's address and add
    `https://<app>/verify-email` and `https://<app>/reset-password` to the **Redirect URLs**.
 
 ## 5. Check
 
 - [ ] Open the app, choose a language, open a page and reload it. It must not show "404".
-- [ ] Log in as a worker and as a household with two test numbers.
-- [ ] Create a second household with a real email address and open the link in the email.
+- [ ] Log in as a worker with a test number, and create a household with a real email address and the link in the email.
+- [ ] Log in at `/login?for=operator`. Every page says *Signed in as: Platform operator*. Log in as a household and open `/operator/dashboard`: *This page is not for your account*.
+- [ ] Make a society invitation as the operator. The link must begin with the address of the website, not with `localhost`.
 - [ ] Open *Privacy policy* and *Terms of use* on the first page. No gap may be marked.
 - [ ] As the worker: *Help > Papers > Copies of my papers*, add a photo, open it, share it with the household, take it back.
 - [ ] Make a Household Code, open the QR code, scan it with another phone.

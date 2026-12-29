@@ -18,6 +18,8 @@ emulator, because this computer has no Android SDK and iOS needs a Mac. Nothing 
 
 The package for the safe storage, `@aparajita/capacitor-secure-storage`, stays on version 8: version 9 needs Capacitor 9.
 
+Windows, step by step, with every setting: [OWNER_MANUAL_COMPLETION_GUIDE.md](OWNER_MANUAL_COMPLETION_GUIDE.md), tasks 8 and 9. The commands below are for a Mac.
+
 ## What you need
 
 | For | Tools |
@@ -119,14 +121,18 @@ npx cap open ios
    *Distribute App*.
 4. Try it with TestFlight, then add texts, screenshots, privacy details and the privacy policy, and submit it for review.
 
-Give the reviewers a login: a test phone number with its fixed code.
+Give the reviewers a login: a test phone number with its fixed code for a worker, and an email with a password for a household.
 
 ### Both stores: privacy policy and closing an account
 
 Both are built. The privacy policy is at `https://<website>/privacy`; enter this address in both stores after you filled in who runs
 BenefitShare ([deployment.md](deployment.md)). An account can be closed inside the app under *Profile > Close my account*, and people
 without the app reach the same page on the website. What is deleted and what stays is described in
-[authentication.md](authentication.md#closing-an-account); Google asks for this in *Data safety*.
+[authentication.md](authentication.md#closing-an-account); Google asks for this in *Data safety*. The public address for the stores, open
+without a login, is `https://<website>/delete-account`.
+
+Apple also wants a *privacy manifest*. It is `ios/App/App/PrivacyInfo.xcprivacy`, with the one reason that `@capacitor/filesystem` needs. Look at it again
+when you add a package.
 
 ## 5. Links that open the app
 
@@ -153,7 +159,7 @@ builds from your Mac, add the one from `./gradlew signingReport`:
 ```json
 { "applinks": { "apps": [], "details": [{
   "appID": "TEAMID.in.benefitshare.app",
-  "paths": ["/connect/*", "/passport/*", "/register/society*", "/verify-email", "/reset-password"]
+  "paths": ["/connect/*", "/passport/*", "/register/society*", "/register/office*", "/verify-email", "/reset-password"]
 }] } }
 ```
 

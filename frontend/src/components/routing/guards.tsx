@@ -4,15 +4,17 @@
  * role on every request, and the database enforces Row Level Security.
  */
 import type { ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { ConfigurationError } from '@/components/ConfigurationError'
+import { RoleNotice } from '@/components/RoleNotice'
 import { ProfileLoadError } from '@/components/routing/ProfileLoadError'
 import { FullPageSpinner } from '@/components/ui/Spinner'
 import { useAuth } from '@/contexts/AuthContext'
 import { TermsGate } from '@/legal/TermsGate'
 import type { Role } from '@/types/api'
 import { env } from '@/utils/env'
-import { startPath } from '@/utils/roles'
+import { ACCOUNT_CHOICES } from '@/utils/remember'
+import { fitsChoice, startPath } from '@/utils/roles'
 
 /** Only signed-in users whose (server-provided) role is in `roles`. */
 export function ProtectedRoute({ roles, children }: { roles: Role[]; children: ReactNode }) {
@@ -41,14 +43,22 @@ export function ProtectedRoute({ roles, children }: { roles: Role[]; children: R
   }
 }
 
-/** Login / register pages: signed-in users are sent where they belong. */
+/**
+ * Login / register pages: signed-in users are sent where they belong. Somebody
+ * who asked for another kind of account reads why this login cannot have it.
+ */
 export function PublicOnlyRoute({ children }: { children: ReactNode }) {
   const { status, role } = useAuth()
+  const [params] = useSearchParams()
   const from = (useLocation().state as { from?: unknown } | null)?.from
+  const asked = ACCOUNT_CHOICES.find((choice) => choice === (params.get('for') ?? params.get('as')))
   if (status === 'loading') return <FullPageSpinner />
   if (status === 'unconfigured') return <ConfigurationError />
-  if (status === 'ready' && role) return <Navigate to={startPath(role, from)} replace />
+  if (status === 'ready' && role) {
+    return asked && !fitsChoice(asked, role) ? <RoleNotice role={role} /> : <Navigate to={startPath(role, from)} replace />
+  }
   if (status === 'needs-onboarding') return <Navigate to="/onboarding" replace />
+  if (status === 'error') return <ProfileLoadError />
   if (env.demoMode) return <Navigate to="/" replace /> // the demo has no login
   return <>{children}</>
 }

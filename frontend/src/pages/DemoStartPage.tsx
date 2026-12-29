@@ -14,7 +14,7 @@ import { api } from '@/services/api'
 import type { Role } from '@/types/api'
 import { startPath } from '@/utils/roles'
 
-const icons: Record<Role, ReactNode> = {
+const icons: Partial<Record<Role, ReactNode>> = {
   worker: <UserRound className="size-8" aria-hidden />,
   employer: <House className="size-8" aria-hidden />,
   society_admin: <Building2 className="size-8" aria-hidden />,

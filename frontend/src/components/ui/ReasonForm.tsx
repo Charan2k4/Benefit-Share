@@ -11,6 +11,7 @@ interface ReasonFormProps {
   explain?: string
   button: string
   required?: boolean
+  minLength?: number
   danger?: boolean
   busy: boolean
   error: string | null
@@ -20,13 +21,13 @@ interface ReasonFormProps {
 }
 
 /** Confirms an action that is hard to take back, and asks why. */
-export function ReasonForm({ label, explain, button, required, danger, busy, error, onSubmit, onCancel, children }: ReasonFormProps) {
+export function ReasonForm({ label, explain, button, required, minLength = 2, danger, busy, error, onSubmit, onCancel, children }: ReasonFormProps) {
   const { t } = useI18n()
   const [reason, setReason] = useState('')
   const [missing, setMissing] = useState(false)
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    const tooShort = Boolean(required) && reason.trim().length < 2
+    const tooShort = Boolean(required) && reason.trim().length < minLength
     setMissing(tooShort)
     if (!tooShort) onSubmit(blankToNull(reason))
   }

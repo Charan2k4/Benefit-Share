@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, ClipboardCheck, ClipboardList, HandHelping, House, KeyRound, MapPinHouse, Repeat, Users, UsersRound, Wallet } from 'lucide-react'
+import { Building2, CalendarDays, ClipboardCheck, ClipboardList, HandHelping, History, House, KeyRound, MapPinHouse, Repeat, ScanSearch, UserCheck, UserRound, Users, UsersRound, Wallet } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { VolunteerInfoPage } from '@/assistance/VolunteerInfoPage'
@@ -8,6 +8,7 @@ import { AuthProvider } from '@/contexts/AuthContext'
 import { I18nProvider, useI18n } from '@/contexts/I18nContext'
 import { FullPageSpinner } from '@/components/ui/Spinner'
 import { DashboardLayout } from '@/layouts/DashboardLayout'
+import { DeleteAccountPage } from '@/account/DeleteAccountPage'
 import { LegalPage } from '@/legal/LegalPage'
 import { ForgotPasswordPage, LostNumberPage, ResetPasswordPage } from '@/pages/AccountHelpPages'
 import { LanguageGate } from '@/pages/ChooseLanguagePage'
@@ -17,7 +18,7 @@ import { LandingPage } from '@/pages/LandingPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { OnboardingPage } from '@/pages/onboarding/OnboardingPage'
 import { RegisterPage } from '@/pages/RegisterPage'
-import { RegisterSocietyAdminPage } from '@/pages/RegisterSocietyAdminPage'
+import { RegisterInvitedPage } from '@/pages/RegisterInvitedPage'
 import { NotFoundPage, UnauthorizedPage } from '@/pages/StatusPages'
 import { VerifyEmailPage } from '@/pages/VerifyEmailPage'
 import { env } from '@/utils/env'
@@ -74,13 +75,29 @@ const AgencyTodayPage = lazy(() => import('@/dashboards/agency/AgencyTodayPage')
 const AgencyReportsPage = lazy(() => import('@/dashboards/agency/AgencyReportsPage').then((m) => ({ default: m.AgencyReportsPage })))
 const AgencyProfilePage = lazy(() => import('@/dashboards/agency/AgencyProfilePage').then((m) => ({ default: m.AgencyProfilePage })))
 
+// Office helpers of a society use its pages, as far as the administrator allows.
+const HelpersPage = lazy(() => import('@/office/HelpersPage').then((m) => ({ default: m.HelpersPage })))
+const OfficeLayout = lazy(() => import('@/office/OfficeLayout').then((m) => ({ default: m.OfficeLayout })))
+const OfficeDashboard = lazy(() => import('@/office/OfficeDashboard').then((m) => ({ default: m.OfficeDashboard })))
+
+// The BenefitShare team.
+const OperatorDashboard = lazy(() => import('@/operator/OperatorDashboard').then((m) => ({ default: m.OperatorDashboard })))
+const AgenciesPage = lazy(() => import('@/operator/AgenciesPage').then((m) => ({ default: m.AgenciesPage })))
+const VolunteersPage = lazy(() => import('@/operator/VolunteersPage').then((m) => ({ default: m.VolunteersPage })))
+const SocietiesPage = lazy(() => import('@/operator/SocietiesPage').then((m) => ({ default: m.SocietiesPage })))
+const LostNumbersPage = lazy(() => import('@/operator/LostNumbersPage').then((m) => ({ default: m.LostNumbersPage })))
+const AccountsPage = lazy(() => import('@/operator/AccountsPage').then((m) => ({ default: m.AccountsPage })))
+const AccountPage = lazy(() => import('@/operator/AccountPage').then((m) => ({ default: m.AccountPage })))
+const OperatorHistoryPage = lazy(() => import('@/operator/HistoryPage').then((m) => ({ default: m.HistoryPage })))
+
 // The account itself: the same pages for every role.
+const SimpleProfilePage = lazy(() => import('@/account/SimpleProfilePage').then((m) => ({ default: m.SimpleProfilePage })))
 const NumbersPage = lazy(() => import('@/account/NumbersPage').then((m) => ({ default: m.NumbersPage })))
 const CloseAccountPage = lazy(() => import('@/account/CloseAccountPage').then((m) => ({ default: m.CloseAccountPage })))
 
 const iconClass = 'size-6'
 
-/** Pages every role has, below its own address. */
+/** Pages of workers, employers, societies and agencies, below their own address. */
 const accountRoutes = (
   <>
     <Route path="volunteer" element={<VolunteerPage />} />
@@ -99,15 +116,18 @@ export function AppRoutes() {
         <Route path="/" element={env.demoMode ? <DemoStartPage /> : <LandingPage />} />
         <Route path="/login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
         <Route path="/register" element={<PublicOnlyRoute><RegisterPage /></PublicOnlyRoute>} />
-        <Route path="/register/society" element={<RegisterSocietyAdminPage />} />
+        <Route path="/register/society" element={<RegisterInvitedPage key="administrator" kind="administrator" />} />
+        <Route path="/register/office" element={<RegisterInvitedPage key="office_helper" kind="office_helper" />} />
         <Route path="/forgot-password" element={<PublicOnlyRoute><ForgotPasswordPage /></PublicOnlyRoute>} />
         <Route path="/lost-number" element={<PublicOnlyRoute><LostNumberPage /></PublicOnlyRoute>} />
         {/* Target of a household's QR code and WhatsApp link. */}
         <Route path="/connect/:code" element={<ConnectPage />} />
         <Route path="/volunteer" element={<VolunteerInfoPage />} />
-        <Route path="/privacy" element={<LegalPage page="privacy" />} />
-        <Route path="/terms" element={<LegalPage page="terms" />} />
       </Route>
+      {/* Addresses that the app stores and people without an account open: no question comes first. */}
+      <Route path="/privacy" element={<LegalPage page="privacy" />} />
+      <Route path="/terms" element={<LegalPage page="terms" />} />
+      <Route path="/delete-account" element={<DeleteAccountPage />} />
       {/* Targets of links in emails. */}
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -118,7 +138,6 @@ export function AppRoutes() {
         element={
           <ProtectedRoute roles={['worker']}>
             <DashboardLayout
-              roleLabel={t('roles.worker')}
               base="/worker"
               nav={[
                 { to: '/worker/dashboard', label: t('nav.home'), icon: <House className={iconClass} aria-hidden /> },
@@ -164,7 +183,6 @@ export function AppRoutes() {
         element={
           <ProtectedRoute roles={['employer']}>
             <DashboardLayout
-              roleLabel={t('roles.employer')}
               base="/employer"
               nav={[
                 { to: '/employer/dashboard', label: t('nav.home'), icon: <House className={iconClass} aria-hidden /> },
@@ -194,13 +212,13 @@ export function AppRoutes() {
         element={
           <ProtectedRoute roles={['society_admin']}>
             <DashboardLayout
-              roleLabel={t('roles.society_admin')}
               base="/society"
               nav={[
                 { to: '/society/dashboard', label: t('nav.home'), icon: <House className={iconClass} aria-hidden /> },
                 { to: '/society/households', label: t('nav.homes'), icon: <MapPinHouse className={iconClass} aria-hidden /> },
                 { to: '/society/workers', label: t('nav.agencyWorkers'), icon: <Users className={iconClass} aria-hidden /> },
                 { to: '/society/report', label: t('nav.reports'), icon: <ClipboardList className={iconClass} aria-hidden /> },
+                { to: '/society/helpers', label: t('nav.helpers'), short: t('nav.helpersShort'), icon: <UserCheck className={iconClass} aria-hidden /> },
                 { to: '/society/profile', label: t('nav.society'), icon: <Building2 className={iconClass} aria-hidden />, wideOnly: true },
               ]}
             />
@@ -213,6 +231,7 @@ export function AppRoutes() {
         <Route path="workers" element={<SocietyWorkersPage />} />
         <Route path="workers/:id" element={<SocietyWorkerPage />} />
         <Route path="report" element={<SocietyReportPage />} />
+        <Route path="helpers" element={<HelpersPage />} />
         <Route path="profile" element={<SocietyProfilePage />} />
         {accountRoutes}
       </Route>
@@ -222,7 +241,6 @@ export function AppRoutes() {
         element={
           <ProtectedRoute roles={['staffing_agency']}>
             <DashboardLayout
-              roleLabel={t('roles.staffing_agency')}
               base="/agency"
               nav={[
                 { to: '/agency/dashboard', label: t('nav.home'), icon: <House className={iconClass} aria-hidden /> },
@@ -246,6 +264,82 @@ export function AppRoutes() {
         <Route path="reports" element={<AgencyReportsPage />} />
         <Route path="profile" element={<AgencyProfilePage />} />
         {accountRoutes}
+      </Route>
+
+      <Route
+        path="/office"
+        element={
+          <ProtectedRoute roles={['society_helper']}>
+            <Suspense fallback={<FullPageSpinner />}>
+              <OfficeLayout />
+            </Suspense>
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<Navigate to="dashboard" replace />} />
+        <Route path="dashboard" element={<OfficeDashboard />} />
+        <Route path="households" element={<SocietyHomesPage />} />
+        <Route path="workers" element={<SocietyWorkersPage />} />
+        <Route path="workers/:id" element={<SocietyWorkerPage />} />
+        <Route path="report" element={<SocietyReportPage />} />
+        <Route path="profile" element={<SimpleProfilePage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="close-account" element={<CloseAccountPage />} />
+      </Route>
+
+      <Route
+        path="/volunteering"
+        element={
+          <ProtectedRoute roles={['volunteer']}>
+            <DashboardLayout
+              base="/volunteering"
+              nav={[
+                { to: '/volunteering/dashboard', label: t('nav.home'), icon: <House className={iconClass} aria-hidden /> },
+                { to: '/volunteering/profile', label: t('nav.profile'), icon: <UserRound className={iconClass} aria-hidden /> },
+              ]}
+            />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<Navigate to="dashboard" replace />} />
+        <Route path="dashboard" element={<VolunteerPage />} />
+        <Route path="profile" element={<SimpleProfilePage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="numbers" element={<NumbersPage />} />
+        <Route path="close-account" element={<CloseAccountPage />} />
+      </Route>
+
+      {/* The BenefitShare team. The server checks the role on every request; hiding these pages protects nothing. */}
+      <Route
+        path="/operator"
+        element={
+          <ProtectedRoute roles={['operator']}>
+            <DashboardLayout
+              base="/operator"
+              nav={[
+                { to: '/operator/dashboard', label: t('nav.home'), icon: <House className={iconClass} aria-hidden /> },
+                { to: '/operator/agencies', label: t('operator.agencies'), short: t('nav.agenciesShort'), icon: <UsersRound className={iconClass} aria-hidden /> },
+                { to: '/operator/volunteers', label: t('operator.volunteers'), short: t('nav.volunteersShort'), icon: <HandHelping className={iconClass} aria-hidden /> },
+                { to: '/operator/societies', label: t('operator.societiesTitle'), short: t('nav.societiesShort'), icon: <Building2 className={iconClass} aria-hidden /> },
+                { to: '/operator/accounts', label: t('operator.accounts'), short: t('nav.accountsShort'), icon: <ScanSearch className={iconClass} aria-hidden /> },
+                { to: '/operator/lost-numbers', label: t('operator.lostNumbersTitle'), icon: <KeyRound className={iconClass} aria-hidden />, wideOnly: true },
+                { to: '/operator/history', label: t('operator.history'), icon: <History className={iconClass} aria-hidden />, wideOnly: true },
+              ]}
+            />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<Navigate to="dashboard" replace />} />
+        <Route path="dashboard" element={<OperatorDashboard />} />
+        <Route path="agencies" element={<AgenciesPage />} />
+        <Route path="volunteers" element={<VolunteersPage />} />
+        <Route path="societies" element={<SocietiesPage />} />
+        <Route path="lost-numbers" element={<LostNumbersPage />} />
+        <Route path="accounts" element={<AccountsPage />} />
+        <Route path="accounts/:id" element={<AccountPage />} />
+        <Route path="history" element={<OperatorHistoryPage />} />
+        <Route path="profile" element={<SimpleProfilePage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
       </Route>
 
       {/* Printable documents: no dashboard chrome, so the page prints cleanly. */}

@@ -45,7 +45,7 @@ export function NotificationsPage() {
 
   return (
     <div className="max-w-3xl space-y-6">
-      <PageTitle title={t('notifications.title')} />
+      <PageTitle title={t('notifications.title')} subtitle={t('notifications.hint')} />
       {actionError && <Alert tone="error">{actionError}</Alert>}
       {data.unread > 0 && (
         <Button variant="secondary" onClick={() => void markAll()} loading={busy}>

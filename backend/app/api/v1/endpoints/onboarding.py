@@ -3,10 +3,15 @@
 from fastapi import APIRouter, status
 
 from app.api.deps import ConfirmedContact, CurrentUser, DbSession
-from app.schemas.onboarding import PublicOnboardingRequest, SocietyAdminOnboardingRequest
+from app.schemas.office import HelperOnboardingRequest
+from app.schemas.onboarding import (
+    PublicOnboardingRequest,
+    SocietyAdminOnboardingRequest,
+    VolunteerOnboardingRequest,
+)
 from app.schemas.organisation import ApplicationCreate, ApplicationOut, RecoveryCreate, RecoveryOut
 from app.schemas.profile import ProfileOut
-from app.services import applications, recovery
+from app.services import applications, recovery, society_helpers
 from app.services import onboarding as onboarding_service
 
 router = APIRouter(prefix="/onboarding", tags=["onboarding"])
@@ -16,6 +21,20 @@ router = APIRouter(prefix="/onboarding", tags=["onboarding"])
 def onboard(request: PublicOnboardingRequest, user: CurrentUser, contact: ConfirmedContact, db: DbSession):
     """Worker (confirmed mobile number) or employer (confirmed email) only."""
     return ProfileOut.model_validate(onboarding_service.onboard_public_user(db, user, contact, request))
+
+
+@router.post("/volunteer", response_model=ProfileOut, status_code=status.HTTP_201_CREATED)
+def onboard_volunteer(request: VolunteerOnboardingRequest, user: CurrentUser, contact: ConfirmedContact, db: DbSession):
+    """Somebody who joins only to help workers with papers. The BenefitShare team approves them first."""
+    return ProfileOut.model_validate(onboarding_service.onboard_volunteer(db, user, contact, request))
+
+
+@router.post("/society-helper", response_model=ProfileOut, status_code=status.HTTP_201_CREATED)
+def onboard_society_helper(
+    request: HelperOnboardingRequest, user: CurrentUser, contact: ConfirmedContact, db: DbSession
+):
+    """With an invitation link from a society. Gives no access until its administrator approves."""
+    return ProfileOut.model_validate(society_helpers.join(db, user, contact, request))
 
 
 @router.post("/society-admin", response_model=ProfileOut, status_code=status.HTTP_201_CREATED)
@@ -28,7 +47,7 @@ def onboard_society_admin(
 
 @router.post("/application", response_model=ApplicationOut, status_code=status.HTTP_201_CREATED)
 def apply(request: ApplicationCreate, user: CurrentUser, contact: ConfirmedContact, db: DbSession):
-    """A society or staffing agency asks to join. Gives no access until approved."""
+    """A staffing agency asks to join. Gives no access until approved. Societies are invited instead."""
     return ApplicationOut.model_validate(applications.submit(db, user, contact, request))
 
 

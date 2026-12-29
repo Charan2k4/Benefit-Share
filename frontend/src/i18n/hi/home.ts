@@ -2,6 +2,8 @@ import type { home as en } from '../en/home'
 
 export const home: Record<keyof typeof en, string> = {
   'home.greeting': 'नमस्ते, {name}',
+  'home.workerHint': 'इस महीने आपका काम और आपके पैसे',
+  'home.employerHint': 'इस महीने आपका घर',
   'home.nextActions': 'आगे क्या करना है',
   'home.needsYou': 'आज आपके ज़िम्मे',
   'home.todo': 'कृपया देख लें',
@@ -50,6 +52,7 @@ export const home: Record<keyof typeof en, string> = {
   'alerts.employer_salary_not_set': '{worker} का वेतन जोड़ें।',
   'alerts.employer_complete_profile': 'अपना पता जोड़ें ताकि कामगार आपका घर ढूँढ सकें।',
   'alerts.society_homes_waiting': 'इतने घर आपकी सोसाइटी से जुड़ना चाहते हैं: {count}',
+  'alerts.society_helpers_waiting': 'ऑफ़िस सहायक जो आपके जवाब का इंतज़ार कर रहे हैं: {count}',
   'alerts.society_checks_expired': 'इतनी पुलिस जाँच ख़त्म हो चुकी हैं: {count}',
   'alerts.society_workers_waiting': 'इतने कामगारों ने अभी आपके बुलावे का जवाब नहीं दिया: {count}',
   'alerts.society_checks_ending': 'इतनी पुलिस जाँच कुछ हफ़्तों में ख़त्म होंगी: {count}',
@@ -69,6 +72,7 @@ export const home: Record<keyof typeof en, string> = {
   'alerts.agency_add_workers': 'जिन कामगारों को आप काम दिलाते हैं, उन्हें जोड़ें।',
 
   'notifications.title': 'संदेश',
+  'notifications.hint': 'आपके खाते में क्या हुआ। संदेशों में रकम कभी नहीं होती।',
   'notifications.bellUnread': 'संदेश, {count} नए',
   'notifications.new': 'नया:',
   'notifications.none': 'अभी कोई संदेश नहीं',
@@ -108,6 +112,12 @@ export const home: Record<keyof typeof en, string> = {
   'notifications.record_answered': '{employer_name} ने पैसों के एक रिकॉर्ड पर आपको जवाब दिया।',
   'notifications.payment_to_confirm': '{household} आपके जवाब का इंतज़ार कर रहे हैं: क्या आपको पैसे मिले?',
   'notifications.phone_changed': 'आपका लॉग इन वाला मोबाइल नंबर बदला गया।',
+  'notifications.helper_ended': '{society} के ऑफ़िस में आपका काम खत्म हो गया है।',
+  'notifications.helper_rejected': '{society} ने आपको मंज़ूरी नहीं दी।',
+  'notifications.helper_approved': '{society} ने आपको मंज़ूरी दे दी है। अब आप शुरू कर सकते हैं।',
+  'notifications.helper_left': '{helper} अब आपके ऑफ़िस में मदद नहीं करते।',
+  'notifications.helper_joined': '{helper} ने आपका आमंत्रण इस्तेमाल किया है और आपके जवाब का इंतज़ार है।',
+  'notifications.account_reactivated': 'आपका खाता फिर से चालू है।',
   'notifications.application_approved': '{organisation} को मंज़ूरी मिल गई। अब आप शुरू कर सकते हैं।',
   'notifications.organisation_invited': '{organisation} आपको अपनी सूची में जोड़ना चाहते हैं।',
   'notifications.organisation_removed_you': '{organisation} ने आपको अपनी सूची से हटाया।',
@@ -165,6 +175,7 @@ export const home: Record<keyof typeof en, string> = {
   'notifications.volunteer_stopped': 'आप अब यहाँ वॉलंटियर नहीं हो सकते।',
 
   'profile.myProfile': 'मेरी प्रोफ़ाइल',
+  'profile.hint': 'आपका नाम, लॉग इन और संदेश',
   'profile.accountTitle': 'आपके बारे में',
   'profile.saved': 'सेव हो गया।',
 

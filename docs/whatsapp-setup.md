@@ -20,7 +20,7 @@ sent, because there is no Meta account.
 Every message also appears in the app. It is queued for WhatsApp only if the person has a confirmed number **and**
 switched WhatsApp on in the Profile. The backend sends it and stores what Meta reports: accepted, delivered, read or failed.
 "Accepted" is not shown as "delivered". The person sees the state under *Profile > Messages outside the app*. If sending fails, the message
-is still in the app. Society administrators and agencies get no WhatsApp messages.
+is still in the app. Society administrators, office helpers, agencies and operators get no WhatsApp messages.
 
 The texts name no amounts, no papers and no reasons, because a phone shows them on the locked screen. They say what happened and
 that the details are in the app.
@@ -32,14 +32,16 @@ is sent, and the app says that this is a test.
 
 ## Set it up
 
-1. <https://developers.facebook.com>: create an app of type *Business* and add **WhatsApp**. You need a Meta Business account
+With every click: [OWNER_MANUAL_COMPLETION_GUIDE.md](OWNER_MANUAL_COMPLETION_GUIDE.md#3-whatsapp-optional).
+
+1. <https://developers.facebook.com>: create an app with the use case *Connect with customers through WhatsApp*. You need a Meta Business account
    and a phone number that is not used in the WhatsApp app. Meta checks the business before it raises the limits.
 2. Collect the values for the backend:
 
 | Variable | Where |
 |---|---|
 | `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp > API Setup. Not the phone number itself |
-| `WHATSAPP_ACCESS_TOKEN` | A **permanent** token: Business Settings > System users > Generate token, permission `whatsapp_business_messaging`. The token on the API Setup page ends after a day |
+| `WHATSAPP_ACCESS_TOKEN` | A **permanent** token: Business Settings > System users > Generate token, permissions `whatsapp_business_messaging` and `whatsapp_business_management`; first assign the app and the WhatsApp account to this user. The token on the API Setup page ends after a day |
 | `WHATSAPP_APP_SECRET` | App settings > Basic |
 | `WHATSAPP_VERIFY_TOKEN` | A long random text you choose: `openssl rand -hex 24` |
 | `WHATSAPP_API_VERSION` | Leave as it is, unless Meta retires the version |

@@ -51,6 +51,7 @@ from app.models.salary import (
 from app.models.society import (
     Society,
     SocietyBuilding,
+    SocietyHelper,
     SocietyHomeWorker,
     SocietyHousehold,
     SocietyInvitation,
@@ -116,6 +117,7 @@ __all__ = [
     "ScheduleChangeRequest",
     "Society",
     "SocietyBuilding",
+    "SocietyHelper",
     "SocietyHomeWorker",
     "SocietyHousehold",
     "SocietyInvitation",

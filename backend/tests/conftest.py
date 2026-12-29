@@ -327,6 +327,68 @@ def society_admin(client, make_user, db, society) -> AppUser:
 
 
 @pytest.fixture
+def helper(client, make_user, society_admin) -> Callable[..., AppUser]:
+    """An office helper: invited, joined, and (unless approve=False) approved with these rights."""
+
+    def factory(*rights: str, approve: bool = True, by: AppUser | None = None, email: str | None = None) -> AppUser:
+        admin = by or society_admin
+        user = make_user(email)
+        wanted = {right: True for right in rights}
+        body = {"name": "Office Helper", "email": user.email, "rights": wanted}
+        invited = client.post("/api/v1/society/helpers", json=body, headers=admin.headers)
+        assert invited.status_code == 201, invited.text
+        token = invited.json()["invitation_url"].split("token=")[1]
+        joined = client.post(
+            "/api/v1/onboarding/society-helper",
+            json={**PROFILE_DEFAULTS, "full_name": "Office Helper", "invitation_token": token},
+            headers=user.headers,
+        )
+        assert joined.status_code == 201, joined.text
+        if approve:
+            answered = client.post(
+                f"/api/v1/society/helpers/{invited.json()['helper']['id']}/answer",
+                json={"accept": True, "rights": wanted},
+                headers=admin.headers,
+            )
+            assert answered.status_code == 200, answered.text
+        return user
+
+    return factory
+
+
+VOLUNTEER_OFFER = {
+    "contact_phone": "98765 43210",
+    "city": "Hyderabad",
+    "skills": ["ration_card"],
+    "times": ["weekday_evening"],
+}
+
+
+@pytest.fixture
+def volunteer(client, make_user) -> Callable[..., AppUser]:
+    """Somebody who joined only to help with papers. Not approved yet."""
+
+    def factory(**offer) -> AppUser:
+        user = make_user()
+        body = {"full_name": "Kiran Rao", "accept_terms": True, "offer": {**VOLUNTEER_OFFER, **offer}}
+        response = client.post("/api/v1/onboarding/volunteer", json=body, headers=user.headers)
+        assert response.status_code == 201, response.text
+        return user
+
+    return factory
+
+
+@pytest.fixture
+def operator(make_user, db) -> AppUser:
+    """Somebody of the BenefitShare team, made the only way there is: on the server."""
+    from app.services import operators
+
+    user = make_user(f"team-{uuid.uuid4().hex[:6]}@benefitshare.example")
+    operators.create(db, email=user.email, full_name="Asha Operator")
+    return user
+
+
+@pytest.fixture
 def clock(monkeypatch) -> Callable[..., datetime]:
     """Set the time of the application, in local time. Logins keep using the real time."""
     from app.core import dates

@@ -28,6 +28,8 @@ vi.mock('@/services/api', () => ({ api }))
 beforeEach(() => {
   vi.resetAllMocks()
   freezeToday()
+  sessionStorage.clear()
+  localStorage.clear()
 })
 afterEach(() => vi.useRealTimers())
 
@@ -73,9 +75,33 @@ const pension: SchemeDetail = {
 
 const auth = signedInAs('worker')
 
+const unanswered = Object.fromEntries(
+  [
+    'age',
+    'gender',
+    'monthly_income',
+    'family_income',
+    'high_earner',
+    'pays_income_tax',
+    'has_pf_esi',
+    'has_bank_account',
+    'has_eshram',
+    'has_ayushman',
+    'has_ration_card',
+    'has_gas',
+    'lives_in_city',
+    'owns_house',
+    'expecting',
+    'young_daughter',
+    'elder_70',
+  ].map((key) => [key, null]),
+) as unknown as Answers
+const first: Eligibility = { answers: unanswered, answered_at: null, income_in_app: 12_000 }
+
 // ---------------------------------------------------------------------------- the list
 describe('government schemes', () => {
   const showList = (...schemes: SchemeSummary[]) => {
+    api.eligibility.mockResolvedValue({ ...first, answers: { ...unanswered, age: 34, gender: 'woman' } })
     api.schemes.mockResolvedValue(schemes)
     return renderWithProviders(<SchemesPage />, { auth })
   }
@@ -102,12 +128,16 @@ describe('government schemes', () => {
       summary('d', 'Card', { match: 'have' }),
     )
     expect(await screen.findByText(/only a hint.*the government office decides/i)).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(expect.arrayContaining(['May suit you', 'Perhaps. Please check']))
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(expect.arrayContaining(['May be relevant to you', 'One more thing to check']))
     expect(screen.getByRole('link', { name: 'Change my answers' })).toBeInTheDocument()
-    const others = screen.getByText('Not for you right now (1)').closest('details')!
+    // Open questions are counted, and are not a "no".
+    expect(screen.getByText('You answered 2 of 17 questions.')).toBeInTheDocument()
+    expect(screen.getByText(/does not count as “no”/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Answer more questions' })).toHaveAttribute('href', '/worker/help/questions?more')
+    const others = screen.getByText('You may not meet the conditions (1)').closest('details')!
     expect(others).not.toHaveAttribute('open')
-    await user.click(screen.getByText('Not for you right now (1)'))
-    expect(within(others).getByText('It needs this: You are 18 to 40 years old')).toBeInTheDocument()
+    await user.click(screen.getByText('You may not meet the conditions (1)'))
+    expect(within(others).getByText('A listed condition: You are 18 to 40 years old')).toBeInTheDocument()
     expect(screen.getByText('You already have (1)')).toBeInTheDocument()
   })
 
@@ -124,6 +154,7 @@ describe('government schemes', () => {
 
   it('can be tried again after an error', async () => {
     const user = userEvent.setup()
+    api.eligibility.mockResolvedValue(first)
     api.schemes.mockRejectedValueOnce(new ApiError(503, 'unavailable', 'The server is busy.')).mockResolvedValue([summary('pension', 'Pension')])
     renderWithProviders(<SchemesPage />, { auth })
     expect(await screen.findByText('The server is busy.')).toBeInTheDocument()
@@ -134,32 +165,10 @@ describe('government schemes', () => {
 
 // ---------------------------------------------------------------------------- the questions
 describe('short questions', () => {
-  const unanswered = Object.fromEntries(
-    [
-      'age',
-      'gender',
-      'monthly_income',
-      'family_income',
-      'high_earner',
-      'pays_income_tax',
-      'has_pf_esi',
-      'has_bank_account',
-      'has_eshram',
-      'has_ayushman',
-      'has_ration_card',
-      'has_gas',
-      'lives_in_city',
-      'owns_house',
-      'expecting',
-      'young_daughter',
-      'elder_70',
-    ].map((key) => [key, null]),
-  ) as unknown as Answers
-  const first: Eligibility = { answers: unanswered, answered_at: null, income_in_app: 12_000 }
-
   const showQuestions = (saved: Eligibility = first) => {
     api.eligibility.mockResolvedValue(saved)
     api.saveAnswers.mockResolvedValue(saved)
+    if (!api.schemes.getMockImplementation()) api.schemes.mockResolvedValue([])
     return renderWithProviders(
       <Routes>
         <Route path="/worker/help/questions" element={<QuestionsPage />} />
@@ -172,25 +181,57 @@ describe('short questions', () => {
   /** A single tap: user-event would count quick clicks at the same place as a double click. */
   const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 
-  it('asks one question after the other and saves at the end', async () => {
-    const user = userEvent.setup()
+  const typeAndNext = async (label: string, value: string) => {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    tap('Next')
+  }
+  const NOT_SURE = 'Not sure / Skip this one'
+
+  it('counts every question once, from the first to the last, and saves after every answer', async () => {
     showQuestions()
-    await question(/how old are you/i)
-    expect(screen.getByText('Question 1 of 16')).toBeInTheDocument()
-    await user.type(screen.getByLabelText('In years'), '34{Enter}')
-    await question(/woman or a man/i)
+    const seen: string[] = []
+    const next = async (name: RegExp) => {
+      await question(name)
+      seen.push(screen.getByText(/^Question \d+ of \d+$/).textContent!)
+    }
+    await next(/how old are you/i)
+    await typeAndNext('In years', '34')
+    await next(/woman or a man/i)
     tap('Woman')
     // The salaries agreed in the app are a starting point.
-    await question(/how much do you earn/i)
+    await next(/how much do you earn/i)
     expect(screen.getByLabelText(/all homes together/i)).toHaveValue('12000')
     tap('Next')
-    for (const answer of ['Yes', 'No', 'No', 'I am not sure', 'Yes', 'No', 'No', 'No', 'Yes', 'No', 'Yes', 'No']) tap(answer)
-    await question(/whole family earn/i)
+    await next(/savings account/i)
+    tap('Yes')
+    await next(/income tax/i)
+    tap('No')
+    fireEvent.click(await screen.findByRole('button', { name: /^Continue \(/ }))
+    const rest: [RegExp, string][] = [
+      [/pf|esi/i, 'No'],
+      [/e-shram/i, NOT_SURE],
+      [/ration card/i, 'Yes'],
+      [/ayushman/i, 'No'],
+      [/70/, 'No'],
+      [/gas/i, 'No'],
+      [/daughter/i, 'Yes'],
+      [/child|pregnant|baby/i, 'No'],
+      [/city/i, 'Yes'],
+      [/house/i, 'No'],
+    ]
+    for (const [name, answer] of rest) {
+      await next(name)
+      tap(answer)
+    }
+    await next(/all of you earn/i)
     tap('Up to ₹3 lakh (about ₹25,000 a month)')
-
     expect(await screen.findByText('the list of schemes')).toBeInTheDocument()
-    expect(api.saveAnswers).toHaveBeenCalledTimes(1)
-    expect(api.saveAnswers).toHaveBeenCalledWith({
+
+    // 1, 2, 3, … without a gap and without the same number twice.
+    expect(seen.map((words) => Number(words.split(' ')[1]))).toEqual(seen.map((_, place) => place + 1))
+    expect(seen.at(-1)).toBe(`Question ${seen.length} of ${seen.length}`)
+    expect(api.saveAnswers).toHaveBeenCalledTimes(seen.length)
+    expect(api.saveAnswers).toHaveBeenLastCalledWith({
       ...unanswered,
       age: 34,
       gender: 'woman',
@@ -198,7 +239,7 @@ describe('short questions', () => {
       has_bank_account: true,
       pays_income_tax: false,
       has_pf_esi: false,
-      has_eshram: null,
+      has_eshram: null, // not sure stays open, it never becomes a "no"
       has_ration_card: true,
       has_ayushman: false,
       elder_70: false,
@@ -212,15 +253,75 @@ describe('short questions', () => {
     })
   })
 
+  const firstFive = async () => {
+    await question(/how old are you/i)
+    await typeAndNext('In years', '34')
+    await question(/woman or a man/i)
+    tap('Woman')
+    await question(/how much do you earn/i)
+    tap(NOT_SURE)
+    await question(/savings account/i)
+    tap('Yes')
+    await question(/income tax/i)
+    tap('No')
+  }
+
+  it('shows a first result after five questions, and says that open questions are not a “no”', async () => {
+    api.schemes.mockResolvedValue([summary('a', 'Good one', { match: 'suits' }), summary('b', 'Perhaps', { match: 'maybe' }), summary('c', 'Not now', { match: 'not_now' })])
+    showQuestions()
+    await firstFive()
+    expect(await screen.findByRole('heading', { name: 'Your first result' })).toBeInTheDocument()
+    expect(await screen.findByText('Good one')).toBeInTheDocument()
+    expect(screen.getByText('This scheme may be relevant to you.')).toBeInTheDocument()
+    expect(screen.getByText('You may need to check one more requirement.')).toBeInTheDocument()
+    expect(screen.queryByText('Not now')).not.toBeInTheDocument()
+    // Four answers and one "not sure".
+    expect(screen.getByText('It is based on 4 questions only.')).toBeInTheDocument()
+    expect(screen.getByText(/does not count as “no”/i)).toBeInTheDocument()
+    tap('See the schemes now')
+    expect(await screen.findByText('the list of schemes')).toBeInTheDocument()
+    expect(api.saveAnswers).toHaveBeenLastCalledWith(expect.objectContaining({ monthly_income: null, has_pf_esi: null, family_income: null }))
+  })
+
+  it('continues at the same question after a refresh, and still shows the first result', async () => {
+    api.schemes.mockResolvedValue([])
+    const { unmount } = showQuestions()
+    await question(/how old are you/i)
+    await typeAndNext('In years', '34')
+    await question(/woman or a man/i)
+    unmount()
+    showQuestions({ ...first, answers: { ...unanswered, age: 34 }, answered_at: '2026-12-15T06:00:00Z' })
+    await question(/woman or a man/i)
+    tap('Woman')
+    await question(/how much do you earn/i)
+    tap(NOT_SURE)
+    await question(/savings account/i)
+    tap('Yes')
+    await question(/income tax/i)
+    tap('No')
+    expect(await screen.findByRole('heading', { name: 'Your first result' })).toBeInTheDocument()
+  })
+
+  it('says why it asks about money', async () => {
+    showQuestions()
+    await question(/how old are you/i)
+    expect(screen.queryByText(/helps us check which schemes/i)).not.toBeInTheDocument()
+    tap(NOT_SURE)
+    await question(/woman or a man/i)
+    tap('Woman')
+    await question(/how much do you earn/i)
+    expect(screen.getByText(/helps us check which schemes may be relevant to you. you can skip/i)).toBeInTheDocument()
+  })
+
   it('does not take the second tap of a double tap as the next answer', async () => {
     const user = userEvent.setup()
     showQuestions()
     await question(/how old are you/i)
-    tap('I am not sure')
+    tap(NOT_SURE)
     await question(/woman or a man/i)
     await user.dblClick(screen.getByRole('button', { name: 'Woman' }))
     await question(/how much do you earn/i)
-    tap('I am not sure')
+    tap(NOT_SURE)
     await question(/savings account/i)
     await user.dblClick(screen.getByRole('button', { name: 'Yes' }))
     expect(await question(/income tax/i)).toBeInTheDocument()
@@ -233,13 +334,13 @@ describe('short questions', () => {
     await user.type(screen.getByLabelText('In years'), '7')
     tap('Next')
     expect(screen.getByText('Enter an age from 14 to 100.')).toBeInTheDocument()
-    expect(screen.getByText('Question 1 of 16')).toBeInTheDocument()
+    expect(screen.getByText('Question 1 of 17')).toBeInTheDocument()
   })
 
   it('goes back one question and still knows the answer', async () => {
     showQuestions()
     await question(/how old are you/i)
-    tap('I am not sure')
+    tap(NOT_SURE)
     await question(/woman or a man/i)
     tap('Man')
     await question(/how much do you earn/i)
@@ -261,12 +362,15 @@ describe('short questions', () => {
     expect(api.saveAnswers).toHaveBeenCalledWith({ ...unanswered, age: 41, has_gas: true })
   })
 
-  it('stays on the last question and shows the reason when saving fails', async () => {
+  it('stays and shows the reason when saving fails', async () => {
     showQuestions({ ...first, answered_at: '2026-12-01T10:00:00Z' })
     api.saveAnswers.mockRejectedValue(new ApiError(0, 'network_error', 'No connection.'))
     await question(/how old are you/i)
-    tap('Save and see the schemes')
+    tap(NOT_SURE)
     expect(await screen.findByText('No connection.')).toBeInTheDocument()
+    tap('Save and see the schemes')
+    await waitFor(() => expect(api.saveAnswers).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('Your last answer is not saved yet')).toBeInTheDocument()
     expect(screen.queryByText('the list of schemes')).not.toBeInTheDocument()
   })
 

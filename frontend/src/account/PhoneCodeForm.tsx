@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuthAction } from '@/account/useAuthAction'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
+import { Disclosure } from '@/components/ui/Disclosure'
 import { TextField } from '@/components/ui/Field'
 import { PhoneField } from '@/components/ui/PhoneField'
 import { useI18n } from '@/contexts/I18nContext'
@@ -18,13 +19,18 @@ interface PhoneCodeFormProps {
   /** Called after Supabase accepted the code. */
   onVerified: () => void | Promise<void>
   onCancel?: () => void
+  /** Tells the page when the code step opens (the number) or closes (null), so that it can change its title. */
+  onStep?: (sentTo: string | null) => void
 }
+
+/** After this many wrong codes in a row we explain what else to do. */
+const MANY_WRONG_CODES = 3
 
 /**
  * Step 1: the mobile number. Step 2: the code from the SMS. The number counts
  * as the user's own only after Supabase accepted the code.
  */
-export function PhoneCodeForm({ purpose, initialPhone, onVerified, onCancel }: PhoneCodeFormProps) {
+export function PhoneCodeForm({ purpose, initialPhone, onVerified, onCancel, onStep }: PhoneCodeFormProps) {
   const { t } = useI18n()
   const [value, setValue] = useState(() => splitPhone(codeRequests.pending(purpose) ?? initialPhone))
   const [sentTo, setSentTo] = useState<string | null>(() => codeRequests.pending(purpose))
@@ -33,7 +39,10 @@ export function PhoneCodeForm({ purpose, initialPhone, onVerified, onCancel }: P
   const [codeError, setCodeError] = useState<string>()
   const [sentAgain, setSentAgain] = useState(false)
   const [wait, setWait] = useState(() => (sentTo ? codeRequests.waitSeconds(sentTo) : 0))
-  const { busy, error, clear, run } = useAuthAction()
+  const [failed, setFailed] = useState(0)
+  const { busy, error, code: errorCode, clear, run } = useAuthAction()
+
+  useEffect(() => onStep?.(sentTo), [sentTo, onStep])
 
   useEffect(() => {
     if (!sentTo) return
@@ -73,7 +82,10 @@ export function PhoneCodeForm({ purpose, initialPhone, onVerified, onCancel }: P
     }
     setCodeError(undefined)
     setSentAgain(false)
-    if (!(await run(() => (purpose === 'login' ? verifyPhoneCode(sentTo, entered) : verifyPhoneChange(sentTo, entered))))) return
+    if (!(await run(() => (purpose === 'login' ? verifyPhoneCode(sentTo, entered) : verifyPhoneChange(sentTo, entered))))) {
+      setFailed((count) => count + 1)
+      return
+    }
     codeRequests.clear()
     await onVerified()
   }
@@ -89,7 +101,10 @@ export function PhoneCodeForm({ purpose, initialPhone, onVerified, onCancel }: P
   const resend = async () => {
     if (!sentTo) return
     setSentAgain(false)
-    if (await send(sentTo)) setSentAgain(true)
+    if (!(await send(sentTo))) return
+    setSentAgain(true)
+    setFailed(0)
+    setCode('')
   }
 
   const useOtherNumber = () => {
@@ -103,11 +118,11 @@ export function PhoneCodeForm({ purpose, initialPhone, onVerified, onCancel }: P
   if (!sentTo) {
     return (
       <form onSubmit={submitNumber} noValidate className="space-y-5">
-        <PhoneField label={t(purpose === 'login' ? 'phone.label' : 'phone.newLabel')} hint={t('phone.hint')} error={numberError} value={value} onChange={setValue} />
+        <PhoneField label={t(purpose === 'login' ? 'phone.label' : 'phone.newLabel')} hint={purpose === 'login' ? undefined : t('phone.hint')} error={numberError} value={value} onChange={setValue} />
         {error && <Alert tone="error">{error}</Alert>}
         <div className="flex flex-wrap gap-3">
           <Button type="submit" size="lg" className="w-full sm:w-auto sm:flex-1" loading={busy}>
-            {t('phone.sendCode')}
+            {t(purpose === 'login' ? 'login.withPhone' : 'phone.sendCode')}
           </Button>
           {onCancel && (
             <Button variant="secondary" size="lg" className="w-full sm:w-auto" onClick={onCancel} disabled={busy}>
@@ -144,6 +159,11 @@ export function PhoneCodeForm({ purpose, initialPhone, onVerified, onCancel }: P
         className="min-h-16 text-center text-3xl font-semibold tracking-[0.4em]"
       />
       {error && <Alert tone="error">{error}</Alert>}
+      {errorCode === 'code_wrong' && failed >= MANY_WRONG_CODES && (
+        <Alert tone="warning" title={t('phone.manyWrong')}>
+          {t('phone.manyWrongHint')}
+        </Alert>
+      )}
       {numberError && <Alert tone="warning">{numberError}</Alert>}
       {sentAgain && !error && <Alert tone="success">{t('phone.resent')}</Alert>}
       <Button type="submit" size="lg" className="w-full" loading={busy}>
@@ -161,6 +181,13 @@ export function PhoneCodeForm({ purpose, initialPhone, onVerified, onCancel }: P
           {t('phone.changeNumber')}
         </button>
       </div>
+      <Disclosure title={t('phone.notArrived')}>
+        <ul className="list-disc space-y-2 pl-6">
+          <li>{t('phone.notArrived1')}</li>
+          <li>{t('phone.notArrived2')}</li>
+          <li>{t('phone.notArrived3')}</li>
+        </ul>
+      </Disclosure>
     </form>
   )
 }

@@ -4,11 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '@/App'
+import { ApiError } from '@/services/apiClient'
 import { AuthServiceError } from '@/services/authService'
 import { makeProfile } from '@/test/fixtures'
-import { authState, renderWithProviders } from '@/test/render'
+import { authState, renderWithProviders, signedInAs } from '@/test/render'
 import type { OrganisationApplication, RecoveryRequest } from '@/types/api'
 import { RESEND_SECONDS } from '@/utils/codeRequests'
+import { inviteStorage } from '@/utils/inviteStorage'
 import { accountChoice } from '@/utils/remember'
 
 const authService = vi.hoisted(() => ({
@@ -32,6 +34,8 @@ const api = vi.hoisted(() => ({
   health: vi.fn(async () => ({ status: 'ok' })),
   onboard: vi.fn(),
   onboardSocietyAdmin: vi.fn(),
+  onboardHelper: vi.fn(),
+  onboardVolunteer: vi.fn(),
   checkInvitation: vi.fn(),
   applyToJoin: vi.fn(),
   withdrawApplication: vi.fn(),
@@ -61,29 +65,88 @@ describe('first visit', () => {
     expect(document.documentElement.lang).toBe('hi')
   })
 
-  it('then asks who you are, and everybody continues with the mobile number', async () => {
-    const user = userEvent.setup()
+  it('then asks who you are, and says what BenefitShare is not', () => {
     open('/')
     expect(screen.getByRole('link', { name: /i work in homes/i })).toHaveAttribute('href', '/login?for=worker')
     expect(screen.getByRole('link', { name: /someone works in my home/i })).toHaveAttribute('href', '/login?for=employer')
-    await user.click(screen.getByRole('link', { name: /society or a staffing agency/i }))
-    expect(screen.getByRole('heading', { name: 'Societies and staffing agencies' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /society or staffing agency/i })).toHaveAttribute('href', '/login?for=organisation')
+    expect(screen.getByText(/not a government service/i)).toBeInTheDocument()
+    // The team has its own login page, but the first page does not point to it.
+    expect(screen.queryByRole('link', { name: /team/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('the answer on the first page decides how somebody logs in', () => {
+  it('workers see only the mobile number, and one button', () => {
+    open('/login?for=worker')
     expect(screen.getByLabelText(/your mobile number/i)).toBeInTheDocument()
-    // Email and password stay as the second way.
-    await user.click(screen.getByRole('button', { name: 'Email' }))
+    expect(screen.getByRole('button', { name: 'I log in with my mobile number' })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/email|password/i)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['employer', 'Log in to your household account'],
+    ['organisation', 'Societies and staffing agencies'],
+    ['volunteer', 'Log in as a volunteer'],
+    ['operator', 'BenefitShare team'],
+  ])('%s: only email and password', (who, title) => {
+    open(`/login?for=${who}`)
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
+    expect(screen.getByLabelText(/^email/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/^password/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/mobile number/i)).not.toBeInTheDocument()
+  })
+
+  it('nobody can join as the team', () => {
+    open('/login?for=operator')
+    expect(screen.queryByRole('link', { name: 'Join' })).not.toBeInTheDocument()
+    expect(screen.getByText(/nobody can join here/i)).toBeInTheDocument()
+  })
+
+  it('asks who you are when nobody has said it yet', () => {
+    open('/login')
+    expect(screen.getByRole('heading', { name: /who are you/i })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/mobile number|email/i)).not.toBeInTheDocument()
+  })
+
+  it('households that joined with a number before still get in', async () => {
+    const user = userEvent.setup()
+    open('/forgot-password?for=employer')
+    await user.click(screen.getByRole('link', { name: /mobile number/i }))
+    expect(await screen.findByRole('button', { name: 'I log in with my mobile number' })).toBeInTheDocument()
+  })
+})
+
+describe('one login has one role', () => {
+  it.each([
+    ['/login?for=worker', 'employer', 'Employer'],
+    ['/login?for=organisation', 'worker', 'Worker'],
+    ['/register?as=staffing_agency', 'employer', 'Employer'],
+  ] as const)('%s with an account of another kind says which role it has', async (route, role, name) => {
+    open(route, signedInAs(role))
+    expect(await screen.findByRole('heading', { name: 'You already have an account' })).toBeInTheDocument()
+    expect(screen.getByText(`The role of this login is: ${name}.`)).toBeInTheDocument()
+    expect(screen.getByText(/do not change or add roles/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /log out and use another login/i })).toBeInTheDocument()
+  })
+
+  it('an employer who opens an invitation is not turned into an administrator', async () => {
+    api.checkInvitation.mockResolvedValue({ valid: true, society_name: 'Green Meadows', invited_email: 'invited@example.com', invited_name: null, expires_at: '' })
+    open('/register/society?token=good-token-00000000000000', signedInAs('employer'))
+    expect(await screen.findByRole('heading', { name: 'You already have an account' })).toBeInTheDocument()
+    expect(api.onboardSocietyAdmin).not.toHaveBeenCalled()
   })
 })
 
 describe('mobile number login', () => {
   const enterNumber = async (user: ReturnType<typeof userEvent.setup>, number: string) => {
     await user.type(screen.getByLabelText(/your mobile number/i), number)
-    await user.click(screen.getByRole('button', { name: /send me the code/i }))
+    await user.click(screen.getByRole('button', { name: /send me the code|log in with my mobile number/i }))
   }
 
   it('sends a code to the full number and logs in as soon as 6 digits are typed', async () => {
     const user = userEvent.setup()
-    open('/login')
+    open('/login?for=worker')
     await enterNumber(user, '098765 43210')
     expect(authService.sendPhoneCode).toHaveBeenCalledWith('+919876543210')
     expect(await screen.findByText('+91 98765 43210')).toBeInTheDocument()
@@ -94,7 +157,7 @@ describe('mobile number login', () => {
 
   it('refuses numbers that cannot receive an SMS', async () => {
     const user = userEvent.setup()
-    open('/login')
+    open('/login?for=worker')
     await enterNumber(user, '12345')
     expect(await screen.findByText(/mobile number with 10 digits/i)).toBeInTheDocument()
     expect(authService.sendPhoneCode).not.toHaveBeenCalled()
@@ -102,7 +165,7 @@ describe('mobile number login', () => {
 
   it('accepts other countries', async () => {
     const user = userEvent.setup()
-    open('/login')
+    open('/login?for=worker')
     await user.selectOptions(screen.getByLabelText(/country/i), '+977')
     await enterNumber(user, '9812345678')
     expect(authService.sendPhoneCode).toHaveBeenCalledWith('+9779812345678')
@@ -111,7 +174,7 @@ describe('mobile number login', () => {
   it('explains a wrong or old code and lets the user try again', async () => {
     authService.verifyPhoneCode.mockRejectedValueOnce(new AuthServiceError('code_wrong'))
     const user = userEvent.setup()
-    open('/login')
+    open('/login?for=worker')
     await enterNumber(user, '9876543210')
     await user.type(await screen.findByLabelText(/code from the sms/i), '000000')
     expect(await screen.findByText(/not correct, or it is too old/i)).toBeInTheDocument()
@@ -120,10 +183,26 @@ describe('mobile number login', () => {
     await waitFor(() => expect(authService.verifyPhoneCode).toHaveBeenLastCalledWith('+919876543210', '123456'))
   })
 
+  it('says what else to do after several wrong codes, and when no SMS comes', async () => {
+    authService.verifyPhoneCode.mockRejectedValue(new AuthServiceError('code_wrong'))
+    const user = userEvent.setup()
+    open('/login?for=worker')
+    await enterNumber(user, '9876543210')
+    expect(await screen.findByRole('heading', { name: 'Check your SMS' })).toBeInTheDocument()
+    expect(screen.getByText('The SMS did not come')).toBeInTheDocument()
+    for (const code of ['111111', '222222', '333333']) {
+      expect(screen.queryByText(/still does not work/i)).not.toBeInTheDocument()
+      await user.clear(screen.getByLabelText(/code from the sms/i))
+      await user.type(screen.getByLabelText(/code from the sms/i), code)
+      await waitFor(() => expect(authService.verifyPhoneCode).toHaveBeenLastCalledWith('+919876543210', code))
+    }
+    expect(await screen.findByText(/still does not work/i)).toBeInTheDocument()
+  })
+
   it('allows a new code only after the pause', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    open('/login')
+    open('/login?for=worker')
     await enterNumber(user, '9876543210')
     expect(await screen.findByText(/new code in \d+ seconds/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /send a new code/i })).not.toBeInTheDocument()
@@ -135,11 +214,11 @@ describe('mobile number login', () => {
 
   it('keeps waiting for the code when the page is loaded again', async () => {
     const user = userEvent.setup()
-    const first = open('/login')
+    const first = open('/login?for=worker')
     await enterNumber(user, '9876543210')
     await screen.findByLabelText(/code from the sms/i)
     first.unmount()
-    open('/login')
+    open('/login?for=worker')
     expect(screen.getByLabelText(/code from the sms/i)).toBeInTheDocument()
     expect(authService.sendPhoneCode).toHaveBeenCalledTimes(1)
   })
@@ -147,7 +226,7 @@ describe('mobile number login', () => {
   it('says so when SMS login is not switched on', async () => {
     authService.sendPhoneCode.mockRejectedValue(new AuthServiceError('sms_unavailable'))
     const user = userEvent.setup()
-    open('/login')
+    open('/login?for=worker')
     await enterNumber(user, '9876543210')
     expect(await screen.findByText(/not switched on yet/i)).toBeInTheDocument()
     expect(screen.queryByLabelText(/code from the sms/i)).not.toBeInTheDocument()
@@ -155,7 +234,7 @@ describe('mobile number login', () => {
 
   it('helps people who lost their number', async () => {
     const user = userEvent.setup()
-    open('/login')
+    open('/login?for=worker')
     await user.click(screen.getByRole('link', { name: /do not have my old number/i }))
     await user.type(await screen.findByLabelText(/^email/i), 'lakshmi@example.com')
     await user.click(screen.getByRole('button', { name: /send me a login link/i }))
@@ -168,7 +247,7 @@ describe('mobile number login', () => {
 describe('email login', () => {
   const logIn = async (email = 'someone@example.com') => {
     const user = userEvent.setup()
-    open('/login?with=email')
+    open('/login?for=employer')
     await user.type(screen.getByLabelText(/^email/i), email)
     await user.type(screen.getByLabelText(/^password/i), 'secret123')
     await user.click(screen.getByRole('button', { name: 'Log in' }))
@@ -226,7 +305,7 @@ describe('registration with an email', () => {
     await user.type(screen.getByLabelText(/^email/i), values.email)
     await user.type(screen.getByLabelText(/^password/i), values.password)
     await user.type(screen.getByLabelText(/type the password again/i), values.confirm)
-    await user.click(screen.getByRole('button', { name: /create an account/i }))
+    await user.click(screen.getByRole('button', { name: 'Join' }))
   }
 
   it('shows every kind of account; workers join with their mobile number', () => {
@@ -246,7 +325,14 @@ describe('registration with an email', () => {
     expect(authService.signUp).not.toHaveBeenCalled()
   })
 
-  it.each(['employer', 'society', 'staffing_agency'])('registers a %s and asks to open the email', async (type) => {
+  it('a society cannot join on its own: the page explains the invitation', () => {
+    open('/register?as=society')
+    expect(screen.getByText(/only with an invitation/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/email|password/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Join' })).not.toBeInTheDocument()
+  })
+
+  it.each(['employer', 'volunteer', 'staffing_agency'])('registers a %s and asks to open the email', async (type) => {
     const user = userEvent.setup()
     open(`/register?as=${type}`)
     await fill(user)
@@ -306,7 +392,7 @@ describe('onboarding', () => {
     expect(screen.getByRole('heading', { name: /verify your mobile number/i })).toBeInTheDocument()
     expect(screen.queryByLabelText(/what is your name/i)).not.toBeInTheDocument()
     await user.type(screen.getByLabelText(/^mobile number/i), '9876543210')
-    await user.click(screen.getByRole('button', { name: /send me the code/i }))
+    await user.click(screen.getByRole('button', { name: /send me the code|log in with my mobile number/i }))
     await user.type(await screen.findByLabelText(/code from the sms/i), '123456')
     await waitFor(() => expect(auth.refreshProfile).toHaveBeenCalled())
     expect(authService.verifyPhoneChange).toHaveBeenCalledWith('+919876543210', '123456')
@@ -323,11 +409,34 @@ describe('onboarding', () => {
     await waitFor(() => expect(api.onboard).toHaveBeenCalledWith(expect.objectContaining({ account_type: 'employer', full_name: 'Ravi Kumar', phone: null, accept_terms: true })))
   })
 
-  it('does not ask an employer for the number that was just verified', () => {
+  it('an employer needs an email: a mobile number alone opens no household account', async () => {
     accountChoice.save('employer')
-    open('/onboarding', newWorker())
-    expect(screen.getByText(/\+91 98765 43210 is verified/i)).toBeInTheDocument()
-    expect(screen.queryByLabelText(/phone number/i)).not.toBeInTheDocument()
+    const auth = newWorker()
+    const user = userEvent.setup()
+    open('/onboarding', auth)
+    expect(screen.getByRole('heading', { name: /needs an email/i })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/what is your name/i)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Join with an email' }))
+    expect(auth.signOut).toHaveBeenCalled()
+    expect(api.onboard).not.toHaveBeenCalled()
+  })
+
+  it('a volunteer sends an application and is asked who they are first', async () => {
+    const created = makeProfile('volunteer')
+    api.onboardVolunteer.mockResolvedValue(created)
+    const auth = newEmailUser({ signupHints: { full_name: 'Farida Khan', requested_account_type: 'volunteer' } })
+    const user = userEvent.setup()
+    open('/onboarding', auth)
+    expect(screen.getByText(/reviews this before you see any request/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/what is your name/i)).toHaveValue('Farida Khan')
+    await user.click(screen.getByRole('button', { name: 'Offer my help' }))
+    expect(api.onboardVolunteer).not.toHaveBeenCalled()
+  })
+
+  it('without an invitation a society only reads how to get one', () => {
+    open('/onboarding', newEmailUser({ signupHints: { requested_account_type: 'society' } }))
+    expect(screen.getByText(/only with an invitation/i)).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
   it('a role claimed in the login metadata never opens an account by itself', () => {
@@ -345,10 +454,10 @@ describe('onboarding', () => {
     await user.type(screen.getByLabelText(/^city/i), 'Hyderabad')
     await user.type(screen.getByLabelText(/areas you serve/i), 'Madhapur, , Kondapur')
     await user.type(screen.getByLabelText(/gst number/i), 'wrong')
-    await user.click(screen.getByRole('button', { name: /ask to join/i }))
+    await user.click(screen.getByRole('button', { name: /send application/i }))
     expect(await screen.findByText(/a gst number has 15/i)).toBeInTheDocument()
     await user.clear(screen.getByLabelText(/gst number/i))
-    await user.click(screen.getByRole('button', { name: /ask to join/i }))
+    await user.click(screen.getByRole('button', { name: /send application/i }))
     await waitFor(() => expect(auth.refreshProfile).toHaveBeenCalled())
     expect(api.applyToJoin).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'staffing_agency', organisation_name: 'Helping Hands', contact_phone: '9812300000', service_areas: ['Madhapur', 'Kondapur'], gst_number: null }),
@@ -358,34 +467,36 @@ describe('onboarding', () => {
 
   const application: OrganisationApplication = {
     id: 'app-1',
-    kind: 'society',
+    kind: 'staffing_agency',
     status: 'pending',
-    organisation_name: 'Green Meadows',
+    organisation_name: 'Helping Hands',
     city: 'Hyderabad',
     decision_note: null,
     created_at: '2026-12-01T10:00:00Z',
     decided_at: null,
   }
 
-  it('shows that a society is waiting for approval, and lets it take the request back', async () => {
+  it('shows that an agency is waiting for review, and lets it take the request back', async () => {
     api.withdrawApplication.mockResolvedValue(undefined)
     const auth = newEmailUser({ application })
     const user = userEvent.setup()
     open('/onboarding', auth)
-    expect(screen.getByRole('heading', { name: /checking your details/i })).toBeInTheDocument()
-    expect(screen.getByText(/green meadows/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Your application' })).toBeInTheDocument()
+    expect(screen.getByText('Your application is waiting for review.')).toBeInTheDocument()
+    expect(screen.getByText('Pending review')).toBeInTheDocument()
+    expect(screen.getByText('Helping Hands')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /check again/i }))
     expect(auth.refreshProfile).toHaveBeenCalledTimes(1)
     await user.click(screen.getByRole('button', { name: /take back my request/i }))
     await waitFor(() => expect(api.withdrawApplication).toHaveBeenCalled())
   })
 
-  it('explains why a society was not approved and offers the form again', () => {
+  it('explains why an agency was not approved and offers the form again', () => {
     const rejected = { ...application, status: 'rejected' as const, decision_note: 'Please send the registration number.' }
-    open('/onboarding', newEmailUser({ application: rejected, signupHints: { requested_account_type: 'society' } }))
-    expect(screen.getByText(/could not approve green meadows/i)).toBeInTheDocument()
+    open('/onboarding', newEmailUser({ application: rejected, signupHints: { requested_account_type: 'staffing_agency' } }))
+    expect(screen.getByText(/could not approve helping hands/i)).toBeInTheDocument()
     expect(screen.getByText(/registration number/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/society name/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/company name/i)).toBeInTheDocument()
   })
 
   it('a worker with a new number can ask for the old account', async () => {
@@ -412,7 +523,7 @@ describe('onboarding', () => {
   })
 
   it('uses a stored invitation to create a society administrator', async () => {
-    localStorage.setItem('benefitshare.invitation', 'invite-token-123456789012345')
+    inviteStorage.save('invite-token-123456789012345', 'administrator')
     api.checkInvitation.mockResolvedValue({ valid: true, society_name: 'Green Meadows', invited_email: 'a@example.com', expires_at: '' })
     api.onboardSocietyAdmin.mockResolvedValue(makeProfile('society_admin'))
     const user = userEvent.setup()
@@ -421,11 +532,43 @@ describe('onboarding', () => {
     await agree(user)
     await user.click(screen.getByRole('button', { name: /continue/i }))
     await waitFor(() => expect(api.onboardSocietyAdmin).toHaveBeenCalledWith(expect.objectContaining({ invitation_token: 'invite-token-123456789012345' })))
-    expect(localStorage.getItem('benefitshare.invitation')).toBeNull()
+    expect(inviteStorage.read()).toBeNull()
+  })
+
+  it('uses a stored invitation for an office helper', async () => {
+    inviteStorage.save('invite-token-123456789012345', 'office_helper')
+    api.checkInvitation.mockResolvedValue({ valid: true, society_name: 'Green Meadows', invited_email: 'a@example.com', invited_name: 'Kiran', expires_at: '' })
+    api.onboardHelper.mockResolvedValue(makeProfile('society_helper'))
+    const user = userEvent.setup()
+    open('/onboarding', newEmailUser({ signupHints: { full_name: 'Kiran' } }))
+    expect(await screen.findByText(/administrator still has to approve you/i)).toBeInTheDocument()
+    await agree(user)
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    await waitFor(() => expect(api.onboardHelper).toHaveBeenCalledWith(expect.objectContaining({ invitation_token: 'invite-token-123456789012345' })))
+    expect(api.onboardSocietyAdmin).not.toHaveBeenCalled()
+  })
+
+  it('an invitation for another email opens nothing', async () => {
+    inviteStorage.save('invite-token-123456789012345', 'administrator')
+    api.checkInvitation.mockResolvedValue({ valid: true, society_name: 'Green Meadows', invited_email: 'other@example.com', invited_name: null, expires_at: '' })
+    open('/onboarding', newEmailUser())
+    expect(await screen.findByText('This invitation is for other@example.com')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /i agree/i })).not.toBeInTheDocument()
   })
 })
 
 describe('society invitation link', () => {
+  it.each([
+    ['invitation_used', 'This invitation was already used. Log in with the invited email.'],
+    ['invitation_expired', 'This invitation link is too old.'],
+    ['invitation_revoked', 'This invitation was taken back.'],
+  ])('says why a link does not work: %s', async (code, words) => {
+    api.checkInvitation.mockRejectedValue(new ApiError(410, code, words))
+    open('/register/society?token=some-token-0000000000000')
+    expect(await screen.findByText(words)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^password/i)).not.toBeInTheDocument()
+  })
+
   it('refuses a missing or old invitation', async () => {
     api.checkInvitation.mockRejectedValue(new Error('invalid'))
     open('/register/society?token=bad-token-000000000000000')
@@ -440,9 +583,9 @@ describe('society invitation link', () => {
     expect(await screen.findByDisplayValue('invited@example.com')).toBeDisabled()
     await user.type(screen.getByLabelText(/^password/i), 'secret123')
     await user.type(screen.getByLabelText(/type the password again/i), 'secret123')
-    await user.click(screen.getByRole('button', { name: /create an account/i }))
+    await user.click(screen.getByRole('button', { name: 'Join' }))
     await waitFor(() => expect(authService.signUp).toHaveBeenCalledWith(expect.objectContaining({ email: 'invited@example.com', requestedAccountType: 'society_admin' })))
-    expect(localStorage.getItem('benefitshare.invitation')).toBe('good-token-00000000000000')
+    expect(inviteStorage.read()).toEqual({ token: 'good-token-00000000000000', kind: 'administrator' })
   })
 })
 

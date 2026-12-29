@@ -9,29 +9,37 @@ export function AccountLinks() {
   const { t } = useI18n()
   const { role } = useAuth()
   if (!role) return null
+  const volunteering = role === 'volunteer' ? null : volunteerPath(role)
   return (
     <RowList>
-      <li>
-        <RowLink to={numbersPath(role)} title={t('numbers.title')}>
-          {t('numbers.link')}
-        </RowLink>
-      </li>
-      <li>
-        <RowLink to={volunteerPath(role)} title={t('volunteer.title')}>
-          {t('volunteer.hint')}
-        </RowLink>
-      </li>
+      {role !== 'society_helper' && role !== 'operator' && (
+        <li>
+          <RowLink to={numbersPath(role)} title={t('numbers.title')}>
+            {t('numbers.link')}
+          </RowLink>
+        </li>
+      )}
+      {volunteering && (
+        <li>
+          <RowLink to={volunteering} title={t('volunteer.title')}>
+            {t('volunteer.hint')}
+          </RowLink>
+        </li>
+      )}
       <li>
         <RowLink to="/privacy" title={t('legal.privacy')} />
       </li>
       <li>
         <RowLink to="/terms" title={t('legal.terms')} />
       </li>
-      <li>
-        <RowLink to={closeAccountPath(role)} title={t('closing.link')}>
-          {t('closing.linkHint')}
-        </RowLink>
-      </li>
+      {/* Accounts of the BenefitShare team end on the server (cli.py stop-operator). */}
+      {role !== 'operator' && (
+        <li>
+          <RowLink to={closeAccountPath(role)} title={t('closing.link')}>
+            {t('closing.linkHint')}
+          </RowLink>
+        </li>
+      )}
     </RowList>
   )
 }

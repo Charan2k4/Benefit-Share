@@ -277,6 +277,15 @@ def create_auth_app(engine: Engine) -> FastAPI:
         key = ECAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
         return {"keys": [{**key, "kid": "e2e", "alg": "ES256", "use": "sig"}]}
 
+    @app.post("/test/login")
+    async def add_user(request: Request) -> dict:
+        """Like "Add user" in the Supabase Dashboard: a confirmed login without an email."""
+        body = await request.json()
+        user_id = str(uuid.uuid4())
+        save(user_id, email=body["email"].lower(), email_confirmed_at=datetime.now(UTC))
+        logins[user_id] = Login(password=body["password"])
+        return {"id": user_id}
+
     @app.get("/test/inbox")
     async def read_inbox(email: str) -> list[dict]:
         return inbox.get(email.lower(), [])

@@ -14,6 +14,7 @@ is enforced on the server no matter what the frontend does.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Annotated
 
@@ -22,14 +23,15 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.constants import AccountStatus, Role
+from app.core.constants import AccountStatus, HelperRight, Role
 from app.core.database import get_db
 from app.core.errors import AuthenticationError, PermissionDeniedError
 from app.core.security import AuthenticatedUser, TokenVerifier
-from app.models import Profile
+from app.integrations.supabase_admin import SupabaseAdmin
+from app.models import Profile, Society
 from app.repositories.auth_users import AuthContact, AuthUserRepository
 from app.repositories.profiles import ProfileRepository
-from app.services import demo_access
+from app.services import demo_access, societies, society_helpers
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -93,6 +95,50 @@ WorkerProfileDep = Annotated[Profile, Depends(require_roles(Role.WORKER))]
 EmployerProfileDep = Annotated[Profile, Depends(require_roles(Role.EMPLOYER))]
 SocietyAdminProfileDep = Annotated[Profile, Depends(require_roles(Role.SOCIETY_ADMIN))]
 AgencyProfileDep = Annotated[Profile, Depends(require_roles(Role.STAFFING_AGENCY))]
+HelperProfileDep = Annotated[Profile, Depends(require_roles(Role.SOCIETY_HELPER))]
+require_operator = require_roles(Role.OPERATOR)
+OperatorProfileDep = Annotated[Profile, Depends(require_operator)]
+# Helping workers with papers. Not the team, which approves volunteers, and not office
+# helpers, whose access depends on a society.
+VolunteerProfileDep = Annotated[
+    Profile,
+    Depends(require_roles(Role.VOLUNTEER, Role.WORKER, Role.EMPLOYER, Role.SOCIETY_ADMIN, Role.STAFFING_AGENCY)),
+]
 # Worker or employer: used by endpoints shared by both sides of an employment.
 # The service additionally checks that the caller is a party to the record.
 EmploymentPartyDep = Annotated[Profile, Depends(require_roles(Role.WORKER, Role.EMPLOYER))]
+
+
+# --------------------------------------------------------------------------- a society's office
+@dataclass(frozen=True)
+class SocietyOffice:
+    """Who acts, and for which society. Always the caller's own society."""
+
+    profile: Profile
+    society: Society
+
+
+def society_office(*rights: HelperRight) -> Callable[..., SocietyOffice]:
+    """Administrators may do everything. An office helper needs the administrator's
+    approval and one of `rights`."""
+
+    def dependency(
+        profile: Annotated[Profile, Depends(require_roles(Role.SOCIETY_ADMIN, Role.SOCIETY_HELPER))], db: DbSession
+    ) -> SocietyOffice:
+        if profile.role == Role.SOCIETY_ADMIN.value:
+            return SocietyOffice(profile, societies.get_admin_society(db, profile))
+        return SocietyOffice(profile, society_helpers.require_right(db, profile, *rights))
+
+    return dependency
+
+
+HomesOffice = Annotated[SocietyOffice, Depends(society_office(HelperRight.HOMES))]
+WorkersOffice = Annotated[SocietyOffice, Depends(society_office(HelperRight.WORKERS))]
+# The list of homes is also needed to say where a worker works.
+HomesReader = Annotated[SocietyOffice, Depends(society_office(HelperRight.HOMES, HelperRight.WORKERS))]
+ReportOffice = Annotated[SocietyOffice, Depends(society_office(HelperRight.REPORT))]
+
+
+def get_supabase_admin() -> Callable[[], SupabaseAdmin]:
+    """Made only when it is needed: without the secret key everything else still works."""
+    return lambda: SupabaseAdmin(get_settings())

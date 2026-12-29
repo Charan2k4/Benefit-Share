@@ -1,9 +1,9 @@
 """Society-administrator invitations.
 
 Rules:
-* Only an authorised administrator creates invitations: the platform operator
-  through the CLI (app/cli.py), or an existing society admin for their own
-  society through the API. There is no public endpoint that creates one.
+* Only an authorised person creates invitations: the platform operator (the
+  operator pages or app/cli.py), or an existing society admin for their own
+  society. There is no public endpoint that creates one.
 * The token is 32 random bytes (secrets.token_urlsafe). Only its SHA-256 hash is
   stored, so a database leak does not reveal usable invitation links.
 * An invitation is single-use, expires, can be revoked, and is bound to the
@@ -19,16 +19,32 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, NotFoundError
-from app.models import Society, SocietyInvitation
+from app.models import Profile, Society, SocietyInvitation
 from app.repositories.societies import InvitationRepository, SocietyRepository
+from app.services import audit
 
-INVALID_INVITATION_MESSAGE = "This invitation link is invalid or has expired. Ask your administrator for a new one."
+ASK_AGAIN = "Ask the person who invited you for a new one."
 
 
 class InvalidInvitationError(AppError):
+    """Only somebody who holds the secret link learns why it does not work. A token has 256
+    random bits, so nobody can find out by trying which invitations exist."""
+
     status_code = 400
     code = "invalid_invitation"
-    message = INVALID_INVITATION_MESSAGE
+    message = f"This invitation link is not correct. {ASK_AGAIN}"
+
+    @classmethod
+    def expired(cls) -> "InvalidInvitationError":
+        return cls(f"This invitation link is too old. {ASK_AGAIN}", code="invitation_expired")
+
+    @classmethod
+    def used(cls) -> "InvalidInvitationError":
+        return cls("This invitation was already used. Log in with the invited email.", code="invitation_used")
+
+    @classmethod
+    def revoked(cls) -> "InvalidInvitationError":
+        return cls(f"This invitation was taken back. {ASK_AGAIN}", code="invitation_revoked")
 
 
 def utc_now() -> datetime:
@@ -60,7 +76,7 @@ def create_invitation(
     *,
     society_id: uuid.UUID,
     email: str,
-    created_by: uuid.UUID | None,
+    created_by: Profile | None,
     ttl_hours: int,
     frontend_url: str,
 ) -> CreatedInvitation:
@@ -78,24 +94,33 @@ def create_invitation(
         invitation_token_hash=hash_token(token),
         invited_email=email,
         expires_at=now + timedelta(hours=ttl_hours),
-        created_by=created_by,
+        created_by=created_by.id if created_by else None,
     )
     db.add(invitation)
+    audit.record(
+        db,
+        created_by,
+        "administrator_invited",
+        "society_invitation",
+        None,
+        organisation_id=society_id,
+        society=society.society_name,
+    )
     db.commit()
     return CreatedInvitation(invitation=invitation, token=token, url=f"{frontend_url}/register/society?token={token}")
 
 
 def get_valid_invitation(db: Session, token: str) -> tuple[SocietyInvitation, Society]:
-    """Look up an invitation by token. Every failure gives the same generic error,
-    so the endpoint cannot be used to learn which tokens once existed."""
+    """Look up an invitation by its secret token, or say why it does not work."""
     invitation = InvitationRepository(db).get_by_token_hash(hash_token(token))
-    if (
-        invitation is None
-        or invitation.used_at is not None
-        or invitation.revoked_at is not None
-        or as_aware(invitation.expires_at) <= utc_now()
-    ):
+    if invitation is None:
         raise InvalidInvitationError()
+    if invitation.used_at is not None:
+        raise InvalidInvitationError.used()
+    if invitation.revoked_at is not None:
+        raise InvalidInvitationError.revoked()
+    if as_aware(invitation.expires_at) <= utc_now():
+        raise InvalidInvitationError.expired()
     society = SocietyRepository(db).get(invitation.society_id)
     if society is None:
         raise InvalidInvitationError()

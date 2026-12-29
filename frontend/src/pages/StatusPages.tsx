@@ -1,9 +1,10 @@
 import { ShieldAlert, SearchX } from 'lucide-react'
 import { Logo } from '@/components/Logo'
+import { SignedInAs } from '@/components/SignedInAs'
 import { ButtonLink } from '@/components/ui/Button'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
-import { DASHBOARD_PATH } from '@/utils/roles'
+import { dashboardPath } from '@/utils/roles'
 
 function StatusPage({ icon, title, body }: { icon: React.ReactNode; title: string; body: string }) {
   const { t } = useI18n()
@@ -14,7 +15,8 @@ function StatusPage({ icon, title, body }: { icon: React.ReactNode; title: strin
       <span className="rounded-full bg-terracotta-100 p-4 text-terracotta-800">{icon}</span>
       <h1 className="text-2xl font-semibold">{title}</h1>
       <p className="text-muted">{body}</p>
-      <ButtonLink to={role ? DASHBOARD_PATH[role] : '/'}>{role ? t('nav.goToDashboard') : t('nav.goHome')}</ButtonLink>
+      <SignedInAs />
+      <ButtonLink to={role ? dashboardPath(role) : '/'}>{role ? t('nav.goToDashboard') : t('nav.goHome')}</ButtonLink>
     </main>
   )
 }

@@ -233,7 +233,23 @@ def test_not_now_says_why_in_the_language_of_the_worker(client, worker):
     hindi = next(s for s in all_schemes(client, worker, "hi") if s["slug"] == "pm-sym")
     assert english["reason"] == "You are 18 to 40 years old when you join."
     assert hindi["reason"].startswith("जुड़ते समय")
-    assert all(s["reason"] is None for s in all_schemes(client, worker) if s["match"] != "not_now")
+    assert all(s["reason"] is None for s in all_schemes(client, worker) if s["match"] in ("suits", "have"))
+
+
+def test_a_few_answers_are_enough_and_what_is_not_answered_stays_unknown(client, worker):
+    """Somebody stops after the first questions. Nothing is guessed, and a missing answer is never a "no"."""
+    answer(client, worker, age=34, monthly_income=9000, has_bank_account=True)
+    schemes = {s["slug"]: s for s in all_schemes(client, worker)}
+    saved = client.get("/api/v1/worker/eligibility", headers=worker.headers).json()["answers"]
+    assert {key for key, value in saved.items() if value is not None} == {"age", "monthly_income", "has_bank_account"}
+    pension = schemes["pm-sym"]
+    assert pension["match"] == "maybe"
+    detail = client.get("/api/v1/worker/schemes/pm-sym", headers=worker.headers)
+    detail = detail if detail.status_code == 200 else client.get("/api/v1/schemes/pm-sym", headers=worker.headers)
+    unknown = [c["text"] for c in detail.json()["conditions"] if c["fits"] is None]
+    # The list names a condition the worker still has to look at.
+    assert pension["reason"] == unknown[0]
+    assert schemes["mother-and-baby"]["match"] == "maybe"
 
 
 def test_answers_can_be_changed_and_deleted(client, worker, db):

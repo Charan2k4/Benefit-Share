@@ -200,7 +200,7 @@ export function CalendarPage({ viewer }: { viewer: Viewer }) {
   const [month, setMonth] = useState(currentMonth())
   return (
     <div className="max-w-3xl space-y-5">
-      <PageTitle title={t('calendar.title')} backTo={viewer === 'worker' ? '/worker/work' : undefined} />
+      <PageTitle title={t('calendar.title')} subtitle={t(viewer === 'worker' ? 'calendar.hint' : 'calendar.employerHint')} backTo={viewer === 'worker' ? '/worker/work' : undefined} />
       <MonthNav month={month} onChange={setMonth} />
       <Month key={month} month={month} viewer={viewer} />
     </div>

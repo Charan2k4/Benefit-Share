@@ -121,7 +121,7 @@ export function WorkerDashboard() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('home.greeting', { name: firstName(profile.full_name) })} />
+      <PageTitle title={t('home.greeting', { name: firstName(profile.full_name) })} subtitle={t('home.workerHint')} />
 
       {households.length === 0 && <FirstStep waiting={pendingRequests > 0} />}
       {(hasMoney || next) && (

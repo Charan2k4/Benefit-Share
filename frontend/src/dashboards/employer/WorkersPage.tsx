@@ -40,7 +40,7 @@ export function WorkersPage() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('workers.title')} />
+      <PageTitle title={t('workers.title')} subtitle={t('workers.hint')} />
 
       {current.length === 0 ? (
         <EmptyState

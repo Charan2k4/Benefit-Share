@@ -8,6 +8,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { StatusText } from '@/components/ui/Status'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
+import { progressOf } from '@/help/questions'
 import { useAsync } from '@/hooks/useAsync'
 import { api } from '@/services/api'
 import type { SchemeGroup, SchemeSummary } from '@/types/api'
@@ -22,7 +23,7 @@ function SchemeRow({ scheme }: { scheme: SchemeSummary }) {
       <RowLink to={`/worker/help/schemes/${scheme.slug}`} title={scheme.name}>
         <span className="block">{scheme.purpose}</span>
         {scheme.needs_check && <span className="block text-terracotta-800">{t('schemes.needsCheck')}</span>}
-        {scheme.reason && <span className="block text-ink">{t('schemes.needs', { reason: scheme.reason })}</span>}
+        {scheme.reason && <span className="block text-ink">{t(scheme.match === 'maybe' ? 'schemes.toCheck' : 'schemes.needs', { reason: scheme.reason })}</span>}
         {scheme.application && (
           <StatusText tone={scheme.application.status === 'approved' ? 'success' : 'warning'}>{t(`application.line.${scheme.application.status}`)}</StatusText>
         )}
@@ -78,9 +79,11 @@ function ByGroup({ schemes }: { schemes: SchemeSummary[] }) {
 
 function SchemeList({ language }: { language: string }) {
   const { t } = useI18n()
-  const { data, error, loading, reload } = useAsync(() => api.schemes(language))
-  if (loading && !data) return <Spinner />
-  if (error || !data) return <LoadError error={error!} onRetry={reload} />
+  const { data: loaded, error, loading, reload } = useAsync(() => Promise.all([api.schemes(language), api.eligibility()]))
+  if (loading && !loaded) return <Spinner />
+  if (error || !loaded) return <LoadError error={error!} onRetry={reload} />
+  const [data, eligibility] = loaded
+  const { answered: given, total } = progressOf(eligibility.answers)
   if (data.length === 0) return <EmptyState title={t('schemes.none')} description={t('schemes.noneHint')} />
 
   const answered = data.some((scheme) => scheme.match !== null)
@@ -106,10 +109,15 @@ function SchemeList({ language }: { language: string }) {
   return (
     <>
       <div>
+        <p>{t('schemes.basedOn', { answered: given, total })}</p>
+        {given < total && <p>{t('firstResult.notNo')}</p>}
         <p className="text-muted">{t('schemes.onlyHint')}</p>
-        <ButtonLink to={QUESTIONS} variant="secondary" className="mt-3">
-          {t('schemes.changeAnswers')}
-        </ButtonLink>
+        <div className="mt-3 flex flex-wrap gap-3">
+          {given < total && <ButtonLink to={`${QUESTIONS}?more`}>{t('schemes.answerMore')}</ButtonLink>}
+          <ButtonLink to={QUESTIONS} variant="secondary">
+            {t('schemes.changeAnswers')}
+          </ButtonLink>
+        </div>
       </div>
       <MySchemes schemes={data} />
       {(['suits', 'maybe'] as const).map(
@@ -146,7 +154,7 @@ export function SchemesPage() {
   const { t, language } = useI18n()
   return (
     <div className="max-w-3xl space-y-7">
-      <PageTitle title={t('help.schemes')} backTo="/worker/help" />
+      <PageTitle title={t('help.schemes')} subtitle={t('schemes.notGovernment')} backTo="/worker/help" />
       <SchemeList key={language} language={language} />
       <Section title={t('schemes.more')}>
         <p>{t('schemes.myState')}</p>

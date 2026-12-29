@@ -7,12 +7,13 @@ nothing about salaries, payments, help, welfare or papers.
 
 from collections import Counter
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.constants import CheckKind, RosterStatus, SocietyHomeStatus
+from app.core.constants import CheckKind, HelperStatus, RosterStatus, SocietyHomeStatus
 from app.core.dates import business_today
 from app.core.errors import PermissionDeniedError
-from app.models import Profile, Society
+from app.models import Profile, Society, SocietyHelper
 from app.repositories.societies import SocietyRepository
 from app.schemas.dashboard import DashboardAlert, SocietyStats
 from app.schemas.society import EndingCheck, SocietyUpdate
@@ -39,12 +40,19 @@ def update_society(db: Session, admin: Profile, society: Society, update: Societ
     return society
 
 
+def _helpers(db: Session, society: Society) -> tuple[int, int]:
+    """Office helpers who work, and those who wait for an administrator's answer."""
+    statuses = Counter(db.scalars(select(SocietyHelper.status).where(SocietyHelper.society_id == society.id)))
+    return statuses[HelperStatus.ACTIVE.value], statuses[HelperStatus.PENDING.value]
+
+
 def society_overview(db: Session, society: Society) -> tuple[SocietyStats, list[DashboardAlert], list[EndingCheck]]:
     repo = SocietyRepository(db)
     homes = Counter(home.status for home in society_homes.homes(db, society))
     people = society_workers.workers(db, society)
     active = [person for person in people if person.status == RosterStatus.ACTIVE.value]
     staff = sum(person.relationship == society_workers.STAFF for person in active)
+    helpers, helpers_waiting = _helpers(db, society)
     stats = SocietyStats(
         homes=homes[SocietyHomeStatus.CONFIRMED.value],
         workers=len(active) - staff,
@@ -52,11 +60,14 @@ def society_overview(db: Session, society: Society) -> tuple[SocietyStats, list[
         waiting_for_worker=sum(person.status == RosterStatus.INVITED.value for person in people),
         workers_in_homes=repo.count_workers_in_homes(society.id),
         administrators=repo.count_administrators(society.id),
+        helpers=helpers,
+        helpers_waiting=helpers_waiting,
     )
     today = business_today()
     unchecked = sum(society_reports.standing(person, CheckKind.IDENTITY) is None for person in active)
     ending = society_reports.ending_checks(active, today)
     waiting = [
+        ("society_helpers_waiting", "warning", helpers_waiting, "/society/helpers"),
         (
             "society_homes_waiting",
             "warning",

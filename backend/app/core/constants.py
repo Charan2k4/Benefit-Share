@@ -17,9 +17,12 @@ TERMS_VERSION = "2026-12"
 
 class Role(StrEnum):
     WORKER = "worker"  # confirmed mobile number
-    EMPLOYER = "employer"  # confirmed mobile number or email
-    SOCIETY_ADMIN = "society_admin"  # invitation, or an approved application
+    EMPLOYER = "employer"  # confirmed email address
+    SOCIETY_ADMIN = "society_admin"  # invitation by the operator or by another administrator
     STAFFING_AGENCY = "staffing_agency"  # approved application
+    SOCIETY_HELPER = "society_helper"  # invited and approved by the society's administrator
+    VOLUNTEER = "volunteer"  # confirmed email; helps nobody before the operator approved
+    OPERATOR = "operator"  # the BenefitShare team; created only with app/cli.py
 
 
 class AccountStatus(StrEnum):
@@ -45,6 +48,24 @@ class MembershipStatus(StrEnum):
     PENDING = "pending"
     ACTIVE = "active"
     INACTIVE = "inactive"
+
+
+class HelperStatus(StrEnum):
+    """Somebody who helps in a society's office."""
+
+    INVITED = "invited"  # the link was not used yet
+    PENDING = "pending"  # joined, waiting for the society's administrator
+    ACTIVE = "active"
+    REJECTED = "rejected"
+    REVOKED = "revoked"  # the invitation was taken back, or the access was ended
+
+
+class HelperRight(StrEnum):
+    """What an administrator can allow an office helper to do. Everything else stays with the administrators."""
+
+    HOMES = "homes"  # buildings and homes
+    WORKERS = "workers"  # workers, staff and checks
+    REPORT = "report"  # numbers and files without wages
 
 
 # --- Organisations (societies and staffing agencies) ----------------------------

@@ -128,6 +128,7 @@ export const money = {
   'salary.dateRequired': 'Choose a date.',
 
   'earnings.title': 'Earnings',
+  'earnings.hint': 'What each home owes you and has paid, month by month',
   'earnings.byHousehold': 'From each household',
   'earnings.none': 'No salary for this month',
   'earnings.noneHint': 'When a household records your salary, it appears here.',

@@ -21,11 +21,12 @@ and remembers what was done.
 | `migrations/0011_society_management.sql` | M9 | `0010_society_management` | passed | **applied** |
 | `migrations/0012_shared_records_and_consent.sql` | Letters, corrections and their history, ending work, consent, SMS, drafts of help requests, stand-ins, closing an account | `0011_shared_records_and_consent` | passed | **not yet** |
 | `migrations/0013_private_file_storage.sql` | Private bucket `worker-files` and its access rules | `0012_private_file_storage` | passed | **not yet** |
+| `migrations/0014_roles_and_office_helpers.sql` | Roles operator, office helper and volunteer; table `society_helpers` | `0013_roles_and_office_helpers` | passed | **not yet** |
 
-"Applied" was read from the project on 24 December 2026: revision `0010_society_management`. **0012 and 0013 were not applied**,
+"Applied" was read from the project on 26 December 2026: revision `0010_society_management`. **0012, 0013 and 0014 were not applied**,
 because that needs your decision. Until then the new version of the app and the backend does not work with your project.
 
-Both files only add. No table is dropped and no record is deleted or rewritten. A few rules (check constraints) are replaced by
+The three files only add. No table is dropped and no record is deleted or rewritten. A few rules (check constraints) are replaced by
 wider ones, so every row that is there today still fits.
 
 ## Update Supabase
@@ -46,7 +47,7 @@ Keep this file private. It contains personal data and must not go to GitHub.
 ```bash
 alembic current        # before: 0010_society_management
 alembic upgrade head
-alembic current        # after:  0012_private_file_storage (head)
+alembic current        # after:  0013_roles_and_office_helpers (head)
 alembic check          # "No new upgrade operations detected."
 python -m app.cli load-schemes   # "13 schemes are in the app now."
 ```
@@ -58,25 +59,27 @@ The new backend and app need the new database, so update all three together. The
 refuses on purpose, because going back would delete records.
 
 **By hand instead:** Dashboard > SQL Editor > New query. Paste and run `0012_shared_records_and_consent.sql`, then
-`0013_private_file_storage.sql`. Each runs in a transaction, so a failing file changes nothing. Then tell Alembic with
-`alembic stamp 0012_private_file_storage`.
+`0013_private_file_storage.sql`, then `0014_roles_and_office_helpers.sql`. Each runs in a transaction, so a failing file changes
+nothing. Then tell Alembic with `alembic stamp 0013_roles_and_office_helpers`.
 
 **If 0013 stops with "must be owner of table objects":** Supabase does not let anybody change the table `storage.objects`
 itself, but new access rules on it are allowed, and 0013 only adds rules. It was tested on a local copy of the storage tables,
 not on a real Supabase project. If the message comes anyway, nothing was changed: keep 0012, and create the bucket and the three rules
-of the file by hand under *Storage > Policies*. Everything except the page *Copies of my papers* works without 0013.
+of the file by hand under *Storage > Policies*. Everything except the page *Copies of my papers* works without 0013. 0014 does not depend on it: run that
+file by hand and stamp as above.
 
 **3. Check** in the SQL Editor (reads only):
 
 ```sql
-select version_num from public.alembic_version;                                   -- 0012_private_file_storage
-select count(*), count(*) filter (where rowsecurity) from pg_tables where schemaname = 'public';   -- 61, 61
+select version_num from public.alembic_version;                                   -- 0013_roles_and_office_helpers
+select count(*), count(*) filter (where rowsecurity) from pg_tables where schemaname = 'public';   -- 62, 62
 select id, public from storage.buckets;                                           -- worker-files, false
 select policyname from pg_policies where schemaname = 'storage' and policyname like 'worker_files%';   -- 3 rows
 select count(*) from public.profiles;                                             -- as many as before
+select role, count(*) from public.profiles group by role;                         -- nobody changed the role
 ```
 
-## Tables (60, and Alembic's own)
+## Tables (61, and Alembic's own)
 
 | Area | Tables |
 |---|---|
@@ -87,7 +90,7 @@ select count(*) from public.profiles;                                           
 | Agencies | `organisation_workers` (also the list of a society), `placements`, `replacement_requests` |
 | Schemes and money plan | `welfare_schemes`, `welfare_scheme_texts`, `eligibility_answers`, `welfare_applications`, `worker_documents`, `money_entries`, `savings_goals`, `savings_entries`, `passport_shares` |
 | Help | `assistance_requests`, `assistance_recipients`, `assistance_pledges`, `assistance_contributions`, `volunteer_profiles`, `volunteer_skills`, `volunteer_areas`, `paper_help_requests`, `volunteer_matches` |
-| Societies | `societies`, `society_members`, `society_invitations`, `society_buildings`, `society_households`, `society_home_workers`, `worker_checks` |
+| Societies | `societies`, `society_members`, `society_helpers`, `society_invitations`, `society_buildings`, `society_households`, `society_home_workers`, `worker_checks` |
 | Copies of papers | `worker_files`, `file_shares` (the files themselves are in the bucket) |
 | Messages and system | `notifications`, `notification_preferences`, `message_deliveries`, `audit_logs`, `rate_limits` |
 
@@ -102,7 +105,7 @@ auth.users ── profiles ─┬─ worker_profiles ──┬── connection_
                         └─ society_members ── societies ── society_households ───────────────┘
 ```
 
-In numbers: 98 foreign keys, 235 check constraints, 24 unique constraints, 175 indexes, 63 triggers.
+In numbers: 102 foreign keys, 240 check constraints, 25 unique constraints, 181 indexes, 64 triggers.
 
 ## Rules the database itself enforces
 
@@ -123,8 +126,8 @@ The key in the app is public by design. So every table has Row Level Security, a
 
 * **No writing.** The app's key cannot change any table. All changes go through the backend.
 * **26 policies on 23 tables** let a signed-in person read their own rows, for example the salary records of their own work.
-* **The other 38 tables have no access at all** from the app: savings, expenses, scheme answers, papers, help requests,
-  volunteers, everything of a society, invitations, audit and rate limits.
+* **The other 39 tables have no access at all** from the app: savings, expenses, scheme answers, papers, help requests,
+  volunteers, everything of a society, invitations, office helpers, audit and rate limits.
 * **Societies and agencies** have no policy on salary, attendance or the private tables of workers.
 
 **Copies of papers** are the one thing the app stores directly. The bucket `worker-files` is private and takes only photos and PDF
@@ -144,6 +147,6 @@ and [docs/remaining-setup.md](../docs/remaining-setup.md). The storage bucket is
 ## Adding something later
 
 Write the next SQL file (never change one that was applied), enable Row Level Security in it, mirror it in
-`backend/app/models/`, and add an Alembic revision that runs it, like `backend/migrations/versions/0011_shared_records_and_consent.py`.
+`backend/app/models/`, and add an Alembic revision that runs it, like `backend/migrations/versions/0013_roles_and_office_helpers.py`.
 `alembic check` and the PostgreSQL tests show whether everything fits. New revisions have no way back, because going back
 would delete records: restore a backup instead.

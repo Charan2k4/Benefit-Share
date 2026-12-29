@@ -17,10 +17,10 @@ const EDGE: Record<DashboardAlert['level'], string> = {
 }
 
 export function AlertRow({ level, link, children }: { level: DashboardAlert['level']; link: string | null; children: ReactNode }) {
-  const box = cn('flex min-h-14 items-center justify-between gap-3 rounded-lg border border-l-8 border-sand-200 bg-white px-4 py-3 font-medium', EDGE[level])
+  const box = cn('flex min-h-14 items-center justify-between gap-3 border-l-4 bg-white px-4 py-3 font-medium', EDGE[level])
   if (!link) return <p className={box}>{children}</p>
   return (
-    <Link to={link} className={cn(box, 'hover:bg-sand-50')}>
+    <Link to={link} className={cn(box, 'hover:bg-sand-100')}>
       <span>{children}</span>
       <ChevronRight className="size-6 shrink-0 text-muted" aria-hidden />
     </Link>

@@ -5,11 +5,12 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from app.schemas.common import FullName, Language, Phone, StrictModel, optional_text
+from app.schemas.help import VolunteerSave
 
 
 class PublicOnboardingRequest(StrictModel):
-    """Workers and employers can join on their own. Societies and agencies apply
-    instead (see ApplicationCreate); any other value fails with 422."""
+    """Workers and employers can join on their own. Every other kind of account has its
+    own way in (an application, an invitation); any other value fails with 422."""
 
     account_type: Literal["worker", "employer"]
     full_name: FullName
@@ -30,6 +31,15 @@ class PublicOnboardingRequest(StrictModel):
         if self.account_type == "employer" and (self.general_location or self.profile_information):
             raise ValueError("Work details are only for workers.")
         return self
+
+
+class VolunteerOnboardingRequest(StrictModel):
+    """Somebody who joins only to help workers with papers."""
+
+    full_name: FullName
+    preferred_language: Language = "en"
+    accept_terms: bool = False
+    offer: VolunteerSave
 
 
 class SocietyAdminOnboardingRequest(StrictModel):

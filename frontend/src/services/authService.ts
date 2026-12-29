@@ -6,7 +6,7 @@
  * a number already has an account.
  */
 import { supabase } from '@/services/supabaseClient'
-import type { OrganisationKind, PublicRole } from '@/types/api'
+import type { PublicRole } from '@/types/api'
 import { publicAppUrl } from '@/utils/env'
 
 export interface SignUpInput {
@@ -15,7 +15,7 @@ export interface SignUpInput {
   fullName: string
   preferredLanguage: string
   /** Stored in user_metadata only to pre-fill the next page. Never used for permissions. */
-  requestedAccountType: PublicRole | OrganisationKind | 'society_admin'
+  requestedAccountType: PublicRole | 'staffing_agency' | 'volunteer' | 'society_admin' | 'society_helper'
 }
 
 export type AuthErrorCode =

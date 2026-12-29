@@ -4,9 +4,13 @@ Part 1 are tests you do by hand, for every role and milestone. Part 2 are the au
 
 # Part 1: by hand
 
-**Preparation.** Backend and app run (README), the database is up to date (`alembic current` shows `0012_private_file_storage`), the
-schemes are loaded, and Supabase has a test number for each person (see
-[authentication.md](authentication.md#test-numbers-for-development)). Use a test project, not one with real people.
+A shorter list for each of the seven roles, with evidence to keep, is in
+[OWNER_MANUAL_COMPLETION_GUIDE.md](OWNER_MANUAL_COMPLETION_GUIDE.md#11-final-test-by-hand). This one covers every feature.
+
+**Preparation.** Backend and app run (README), the database is up to date (`alembic current` shows
+`0013_roles_and_office_helpers`), the schemes are loaded, Supabase has a test number for each worker (see
+[authentication.md](authentication.md#test-numbers-for-development)), and there is an
+[operator](authentication.md#the-platform-operator). Use a test project, not one with real people.
 
 Use one browser profile for each person, so that all can be logged in at once: Chrome > profile picture > *Add*. Make the
 windows narrow like a phone: F12, then Control + Shift + M (Mac: Command + Option + I, then Command + Shift + M).
@@ -15,10 +19,13 @@ windows narrow like a phone: F12, then Control + Shift + M (Mac: Command + Optio
 |---|---|---|
 | Lakshmi | Worker | test number 1 |
 | Sunita | Worker | test number 2 |
-| Ravi | Household | test number 3 |
-| Meera | Second household | email, to test the second way |
-| Anita | Society | test number 4 |
-| Asha | Staffing agency | test number 5 |
+| Ravi | Household | email |
+| Meera | Second household | email |
+| Anita | Society administrator | email, by invitation |
+| Kiran | Office helper of the society | email, by invitation |
+| Asha | Staffing agency | email |
+| Dev | Volunteer | email |
+| Team | Platform operator | made with `create-operator` |
 
 Emails: Supabase's own service sends only to members of your Supabase organisation. Many mail services accept
 `name+meera@…` for several accounts with one mailbox. With `seed-demo` the accounts and their data are already there.
@@ -32,12 +39,16 @@ Emails: Supabase's own service sends only to members of your Supabase organisati
 | 3 | Lakshmi | The right code, then the name. *Continue* without the tick, then with it | First "Please tick the box first.", then Home greets her by name. No email was needed |
 | 4 | Lakshmi | Reload. Close the browser, open it again | Still logged in |
 | 5 | Lakshmi | Open `/employer/dashboard` in the address bar | "This page is not for your account" |
-| 6 | Ravi | *Someone works in my home*, number, code, name | Home of a household. Profile shows "This number is verified." |
+| 6 | Ravi | *Someone works in my home* > *Join*, email, link in the email, name | Home of a household with the first steps. *Signed in as: Employer*. Nobody has to approve |
 | 7 | Meera | Create an account with an email. Log in before opening the email | Not possible. After the link it is |
 | 8 | Meera | *I forgot my password* | Email, new password, login works |
-| 9 | Meera | Profile > *How you log in* > verify a mobile number | Both ways open the same account |
-| 10 | Anita, Asha | *I manage a society or a staffing agency*, number, code, form | "We are checking your details". No access |
-| 11 | operator | `list-applications`, `approve-application` for both | *Check again* opens their Home |
+| 9 | Ravi | Still logged in, open `/register?as=staffing_agency` | "You already have an account", with the role of this login. Nothing changes |
+| 10 | Asha | *I manage a residential society or staffing agency* > *I run a staffing agency*, email, form | "Your application is waiting for review." No access |
+| 11 | Team | `/login?for=operator` > *Agencies*: refuse with a reason. After Asha sent it again: approve | Asha reads the reason; later *Check again* opens her Home |
+| 11a | Team, Anita | *Societies* > add a society, invite Anita. Anita opens the link | She is in at once. The same link a second time: "already used" |
+| 11b | Anita, Kiran | *Office helpers* > invite Kiran, who joins. Then approve *Homes* only | Before: "Waiting for approval" and nothing else. After: homes, but not workers |
+| 11c | Team | *Accounts* > Meera > pause, later let it work again | "Your account is paused". Afterwards everything is still there |
+| 11d | all but Team | Open `/operator/dashboard` | "This page is not for your account" |
 | 12 | any | Phone provider off in Supabase, then ask for a code | The app says that no code was sent. It never lets anybody in |
 | 13 | all | Log out (Profile), press the browser's Back button | No private page appears |
 
@@ -99,7 +110,7 @@ Emails: Supabase's own service sends only to members of your Supabase organisati
 
 | # | Do | Expect |
 |---|---|---|
-| 48 | Help > government schemes, answer the questions | "May suit you", never "you will get it". Date of the last check, link to the official page |
+| 48 | Help > government schemes, answer the questions. Skip one. Reload in the middle | *Question 1 of …* without a number twice. After five answers a first result; *Continue* goes on. A skipped question never counts as "no". "May be relevant to you", never "you will get it". Date of the last check, link to the official page |
 | 49 | Help > Papers: tick the papers she has | The schemes show what is missing |
 | 50 | Help > Papers > *Copies of my papers*: photo of a paper that is not real | Saved, opened, deleted. A file over 5 MB or a Word file is refused |
 | 51 | Supabase > Storage > `worker-files`: copy the address of the file into another browser | Does not open |
@@ -115,9 +126,9 @@ Emails: Supabase's own service sends only to members of your Supabase organisati
 | 56 | Ravi | Promise 2000, then write down 2000 as given | The salary is unchanged |
 | 57 | Lakshmi | Confirm the money | "You got ₹2,000 so far." Not before |
 | 58 | Lakshmi | Share one copy of a paper with Ravi, stop it again | Ravi can open this one copy, and only until she stops it |
-| 59 | Meera | *I want to help workers with papers and forms*: city, areas and kind of help | Waiting for approval |
-| 60 | operator | `list-volunteers`, `approve-volunteer --id … --identity-checked` | Meera sees matching requests without names or numbers |
-| 61 | Lakshmi | Help > Papers > help with papers, then accept Meera | Only now both see each other's number |
+| 59 | Dev | First page: *I want to help workers with papers and forms* > *Join*, email, city, areas and kind of help | Waiting for approval |
+| 60 | Team | *Volunteers* > approve, with *I spoke to this person* | Dev sees matching requests without names or numbers |
+| 61 | Lakshmi | Help > Papers > help with papers, then accept Dev | Only now both see each other's number |
 | 62 | Lakshmi | *Everything is done* | The numbers are gone again |
 
 Before approving a volunteer: speak to the person, check who they are, and explain the rules (no money, no original papers,
@@ -147,7 +158,7 @@ no photos of papers).
 | 74 | Type something in a long form, reload the page | The text is still there, marked as not sent yet |
 | 75 | Stop the backend, press *Save* on a form | A clear message, and what you typed is still there |
 | 76 | Install the website, switch the internet off, open it | It opens and says that there is no connection. No old salary or names |
-| 77 | *Privacy policy* and *Terms of use* at the bottom of the first page | Both languages. No gaps marked any more, once `VITE_OPERATOR_…` and `VITE_GRIEVANCE_…` are set |
+| 77 | *Privacy policy* and *Terms of use* at the bottom of the first page, and `/delete-account` without a login | Both languages. No gaps marked any more, once `VITE_OPERATOR_…` and `VITE_GRIEVANCE_…` are set |
 | 78 | Ravi: end the work of Lakshmi | Seven steps with everything that is still open. Lakshmi confirms the last day. Both still see all records |
 | 79 | Sunita: Profile > *Close my account*, then *Keep my account* | What is deleted and what is kept, the date, and a way back |
 | 80 | Close a test account. After seven days run `python -m app.cli run-jobs` | Login does not work. The household still has the work records, without the name |
@@ -160,7 +171,7 @@ no photos of papers).
 ```bash
 cd backend && source .venv/bin/activate
 ruff check . && ruff format --check .
-pytest                                # SQLite; 155 tests are skipped, they need PostgreSQL
+pytest                                # SQLite; 157 tests are skipped, they need PostgreSQL
 
 cd ../frontend
 npm run lint && npm run typecheck && npm test && npm run build
@@ -181,9 +192,9 @@ cd backend && source .venv/bin/activate
 TEST_DATABASE_URL="postgresql+psycopg://$(whoami)@localhost:5432/benefitshare_test" pytest
 ```
 
-## In a real browser: all four roles together
+## In a real browser: all seven roles together
 
-22 tests on a phone-sized Chrome with the real backend: joining and logging in, work together from the invitation to the end, salary,
+25 tests on a phone-sized Chrome with the real backend: joining and logging in, the operator's approvals, office helpers, work together from the invitation to the end, salary,
 leave, schemes, help, volunteers, society, agency, every page in both languages, and the installed app. Only Supabase Auth is
 replaced by a stand-in, so no SMS or email is sent.
 
@@ -196,7 +207,8 @@ npx playwright test society           # only one file
 
 * Needs Google Chrome. Takes about six minutes and starts everything itself. The ports 8100, 8101 and 4173 must be free.
 * It makes its own database `benefitshare_e2e` and refuses any server that is not on this computer.
-* Three browsers run side by side. If the computer has little memory: `npx playwright test --workers=1`.
+* Three browsers run side by side, which needs about 6 GB of free memory and some free space on the system drive. If a test stops with *out of memory* or
+  *Unable to capture screenshot*: `npx playwright test --workers=1`, and close other programs.
 * `frontend/node_modules/.e2e/screens/` has pictures of every page in English and Hindi. The tests also check each
   page for sideways scrolling, buttons that are too small, and missing translations.
 

@@ -10,6 +10,7 @@ import { ReasonForm } from '@/components/ui/ReasonForm'
 import { Spinner } from '@/components/ui/Spinner'
 import { useI18n } from '@/contexts/I18nContext'
 import { LoadError, PageTitle } from '@/dashboards/PageStates'
+import { useArea } from '@/hooks/useArea'
 import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
 import { RemoveWorker, RosterFacts } from '@/organisations/RosterParts'
@@ -216,6 +217,7 @@ const load = () => Promise.all([api.societyWorkers(), api.societyHomes()])
 export function SocietyWorkerPage() {
   const { t } = useI18n()
   const { id } = useParams()
+  const list = `${useArea()}/workers`
   const { data, error, loading, reload } = useAsync(load)
   if (loading && !data) return <Spinner />
   if (error || !data) return <LoadError error={error!} onRetry={reload} />
@@ -224,7 +226,7 @@ export function SocietyWorkerPage() {
   if (!worker) {
     return (
       <div className="max-w-3xl space-y-8">
-        <PageTitle title={t('nav.agencyWorkers')} backTo="/society/workers" />
+        <PageTitle title={t('nav.agencyWorkers')} backTo={list} />
         <EmptyState title={t('societyWorkers.notFound')} />
       </div>
     )
@@ -234,7 +236,7 @@ export function SocietyWorkerPage() {
   return (
     <div className="max-w-3xl space-y-8">
       <div>
-        <PageTitle title={worker.name} backTo="/society/workers" />
+        <PageTitle title={worker.name} backTo={list} />
         <RosterFacts worker={worker} />
       </div>
       {worker.relationship === 'housekeeping_staff' && <Job worker={worker} onChanged={reload} />}

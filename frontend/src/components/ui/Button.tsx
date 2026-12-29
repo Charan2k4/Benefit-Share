@@ -18,8 +18,8 @@ const variants: Record<Variant, string> = {
 
 // Minimum 48px tall: comfortable touch targets on phones.
 const sizes: Record<Size, string> = {
-  md: 'min-h-12 px-5 text-base',
-  lg: 'min-h-14 px-6 text-lg',
+  md: 'min-h-12 px-5 py-2 text-base',
+  lg: 'min-h-14 px-5 py-2.5 text-lg leading-snug',
 }
 
 function buttonClasses(variant: Variant = 'primary', size: Size = 'md', className?: string) {

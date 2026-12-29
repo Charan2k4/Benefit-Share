@@ -210,7 +210,7 @@ export function WorkPage() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('work.title')} />
+      <PageTitle title={t('work.title')} subtitle={t('work.hint')} />
 
       {current.length > 0 ? (
         <>

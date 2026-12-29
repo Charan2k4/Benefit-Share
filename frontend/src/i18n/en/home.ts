@@ -1,6 +1,8 @@
 /** Home pages, alerts and messages, and the profile page. */
 export const home = {
   'home.greeting': 'Namaste, {name}',
+  'home.workerHint': 'Your work and your money this month',
+  'home.employerHint': 'Your household this month',
   'home.nextActions': 'What to do next',
   'home.needsYou': 'Needs you today',
   'home.todo': 'Please check',
@@ -49,6 +51,7 @@ export const home = {
   'alerts.employer_salary_not_set': 'Add the salary for {worker}.',
   'alerts.employer_complete_profile': 'Add your address so workers can find your home.',
   'alerts.society_homes_waiting': 'Homes that want to join your society: {count}',
+  'alerts.society_helpers_waiting': 'Office helpers who wait for your answer: {count}',
   'alerts.society_checks_expired': 'Police checks that have ended: {count}',
   'alerts.society_workers_waiting': 'Workers who have not answered your invitation yet: {count}',
   'alerts.society_checks_ending': 'Police checks that end in the next weeks: {count}',
@@ -68,6 +71,7 @@ export const home = {
   'alerts.agency_add_workers': 'Add the workers you help to find work.',
 
   'notifications.title': 'Messages',
+  'notifications.hint': 'What happened with your account. Messages never contain amounts.',
   'notifications.bellUnread': 'Messages, {count} new',
   'notifications.new': 'New:',
   'notifications.none': 'No messages yet',
@@ -107,6 +111,12 @@ export const home = {
   'notifications.record_answered': '{employer_name} answered you about a money record.',
   'notifications.payment_to_confirm': '{household} is waiting for your answer: did you get the money?',
   'notifications.phone_changed': 'Your mobile number for logging in was changed.',
+  'notifications.helper_ended': 'Your work in the office of {society} has ended.',
+  'notifications.helper_rejected': '{society} did not approve you.',
+  'notifications.helper_approved': '{society} approved you. You can start now.',
+  'notifications.helper_left': '{helper} no longer helps in your office.',
+  'notifications.helper_joined': '{helper} used your invitation and waits for your answer.',
+  'notifications.account_reactivated': 'Your account works again.',
   'notifications.application_approved': '{organisation} is approved. You can start now.',
   'notifications.organisation_invited': '{organisation} wants to add you to their list.',
   'notifications.organisation_removed_you': '{organisation} removed you from their list.',
@@ -164,6 +174,7 @@ export const home = {
   'notifications.volunteer_stopped': 'You cannot volunteer here any more.',
 
   'profile.myProfile': 'My profile',
+  'profile.hint': 'Your name, your login and your messages',
   'profile.accountTitle': 'About you',
   'profile.saved': 'Saved.',
 

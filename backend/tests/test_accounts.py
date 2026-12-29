@@ -10,7 +10,7 @@ from app import cli
 from app.core.config import get_settings
 from app.core.errors import AppError, ConflictError, ServiceUnavailableError
 from app.integrations.supabase_admin import SupabaseAdmin
-from app.models import AuditLog, Profile, Society, SocietyMember
+from app.models import AuditLog, OrganisationApplication, Profile, Society, SocietyMember
 from app.services import applications, recovery
 from tests.conftest import AGENCY_APPLICATION, PROFILE_DEFAULTS, new_phone, notification_codes
 
@@ -117,10 +117,27 @@ def test_application_gives_no_access_until_approved(client, make_user, db):
     assert notification_codes(client, user) == ["application_approved"]
 
 
-def test_approved_society_gets_its_administrator(client, make_user, db):
+def earlier_society_application(db, user, **changes) -> uuid.UUID:
+    """From the time when societies could still ask to join."""
+    fields = {**SOCIETY_APPLICATION, "contact_phone": "+919876543210", **changes}
+    item = OrganisationApplication(user_id=user.id, applicant_email=user.email, **fields)
+    db.add(item)
+    db.commit()
+    return item.id
+
+
+def test_a_society_joins_by_invitation_only(client, make_user, db):
     user = make_user("anita@example.com")
-    sent = client.post(APPLY, json=SOCIETY_APPLICATION, headers=user.headers).json()
-    applications.approve(db, uuid.UUID(sent["id"]))
+    refused = client.post(APPLY, json=SOCIETY_APPLICATION, headers=user.headers)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "society_by_invitation")
+    assert db.query(OrganisationApplication).count() == 0
+
+
+def test_an_earlier_society_application_can_still_be_approved(client, make_user, db):
+    user = make_user("anita@example.com")
+    application_id = earlier_society_application(db, user)
+    assert me(client, user)["application"]["status"] == "pending"
+    applications.approve(db, application_id)
     society = client.get(f"{API}/society/profile", headers=user.headers).json()
     assert society["society_name"] == "Palm Residency"
     member = db.query(SocietyMember).filter_by(user_id=user.id).one()
@@ -148,10 +165,9 @@ def test_applicant_can_take_the_application_back(client, make_user):
 
 def test_second_society_with_the_same_name_is_not_created(client, make_user, db, society):
     user = make_user()
-    body = {**SOCIETY_APPLICATION, "organisation_name": society.society_name, "city": society.city}
-    sent = client.post(APPLY, json=body, headers=user.headers).json()
+    application_id = earlier_society_application(db, user, organisation_name=society.society_name, city=society.city)
     with pytest.raises(ConflictError):
-        applications.approve(db, uuid.UUID(sent["id"]))
+        applications.approve(db, application_id)
     db.expire_all()
     assert db.query(Society).count() == 1
     assert me(client, user)["application"]["status"] == "pending"
@@ -165,7 +181,7 @@ def test_second_society_with_the_same_name_is_not_created(client, make_user, db,
         ({"status": "approved"}, 422),
         ({"gst_number": "12345"}, 422),
         ({"gst_number": ""}, 201),
-        ({"kind": "society"}, 422),  # a society needs its address and state
+        ({"kind": "society"}, 403),  # societies are invited
         ({"organisation_name": "x"}, 422),
     ],
 )
@@ -174,12 +190,10 @@ def test_application_form_rules(client, make_user, change, status):
     assert response.status_code == status, response.text
 
 
-def test_application_needs_a_confirmed_contact_and_no_account(client, make_user, onboard):
-    unconfirmed = client.post(APPLY, json=AGENCY_APPLICATION, headers=make_user(confirmed=False).headers)
-    assert unconfirmed.json()["error"]["code"] == "contact_not_verified"
-    # A mobile number confirmed with an SMS code is enough, without any email.
-    by_phone = client.post(APPLY, json=AGENCY_APPLICATION, headers=make_user(phone=new_phone()).headers)
-    assert by_phone.status_code in (200, 201), by_phone.text
+def test_application_needs_a_confirmed_email_and_no_account(client, make_user, onboard):
+    for user in (make_user(confirmed=False), make_user(phone=new_phone())):
+        refused = client.post(APPLY, json=AGENCY_APPLICATION, headers=user.headers)
+        assert refused.json()["error"]["code"] == "email_not_verified"
     employer = onboard("employer")
     assert client.post(APPLY, json=AGENCY_APPLICATION, headers=employer.headers).json()["error"]["code"] == (
         "profile_exists"

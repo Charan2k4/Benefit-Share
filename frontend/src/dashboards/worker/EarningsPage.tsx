@@ -10,7 +10,7 @@ export function EarningsPage() {
   const { t } = useI18n()
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('earnings.title')} />
+      <PageTitle title={t('earnings.title')} subtitle={t('earnings.hint')} />
       <ConsolidatedMonthView
         load={api.workerEarnings}
         linkFor={(id) => `/worker/work/${id}`}

@@ -1,7 +1,8 @@
 # Implementation report: M1 to M10
 
-As of 26 December 2026. Corrected problems are in [bug-fix-report.md](bug-fix-report.md), and what still needs your accounts is in
-[remaining-setup.md](remaining-setup.md). The state before this work is in [project-status-report.md](project-status-report.md).
+As of 29 December 2026. The answer to the student's feedback, with the status of every milestone and role, is in
+[FINAL_PROJECT_COMPLETION_REPORT.md](FINAL_PROJECT_COMPLETION_REPORT.md). Corrected problems are in [bug-fix-report.md](bug-fix-report.md), and what still needs your
+accounts is in [OWNER_MANUAL_COMPLETION_GUIDE.md](OWNER_MANUAL_COMPLETION_GUIDE.md). The state before this work is in [project-status-report.md](project-status-report.md).
 
 ## Implemented, tested, or neither
 
@@ -9,8 +10,9 @@ As of 26 December 2026. Corrected problems are in [bug-fix-report.md](bug-fix-re
 |---|---|---|---|
 | M1 to M9 in the browser | yes | yes: unit, API, database and browser tests | on this computer only, with a stand-in for Supabase Auth |
 | Database changes 0006 to 0011 | yes | yes | **applied** to your Supabase project |
-| Database changes 0012 and 0013 | yes | yes, on a local PostgreSQL 16 | **not applied to your Supabase project** |
-| Login by SMS code, all four roles | yes | yes, with a fixed test code | **no real SMS was sent** (Phone provider is off) |
+| Database changes 0012, 0013 and 0014 | yes | yes, on a local PostgreSQL | **not applied to your Supabase project** |
+| Dashboard of the platform operator, office helpers, volunteers with their own account | yes | yes: API, page and browser tests | on this computer only |
+| Login by SMS code, for workers | yes | yes, with a fixed test code | **no real SMS was sent** (Phone provider is off) |
 | SMS for news about work and money | yes | yes, with recorded answers | **no real SMS was sent** (no Twilio account) |
 | WhatsApp messages | yes | yes, with recorded answers | **no real message was sent** (no Meta account) |
 | Private copies of papers | yes | yes, with a local copy of the storage rules and a stand-in for the upload | **not with Supabase Storage** (needs 0013) |
@@ -24,20 +26,36 @@ As of 26 December 2026. Corrected problems are in [bug-fix-report.md](bug-fix-re
 
 ## Test results
 
-Run on 26 December 2026 on Windows 11, Node 22.14, Python 3.11, Google Chrome.
+Run on 29 December 2026 on Windows 11, Node 22.14, Python 3.11, Google Chrome.
 
 | Check | Result |
 |---|---|
-| Backend tests on PostgreSQL 16, with the real SQL files, triggers and access rules | **797 passed** |
-| Backend tests on SQLite | **642 passed**, 155 skipped (they need PostgreSQL) |
+| Backend tests on PostgreSQL, with the real SQL files, triggers and access rules | **855 passed** |
+| Backend tests on SQLite | **698 passed**, 157 skipped (they need PostgreSQL) |
 | `alembic upgrade head` on an empty database, then `alembic check` | no differences between code and database |
 | Backend lint and format (`ruff`) | clean |
-| App: unit and page tests (`npm test`) | **405 passed** |
+| App: unit and page tests (`npm test`) | **462 passed** |
 | App: types, lint, production build | clean |
-| Browser tests with the real backend, phone size (`npm run test:e2e`) | **22 passed** |
+| Browser tests with the real backend, phone size (`npx playwright test --workers=1`) | **25 passed** |
 | `npm audit --omit=dev` (the packages that are part of the app) | 0 known vulnerabilities |
 
-## What is new since 24 December, for each milestone
+## What is new since 26 December
+
+| | |
+|---|---|
+| **Platform operator** | Own login page and dashboard: agency and volunteer applications, societies and invitations, accounts (search, filter, pause, reactivate), lost numbers, accounts that close, history. The first account is made with `create-operator` on the server. No wages, savings, requests for help or papers |
+| **Office helper** | Invited by the administrator of a society, approved after joining, with up to three rights. Own pages below `/office` |
+| **Volunteer** | Own registration, application and pages below `/volunteering`. Offering help inside another account still works |
+| **Login** | Workers by mobile number, everybody else by email. *Signed in as: …* on every page. A second role is explained instead of refused with one sentence |
+| **Societies** | Join only with an invitation. Earlier applications can still be answered |
+| **Survey** | Right numbers, first result after five answers, saved after every answer, *Not sure* stays unknown |
+| **Stores** | Public page `/delete-account`; privacy policy and terms open without a question; privacy manifest for iOS |
+
+Files: `backend/app/services/{operators,society_helpers}.py`, `backend/app/api/v1/endpoints/{operator,office}.py`, `frontend/src/{operator,office}/`,
+`frontend/src/help/{QuestionsPage,FirstResult}.tsx`, `database/migrations/0014_roles_and_office_helpers.sql`.
+Tests: `test_operator.py`, `test_office_helpers.py`, `operator.test.tsx`, `office.test.tsx`, `help.test.tsx`, `e2e/operator.spec.ts`.
+
+## What was new on 26 December, for each milestone
 
 ### M1: project setup
 
@@ -47,9 +65,9 @@ app, so no other website is asked for them.
 
 ### M2: login and roles
 
-* **All four roles** join and log in with mobile number and SMS code. Email and password stays as the second way.
+* Workers join and log in with mobile number and SMS code, everybody else with email and password (changed on 29 December).
 * The person says once who they are. Everybody agrees once to the terms and the privacy policy.
-* Societies and agencies can apply with a phone account. Without approval there is no access.
+* Agencies apply, societies are invited. Without approval there is no access.
 * The app never shows or accepts a made-up code. If the Phone provider is off, it says so.
 
 Files: `backend/app/services/{onboarding,applications}.py`, `frontend/src/{account,pages,legal}/`.
@@ -153,8 +171,9 @@ checks without document numbers, society report, moving an account to a new numb
 |---|---|
 | `0012_shared_records_and_consent.sql` | Tables `employment_letters`, `employment_changes`, `employment_questions`, `past_jobs`, `schedule_change_requests`, `record_events`, `worker_files`, `file_shares`, `account_deletion_requests`; columns for consent, SMS, answers to payments, the last day, drafts and stand-ins; access rules for all of them |
 | `0013_private_file_storage.sql` | Private bucket `worker-files` (5 MB, pictures and PDF) with three access rules |
+| `0014_roles_and_office_helpers.sql` | Roles operator, volunteer and office helper; table `society_helpers`; an index for the history |
 
-After both: 61 tables, all with row level security. No table is dropped and no record is deleted. How to apply them:
+After all three: 62 tables, all with row level security. No table is dropped and no record is deleted. How to apply them:
 [database/README.md](../database/README.md).
 
 ## New packages

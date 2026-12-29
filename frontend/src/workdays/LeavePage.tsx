@@ -123,7 +123,7 @@ export function LeavePage() {
   const jobs = employments.filter((job) => job.status === 'active')
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('leave.title')} backTo="/worker/work" />
+      <PageTitle title={t('leave.title')} subtitle={t('leave.hint')} backTo="/worker/work" />
       {jobs.length === 0 ? (
         <EmptyState title={t('leave.noHome')} />
       ) : (

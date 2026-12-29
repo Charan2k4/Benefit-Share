@@ -11,7 +11,9 @@ from app.api.v1.endpoints import (
     invitations,
     me,
     notifications,
+    office,
     onboarding,
+    operator,
     passport,
     planning,
     schemes,
@@ -32,6 +34,7 @@ api_router.include_router(invitations.router)
 api_router.include_router(worker.router)
 api_router.include_router(employer.router)
 api_router.include_router(society.router)
+api_router.include_router(office.router)
 api_router.include_router(agency.router)
 api_router.include_router(employments.router)
 api_router.include_router(work_records.worker_router)
@@ -52,3 +55,4 @@ api_router.include_router(files.worker_router)
 api_router.include_router(files.router)
 api_router.include_router(notifications.router)
 api_router.include_router(webhooks.router)
+api_router.include_router(operator.router)

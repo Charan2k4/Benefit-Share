@@ -27,7 +27,7 @@ function Question({ label, hint, optional, error, twoColumns, children }: Questi
         {label}
         {optional && <span className="ml-1 font-normal text-muted">({t('common.optional')})</span>}
       </legend>
-      <div className={cn('grid gap-2', twoColumns && 'grid-cols-2')}>{children}</div>
+      <div className={cn('grid border-t border-sand-300', twoColumns && 'grid-cols-2 gap-x-4')}>{children}</div>
       {hint && (
         <p id={id} className="mt-1.5 text-sm text-muted">
           {hint}
@@ -44,16 +44,21 @@ function Question({ label, hint, optional, error, twoColumns, children }: Questi
 
 function Answer({ type, name, option, checked, onChange }: { type: 'radio' | 'checkbox'; name: string; option: Option<string>; checked: boolean; onChange: () => void }) {
   return (
-    <label className="relative flex min-h-14 cursor-pointer items-center gap-2.5 rounded-lg border border-edge bg-white px-3 py-2 font-medium leading-snug hover:border-brand-600 has-checked:border-brand-700 has-checked:bg-brand-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-600">
+    <label className="relative flex min-h-13 cursor-pointer items-center gap-3 border-b border-sand-300 py-2 font-medium leading-snug hover:bg-sand-100 has-checked:bg-brand-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-600">
       <input type={type} name={name} checked={checked} onChange={onChange} className="sr-only" />
+      {/* A round mark: one answer. A square mark: several answers are possible. */}
+      <span
+        className={cn(
+          'ml-1 flex size-6 shrink-0 items-center justify-center border-2',
+          type === 'radio' ? 'rounded-full' : 'rounded',
+          checked ? 'border-brand-700 bg-brand-700 text-white' : 'border-edge bg-white',
+        )}
+        aria-hidden
+      >
+        {checked && <Check className="size-4" strokeWidth={3} />}
+      </span>
       {option.icon && <span className="shrink-0 text-brand-700">{option.icon}</span>}
       <span className="min-w-0 flex-1">{option.label}</span>
-      {checked ? (
-        <Check className="size-5 shrink-0 text-brand-700" aria-hidden />
-      ) : (
-        // An empty box says that several answers are possible.
-        type === 'checkbox' && <span className="size-5 shrink-0 rounded border border-edge" aria-hidden />
-      )}
     </label>
   )
 }
@@ -65,7 +70,7 @@ interface ChoicesProps<T extends string> extends QuestionProps {
   onChange: (value: T) => void
 }
 
-/** One of a few answers, each as large as a button. For the keyboard and screen readers these are radio buttons. */
+/** One of a few answers, each a row as tall as a button. For the keyboard and screen readers these are radio buttons. */
 export function Choices<T extends string>({ options, value, onChange, ...question }: ChoicesProps<T>) {
   const name = useId()
   return (

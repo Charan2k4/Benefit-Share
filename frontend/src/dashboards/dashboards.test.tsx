@@ -137,7 +137,14 @@ describe('employer home', () => {
     renderWithProviders(<EmployerDashboard />, { auth: signedInAs('employer') })
     expect(await screen.findByRole('heading', { level: 1, name: 'Namaste, Ravi' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /workers who want to join your household: 2/i })).toHaveAttribute('href', '/employer/requests')
-    expect(screen.getByRole('link', { name: 'Add a worker' })).toHaveAttribute('href', '/employer/requests')
+    expect(screen.getByRole('link', { name: 'See the request' })).toHaveAttribute('href', '/employer/requests')
+  })
+
+  it('tells a new household what to do first, with its code', async () => {
+    api.employerDashboard.mockResolvedValue(employerDashboard)
+    renderWithProviders(<EmployerDashboard />, { auth: signedInAs('employer') })
+    expect(await screen.findByRole('link', { name: 'Add a worker' })).toHaveAttribute('href', '/employer/requests')
+    expect(screen.getByText('ABCD2345')).toBeInTheDocument()
   })
 
   it('says what is left to pay this month', async () => {
@@ -265,7 +272,7 @@ describe('shared layout', () => {
     { to: '/worker/profile', label: 'Profile', icon: null },
   ]
   const renderLayout = () =>
-    renderWithProviders(<DashboardLayout nav={nav} roleLabel="Worker" base="/worker" />, {
+    renderWithProviders(<DashboardLayout nav={nav} base="/worker" />, {
       auth: signedInAs('worker'),
       route: '/worker/dashboard',
     })

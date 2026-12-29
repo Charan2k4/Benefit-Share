@@ -4,14 +4,20 @@ import type { NextWorkday, TodayWork } from './workdays'
 
 export * from './account'
 export * from './assistance'
+export * from './office'
+export * from './operator'
 export * from './passport'
 export * from './planning'
 export * from './records'
 export * from './welfare'
 export * from './workdays'
 
-export type Role = 'worker' | 'employer' | 'society_admin' | 'staffing_agency'
-/** Accounts people can open on their own. Societies and agencies apply first. */
+export type Role = 'worker' | 'employer' | 'society_admin' | 'society_helper' | 'staffing_agency' | 'volunteer' | 'operator'
+/**
+ * Accounts people can open on their own. Staffing agencies and volunteers wait
+ * for the BenefitShare team; societies and office helpers need an invitation;
+ * operators are made on the server only.
+ */
 export type PublicRole = Extract<Role, 'worker' | 'employer'>
 export type OrganisationKind = 'society' | 'staffing_agency'
 
@@ -158,6 +164,8 @@ export interface SocietyStats {
   waiting_for_worker: number
   workers_in_homes: number
   administrators: number
+  helpers: number
+  helpers_waiting: number
 }
 
 export interface SocietyDashboardData {
@@ -245,6 +253,8 @@ export interface SocietyReport {
 export interface InvitationCheck {
   valid: boolean
   society_name: string
+  /** Office helpers: the name the administrator wrote. */
+  invited_name: string | null
   invited_email: string
   expires_at: string
 }

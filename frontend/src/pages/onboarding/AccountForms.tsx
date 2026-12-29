@@ -1,8 +1,10 @@
 /** The last step for people who can join on their own (or by invitation). */
 import { zodResolver } from '@hookform/resolvers/zod'
-import type { FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
+import { VolunteerDetailsForm } from '@/assistance/VolunteerDetailsForm'
 import { Alert } from '@/components/ui/Alert'
+import { Button } from '@/components/ui/Button'
 import { TextAreaField, TextField } from '@/components/ui/Field'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
@@ -11,8 +13,8 @@ import { FormButtons } from '@/pages/onboarding/FormButtons'
 import { useCreateProfile } from '@/pages/onboarding/useCreateProfile'
 import { asString } from '@/utils/format'
 import { api } from '@/services/api'
-import type { InvitationCheck, RecoveryRequest } from '@/types/api'
-import { inviteStorage } from '@/utils/inviteStorage'
+import type { InvitationCheck, RecoveryRequest, VolunteerDetails } from '@/types/api'
+import { inviteStorage, type StoredInvitation } from '@/utils/inviteStorage'
 import { formatPhone } from '@/utils/phone'
 import {
   accountDetailsSchema,
@@ -95,14 +97,25 @@ export function WorkerForm({ rejectedRecovery, onOldAccount, onBack }: WorkerFor
   )
 }
 
-/** Name and, when no number is confirmed yet, a contact number: all that an employer or an invited administrator needs. */
-function NameAndPhoneForm({ busy, error, phoneHint, onBack, onSave }: { busy: boolean; error: string | null; phoneHint?: string; onBack?: () => void; onSave: (values: AccountDetailsValues) => void }) {
+interface NameAndPhoneProps {
+  busy: boolean
+  error: string | null
+  /** The name in the invitation. */
+  name?: string | null
+  /** Who sees the number. */
+  contactHint: string
+  onBack?: () => void
+  onSave: (values: AccountDetailsValues) => void
+}
+
+/** Name and, when no number is confirmed yet, a contact number: all that an employer or an invited person needs. */
+function NameAndPhoneForm({ busy, error, name, contactHint, onBack, onSave }: NameAndPhoneProps) {
   const { t, language } = useI18n()
   const { confirmed, signupHints } = useAuth()
   const { agreed, box } = useAgreement()
   const { register, handleSubmit, formState, trigger } = useForm<AccountDetailsValues>({
     resolver: zodResolver(accountDetailsSchema),
-    defaultValues: { fullName: asString(signupHints.full_name), phone: '', preferredLanguage: language },
+    defaultValues: { fullName: asString(signupHints.full_name) || (name ?? ''), phone: '', preferredLanguage: language },
   })
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -113,14 +126,14 @@ function NameAndPhoneForm({ busy, error, phoneHint, onBack, onSave }: { busy: bo
     <form onSubmit={submit} noValidate className="space-y-5">
       {confirmed.phone && (
         <Alert tone="success" title={t('onboarding.phoneConfirmed', { phone: formatPhone(confirmed.phone) })}>
-          {phoneHint}
+          {contactHint}
         </Alert>
       )}
       <TextField label={t('onboarding.yourName')} autoComplete="name" error={formState.errors.fullName?.message} {...register('fullName')} />
       {!confirmed.phone && (
         <TextField
           label={t('fields.contactPhone')}
-          hint={t('onboarding.contactPhoneHint')}
+          hint={contactHint}
           type="tel"
           inputMode="tel"
           autoComplete="tel"
@@ -149,19 +162,22 @@ export function EmployerForm({ onBack }: { onBack?: () => void }) {
         phone: blankToNull(normalizePhone(values.phone)),
       }),
     )
-  return <NameAndPhoneForm busy={busy} error={error} phoneHint={t('onboarding.employerPhoneHint')} onBack={onBack} onSave={save} />
+  return <NameAndPhoneForm busy={busy} error={error} contactHint={t('onboarding.contactPhoneHint')} onBack={onBack} onSave={save} />
 }
 
-export function InvitedAdminForm({ invitation, token }: { invitation: InvitationCheck; token: string }) {
+/** The last step for an invited administrator (starts at once) or office helper (the administrator still has to say yes). */
+export function InvitedForm({ invitation, invite }: { invitation: InvitationCheck; invite: StoredInvitation }) {
   const { t, language } = useI18n()
   const { busy, error, create } = useCreateProfile()
+  const helper = invite.kind === 'office_helper'
   const save = (values: AccountDetailsValues) =>
     void create(async () => {
-      const profile = await api.onboardSocietyAdmin({
+      const join = helper ? api.onboardHelper : api.onboardSocietyAdmin
+      const profile = await join({
         full_name: values.fullName,
         phone: blankToNull(normalizePhone(values.phone)),
         preferred_language: language,
-        invitation_token: token,
+        invitation_token: invite.token,
         accept_terms: true,
       })
       inviteStorage.clear()
@@ -169,8 +185,40 @@ export function InvitedAdminForm({ invitation, token }: { invitation: Invitation
     })
   return (
     <div className="space-y-5">
-      <Alert title={invitation.society_name}>{t('society.invitedAs')}</Alert>
-      <NameAndPhoneForm busy={busy} error={error} onSave={save} />
+      <Alert title={invitation.society_name}>{t(helper ? 'office.invitedAs' : 'society.invitedAs')}</Alert>
+      <NameAndPhoneForm busy={busy} error={error} name={invitation.invited_name} contactHint={t('onboarding.officePhoneHint')} onSave={save} />
+    </div>
+  )
+}
+
+/** An account only for volunteering. The BenefitShare team checks it before anything else is shown. */
+export function VolunteerForm({ onBack }: { onBack: () => void }) {
+  const { t, language } = useI18n()
+  const { signupHints } = useAuth()
+  const { busy, error, create } = useCreateProfile()
+  const { agreed, box } = useAgreement()
+  const [name, setName] = useState(asString(signupHints.full_name))
+  const [nameError, setNameError] = useState<string>()
+  const save = (offer: VolunteerDetails) => {
+    const hasName = name.trim().length >= 2
+    setNameError(hasName ? undefined : t('validation.nameLength'))
+    if (!agreed() || !hasName) return
+    void create(() => api.onboardVolunteer({ full_name: name.trim(), preferred_language: language, accept_terms: true, offer }))
+  }
+  return (
+    <div className="space-y-3">
+      <VolunteerDetailsForm
+        saved={null}
+        button={t('volunteer.send')}
+        busy={busy}
+        error={error}
+        onSubmit={save}
+        before={<TextField label={t('onboarding.yourName')} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} error={nameError} />}
+        after={box}
+      />
+      <Button variant="ghost" onClick={onBack} disabled={busy}>
+        {t('common.back')}
+      </Button>
     </div>
   )
 }

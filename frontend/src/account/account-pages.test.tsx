@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CloseAccountPage } from '@/account/CloseAccountPage'
+import { DeleteAccountPage } from '@/account/DeleteAccountPage'
 import { NumbersPage } from '@/account/NumbersPage'
 import { PrivacyCard } from '@/account/PrivacyCard'
 import { LEGAL_VERSION, LegalPage } from '@/legal/LegalPage'
@@ -26,6 +27,17 @@ vi.mock('@/services/api', () => ({ api }))
 beforeEach(() => {
   vi.resetAllMocks()
   api.health.mockResolvedValue({ status: 'ok' })
+})
+
+describe('the public page about deleting an account', () => {
+  it('explains it without a login and leads to the login of each kind of account', () => {
+    renderWithProviders(<DeleteAccountPage />, { auth: authState({ status: 'signed-out' }) })
+    expect(screen.getByRole('heading', { level: 1, name: 'Delete your BenefitShare account' })).toBeInTheDocument()
+    expect(screen.getByText('What we delete')).toBeInTheDocument()
+    expect(screen.getByText('What we keep')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /I work in homes/ })).toHaveAttribute('href', '/worker/close-account')
+    expect(screen.getByRole('link', { name: /Someone works in my home/ })).toHaveAttribute('href', '/employer/close-account')
+  })
 })
 
 describe('closing an account', () => {

@@ -7,7 +7,10 @@ export const society = {
   'societyHome.endingChecks': 'Police checks that end',
   'societyHome.endingChecksHint': 'Ask these workers for a new check.',
   'societyHome.report': 'Open the monthly report',
-  'societyHome.privacy': 'You see names and numbers only. Salaries, payments, savings, requests for help and papers of workers are never shown to a society.',
+  'societyHome.privacy': 'You can never see: salaries, payments, savings, requests for help, applications for schemes, and papers of workers.',
+  'societyHome.access': 'What your society can see',
+  'societyHome.canSee': 'You can see: homes that joined, who works there with a yes from both sides, your own staff, and the checks you wrote down.',
+  'societyHome.history': 'See the history of your society',
 
   'homes.asking': 'They want to join',
   'homes.askingHint': 'These homes chose your society. Say yes only if they belong to it.',
@@ -109,6 +112,7 @@ export const society = {
   'mySociety.knows': 'The society knows that these people work in your home:',
 
   'report.title': 'Monthly report',
+  'report.hint': 'Homes, workers and checks. No wages.',
   'report.thisMonth': 'In this month',
   'report.homesJoined': 'Homes that joined',
   'report.homesLeft': 'Homes that left',
@@ -127,6 +131,9 @@ export const society = {
   'report.homesFile': 'List of homes as spreadsheet',
 
   'societyProfile.title': 'Your society',
+  'societyProfile.hint': 'Address, buildings, administrators and invitations',
+  'society.homesHint': 'Answer homes that want to join, and keep the list of flats',
+  'society.workersHint': 'Who works here, what was checked and what runs out soon',
   'societyProfile.details': 'Name and address',
   'societyProfile.inviteTitle': 'Work together with somebody',
   'societyProfile.inviteHint': 'This person can see and change everything of this society, and nothing else.',

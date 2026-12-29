@@ -53,7 +53,7 @@ export function AgencyWorkersPage() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <PageTitle title={t('agency.workersTitle')} />
+      <PageTitle title={t('agency.workersTitle')} subtitle={t('agency.workersHint')} />
       <Section title={t('roster.addTitle')} description={t('roster.addHint')}>
         <div className="border-t border-sand-300 pt-5">
           <InviteWorkerForm invite={api.inviteAgencyWorker} onInvited={reload} />

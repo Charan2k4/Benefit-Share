@@ -26,6 +26,8 @@ from app.schemas.demo import DemoPerson, DemoSession
 ISSUER = "benefitshare-demo"
 SESSION_TIME = timedelta(hours=2)
 READING = ("GET", "HEAD", "OPTIONS")
+# Never the team's pages: they show the contact details of everybody.
+SAMPLES = (Role.WORKER, Role.EMPLOYER, Role.SOCIETY_ADMIN, Role.STAFFING_AGENCY)
 
 
 def require_demo(settings: Settings) -> None:
@@ -49,12 +51,12 @@ def _sample(db: Session, role: Role) -> Profile | None:
 
 
 def people(db: Session) -> list[DemoPerson]:
-    found = [(role, _sample(db, role)) for role in Role]
+    found = [(role, _sample(db, role)) for role in SAMPLES]
     return [DemoPerson(role=role, name=profile.full_name) for role, profile in found if profile is not None]
 
 
 def start(db: Session, settings: Settings, role: Role) -> DemoSession:
-    profile = _sample(db, role)
+    profile = _sample(db, role) if role in SAMPLES else None
     if profile is None:
         raise NotFoundError("There is no sample account of this kind. Run seed-demo first.", code="demo_not_ready")
     ends = datetime.now(UTC) + SESSION_TIME

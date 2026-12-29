@@ -8,7 +8,10 @@ export const society: Record<keyof typeof en, string> = {
   'societyHome.endingChecks': 'पुलिस जाँच, जो ख़त्म हो रही है',
   'societyHome.endingChecksHint': 'इन कामगारों से नई जाँच के लिए कहें।',
   'societyHome.report': 'महीने की रिपोर्ट देखें',
-  'societyHome.privacy': 'आपको केवल नाम और गिनती दिखती है। कामगारों का वेतन, भुगतान, बचत, मदद के अनुरोध और कागज़ सोसाइटी को कभी नहीं दिखते।',
+  'societyHome.privacy': 'आप कभी नहीं देख सकते: वेतन, भुगतान, बचत, मदद के अनुरोध, योजनाओं के आवेदन और कामगारों के काग़ज़।',
+  'societyHome.access': 'आपकी सोसाइटी क्या देख सकती है',
+  'societyHome.canSee': 'आप देख सकते हैं: जुड़े हुए घर, दोनों की हाँ के बाद वहाँ कौन काम करता है, सोसाइटी के अपने कर्मचारी, और आपकी लिखी जाँचें।',
+  'societyHome.history': 'अपनी सोसाइटी का इतिहास देखें',
 
   'homes.asking': 'ये जुड़ना चाहते हैं',
   'homes.askingHint': 'इन घरों ने आपकी सोसाइटी चुनी है। हाँ तभी कहें जब वे आपकी सोसाइटी के हों।',
@@ -110,6 +113,7 @@ export const society: Record<keyof typeof en, string> = {
   'mySociety.knows': 'सोसाइटी को पता है कि ये लोग आपके घर में काम करते हैं:',
 
   'report.title': 'महीने की रिपोर्ट',
+  'report.hint': 'घर, कामगार और जाँचें। वेतन नहीं।',
   'report.thisMonth': 'इस महीने में',
   'report.homesJoined': 'जुड़े हुए घर',
   'report.homesLeft': 'हटे हुए घर',
@@ -128,6 +132,9 @@ export const society: Record<keyof typeof en, string> = {
   'report.homesFile': 'घरों की सूची (स्प्रेडशीट)',
 
   'societyProfile.title': 'आपकी सोसाइटी',
+  'societyProfile.hint': 'पता, इमारतें, प्रशासक और आमंत्रण',
+  'society.homesHint': 'जुड़ने वाले घरों को जवाब दें, और फ़्लैट की सूची रखें',
+  'society.workersHint': 'यहाँ कौन काम करता है, क्या जाँचा गया और क्या जल्द ख़त्म होगा',
   'societyProfile.details': 'नाम और पता',
   'societyProfile.inviteTitle': 'किसी के साथ मिलकर काम करें',
   'societyProfile.inviteHint': 'यह व्यक्ति इस सोसाइटी का सब कुछ देख और बदल सकता है, और कुछ नहीं।',

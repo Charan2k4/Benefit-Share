@@ -43,17 +43,25 @@ export function SocietyDashboard() {
       )}
 
       <Section title={t('societyHome.numbers')}>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
           <Figure label={t('societyHome.homes')} value={stats.homes} />
           <Figure label={t('societyHome.inHomes')} value={stats.workers_in_homes} />
           <Figure label={t('societyHome.onList')} value={stats.workers + stats.staff} />
           <Figure label={t('societyWorkers.staff')} value={stats.staff} />
+          <Figure label={t('helpers.title')} value={stats.helpers} />
         </div>
         <TextLink to="/society/report">{t('societyHome.report')}</TextLink>
       </Section>
 
+      <Section title={t('societyHome.access')}>
+        <p>{t('societyHome.canSee')}</p>
+        <p>{t('societyHome.privacy')}</p>
+        <div className="flex flex-wrap gap-x-6">
+          <TextLink to="/society/helpers">{t('helpers.open')}</TextLink>
+          <TextLink to="/society/profile">{t('societyHome.history')}</TextLink>
+        </div>
+      </Section>
       <RecentMessages notifications={notifications} allPath="/society/notifications" />
-      <p className="text-sm text-muted">{t('societyHome.privacy')}</p>
     </div>
   )
 }

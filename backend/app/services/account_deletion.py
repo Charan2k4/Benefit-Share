@@ -81,6 +81,7 @@ from app.services import (
     paper_help,
     placement_events,
     roster,
+    society_helpers,
     society_homes,
     society_people,
     volunteers,
@@ -119,7 +120,10 @@ def _jobs(db: Session, profile: Profile) -> list[Employment]:
 
 
 def _blocked(db: Session, profile: Profile) -> str | None:
-    """A society must not be left without anybody who can look after it."""
+    """A society must not be left without anybody who can look after it.
+    Accounts of the team are managed on the server (app/cli.py stop-operator)."""
+    if profile.role == Role.OPERATOR.value:
+        return "operator_account"
     if profile.role != Role.SOCIETY_ADMIN.value:
         return None
     for society_id in db.scalars(select(SocietyMember.society_id).where(SocietyMember.user_id == profile.id)):
@@ -164,7 +168,10 @@ def _require_fresh_login(user: AuthenticatedUser) -> None:
 
 def ask(db: Session, user: AuthenticatedUser, profile: Profile) -> DeletionOut:
     _require_fresh_login(user)
-    if _blocked(db, profile):
+    blocked = _blocked(db, profile)
+    if blocked == "operator_account":
+        raise ConflictError("Accounts of the team are managed on the server only.", code=blocked)
+    if blocked:
         raise ConflictError(
             "You are the only administrator of your society. Invite another one first.", code="last_administrator"
         )
@@ -291,7 +298,9 @@ def _close_profile(db: Session, profile: Profile) -> None:
         _close_household(db, profile)
     elif profile.role == Role.STAFFING_AGENCY.value:
         _close_agency(db, profile)
-    else:
+    elif profile.role == Role.SOCIETY_HELPER.value:
+        society_helpers.leave(db, profile)
+    elif profile.role == Role.SOCIETY_ADMIN.value:
         db.execute(delete(SocietyMember).where(SocietyMember.user_id == profile.id))
         db.execute(delete(SocietyInvitation).where(SocietyInvitation.used_by == profile.id))
     db.flush()
@@ -320,7 +329,7 @@ def _process(db: Session, request: AccountDeletionRequest, supabase: SupabaseAdm
     if profile.closed_at is None:
         blocked = _blocked(db, profile)
         if blocked:
-            raise AppError("The only administrator of a society. Invite another one first.", code=blocked)
+            raise AppError("This account cannot be closed yet.", code=blocked)
         files = list(db.scalars(select(WorkerFile.path).where(WorkerFile.worker_id == profile.id)))
         supabase.delete_files(FILE_BUCKET, files)
         _close_profile(db, profile)

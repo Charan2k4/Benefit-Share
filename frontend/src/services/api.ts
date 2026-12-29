@@ -2,6 +2,8 @@
 import { apiDownload, apiRequest } from '@/services/apiClient'
 import { assistanceApi } from '@/services/assistanceApi'
 import { helpApi } from '@/services/helpApi'
+import { officeApi } from '@/services/officeApi'
+import { operatorApi } from '@/services/operatorApi'
 import { recordsApi } from '@/services/recordsApi'
 import { societyApi } from '@/services/societyApi'
 import { workdaysApi } from '@/services/workdaysApi'
@@ -48,11 +50,13 @@ import type {
   Society,
   SocietyDashboardData,
   SocietySummary,
+  VolunteerDetails,
   WorkerDashboardData,
   WorkerDetails,
   WorkerOrganisation,
   WorkSlot,
 } from '@/types/api'
+import type { InvitationKind } from '@/utils/inviteStorage'
 
 export interface AccountDetailsInput {
   full_name: string
@@ -113,8 +117,14 @@ export const api = {
     apiRequest<RecoveryRequest>('/onboarding/recovery', { method: 'POST', body }),
   onboardSocietyAdmin: (body: AccountDetailsInput & { invitation_token: string; accept_terms: boolean }) =>
     apiRequest<Profile>('/onboarding/society-admin', { method: 'POST', body }),
-  checkInvitation: (token: string) =>
-    apiRequest<InvitationCheck>('/invitations/validate', { method: 'POST', body: { token }, auth: false }),
+  /** A new office helper. The administrator still has to say yes. */
+  onboardHelper: (body: AccountDetailsInput & { invitation_token: string; accept_terms: boolean }) =>
+    apiRequest<Profile>('/onboarding/society-helper', { method: 'POST', body }),
+  /** A new account only for volunteering. The BenefitShare team checks it first. */
+  onboardVolunteer: (body: { full_name: string; preferred_language: string; accept_terms: boolean; offer: VolunteerDetails }) =>
+    apiRequest<Profile>('/onboarding/volunteer', { method: 'POST', body }),
+  checkInvitation: (token: string, kind: InvitationKind) =>
+    apiRequest<InvitationCheck>('/invitations/validate', { method: 'POST', body: { token, kind }, auth: false }),
 
   workerDashboard: () => apiRequest<WorkerDashboardData>('/worker/dashboard'),
   workerProfile: () => apiRequest<{ profile: Profile; worker: WorkerDetails }>('/worker/profile'),
@@ -286,4 +296,6 @@ export const api = {
   ...helpApi,
   ...assistanceApi,
   ...societyApi,
+  ...officeApi,
+  ...operatorApi,
 }

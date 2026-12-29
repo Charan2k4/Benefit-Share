@@ -9,6 +9,8 @@ import type {
   Leave,
   MonthSummary,
   MonthTotals,
+  OfficeHome,
+  OperatorOverview,
   Placement,
   Profile,
   RecordAnswers,
@@ -18,11 +20,20 @@ import type {
   SalaryTransaction,
   SocietyDashboardData,
   TodayWork,
+  VolunteerHome,
   WorkerDashboardData,
   WorkMonth,
 } from '@/types/api'
 
-const NAMES: Record<Role, string> = { worker: 'Lakshmi Devi', employer: 'Ravi Kumar', society_admin: 'Anita Shah', staffing_agency: 'Meera Joshi' }
+const NAMES: Record<Role, string> = {
+  worker: 'Lakshmi Devi',
+  employer: 'Ravi Kumar',
+  society_admin: 'Anita Shah',
+  society_helper: 'Kiran Rao',
+  staffing_agency: 'Meera Joshi',
+  volunteer: 'Farida Khan',
+  operator: 'Asha Menon',
+}
 
 export function makeProfile(role: Role, overrides: Partial<Profile> = {}): Profile {
   return {
@@ -262,10 +273,60 @@ export const society = {
 export const societyDashboard: SocietyDashboardData = {
   profile: makeProfile('society_admin'),
   society,
-  stats: { homes: 3, workers: 4, staff: 2, waiting_for_worker: 1, workers_in_homes: 5, administrators: 1 },
+  stats: { homes: 3, workers: 4, staff: 2, waiting_for_worker: 1, workers_in_homes: 5, administrators: 1, helpers: 1, helpers_waiting: 0 },
   alerts: [],
   ending_checks: [],
   notifications: { unread: 0, items: [] },
+}
+
+/** An office helper whom the administrator approved for homes only. */
+export const officeHome: OfficeHome = {
+  profile: makeProfile('society_helper'),
+  society: 'Green Meadows',
+  city: 'Hyderabad',
+  status: 'active',
+  note: null,
+  rights: ['homes'],
+  homes: 3,
+  workers: null,
+  staff: null,
+  alerts: [],
+  notifications: { unread: 0, items: [] },
+}
+
+export const operatorOverview: OperatorOverview = {
+  users: 12,
+  workers: 5,
+  employers: 3,
+  societies: 1,
+  society_admins: 1,
+  society_helpers: 1,
+  agencies: 1,
+  volunteers: 0,
+  suspended: 0,
+  agency_applications: 2,
+  society_applications: 0,
+  volunteer_applications: 1,
+  recoveries: 0,
+  delayed_deletions: 0,
+  open_invitations: 1,
+  waiting: 3,
+}
+
+/** Somebody who joined to volunteer and was not answered yet. */
+export const volunteerPending: VolunteerHome = {
+  profile: {
+    status: 'pending',
+    decision_reason: null,
+    contact_phone: '+919812345678',
+    city: 'Hyderabad',
+    areas: ['Madhapur'],
+    skills: ['bank'],
+    times: ['weekend_morning'],
+    about: null,
+  },
+  open_requests: [],
+  matches: [],
 }
 
 export const household = { employer_name: 'Ravi Kumar', household_name: 'Kumar family', society_name: 'Green Meadows', city: 'Hyderabad' }

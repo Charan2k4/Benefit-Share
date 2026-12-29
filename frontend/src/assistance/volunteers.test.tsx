@@ -183,7 +183,7 @@ describe('volunteer', () => {
       times: ['weekend_morning'],
       about: null,
     })
-    expect(await screen.findByText('Thank you! We will call you soon.')).toBeInTheDocument()
+    expect(await screen.findByText('Your application is waiting for review.')).toBeInTheDocument()
     expect(screen.queryByText('They need help')).not.toBeInTheDocument()
   })
 
@@ -248,18 +248,24 @@ describe('becoming a volunteer', () => {
     const user = userEvent.setup()
     renderWithProviders(<AppRoutes />, { route: '/volunteer' })
     expect(await screen.findByRole('heading', { name: 'Help a worker with papers and forms' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Continue with my mobile number' })).toHaveAttribute('href', '/login?for=employer')
-    await user.click(screen.getByRole('link', { name: 'New account with an email' }))
-    expect(await screen.findByRole('heading', { name: 'New account for volunteers' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login')
+    await user.click(screen.getByRole('link', { name: 'Join as a volunteer' }))
+    expect(await screen.findByRole('button', { name: 'Join' })).toBeInTheDocument()
     expect(wantsToVolunteer.read()).toBe('yes')
     await user.type(screen.getByLabelText('Your name'), 'Meera Joshi')
     await user.type(screen.getByLabelText('Email'), 'meera@example.com')
     await user.type(screen.getByLabelText('Password'), 'a-good-password-1')
     await user.type(screen.getByLabelText(/again/i), 'a-good-password-1')
     signUp.mockResolvedValue(undefined)
-    await user.click(screen.getByRole('button', { name: 'Create an account' }))
-    // Volunteers get a household account: the server knows only four kinds of accounts.
-    expect(signUp).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ fullName: 'Meera Joshi', requestedAccountType: 'employer' }))
+    await user.click(screen.getByRole('button', { name: 'Join' }))
+    // A volunteer is a role of its own, not a household account.
+    expect(signUp).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ fullName: 'Meera Joshi', requestedAccountType: 'volunteer' }))
+  })
+
+  it.each(['society_helper', 'operator'] as const)('a %s cannot volunteer with the same login', async (role) => {
+    renderWithProviders(<AppRoutes />, { route: '/volunteer', auth: signedInAs(role) })
+    expect(await screen.findByRole('heading', { name: 'You already have an account' })).toBeInTheDocument()
+    expect(api.volunteer).not.toHaveBeenCalled()
   })
 
   it.each([

@@ -80,7 +80,8 @@ class SchemeSummary(BaseModel):
     purpose: str
     # Both only for workers who answered the questions.
     match: Match | None
-    reason: str | None  # the first condition that does not fit
+    # The first condition that does not fit, or (maybe) the first one the answers do not tell.
+    reason: str | None
     application: ApplicationNote | None
     last_verified_on: date
     needs_check: bool

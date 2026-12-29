@@ -48,6 +48,7 @@ VOLUNTEER_PAGES = {
     Role.EMPLOYER.value: "/employer/volunteer",
     Role.SOCIETY_ADMIN.value: "/society/volunteer",
     Role.STAFFING_AGENCY.value: "/agency/volunteer",
+    Role.VOLUNTEER.value: "/volunteering/dashboard",
 }
 _STORED = text("select metadata from storage.objects where bucket_id = :bucket and name = :name")
 _HAS_STORAGE = text("select to_regclass('storage.objects') is not null")

@@ -30,7 +30,8 @@ from app.core.errors import AppError, ConflictError
 from app.core.security import AuthenticatedUser
 from app.integrations.supabase_admin import SupabaseAdmin
 from app.models import Profile, WelfareScheme
-from app.services import applications, scheme_loader
+from app.schemas.operator import SocietyCreate
+from app.services import applications, invitations, operators, scheme_loader
 
 API = "/api/v1"
 # example.com belongs to nobody, so no email can reach a stranger.
@@ -98,31 +99,27 @@ def _open_accounts(demo: _Demo, db: Session) -> None:
         demo.post(who, "/onboarding", body)
     for who, name in [("employer", "Ravi Kumar"), ("employer 2", "Meera Iyer")]:
         demo.post(who, "/onboarding", {"account_type": "employer", "full_name": demo.name(name), **agreed})
-    applicants = [
-        (
-            "society",
-            {
-                "kind": "society",
-                "applicant_name": demo.name("Anita Shah"),
-                "organisation_name": demo.name("Green Meadows"),
-                "address": "Plot 12, MG Road",
-                "state": "Telangana",
-            },
+    society = operators.create_society(
+        db,
+        SocietyCreate(
+            society_name=demo.name("Green Meadows"), address="Plot 12, MG Road", city="Hyderabad", state="Telangana"
         ),
-        (
-            "agency",
-            {
-                "kind": "staffing_agency",
-                "applicant_name": demo.name("Asha Verma"),
-                "organisation_name": demo.name("Helping Hands"),
-                "service_areas": ["Madhapur", "Kondapur"],
-            },
-        ),
-    ]
-    for who, details in applicants:
-        body = {"contact_phone": "040 1234 5678", "city": "Hyderabad", **details}
-        application = demo.post(who, "/onboarding/application", body)
-        applications.approve(db, uuid.UUID(application["id"]))
+    )
+    invitation = invitations.create_invitation(
+        db, society_id=society.id, email=EMAILS["society"], created_by=None, ttl_hours=1, frontend_url=""
+    )
+    joining = {"full_name": demo.name("Anita Shah"), "invitation_token": invitation.token, **agreed}
+    demo.post("society", "/onboarding/society-admin", joining)
+    details = {
+        "kind": "staffing_agency",
+        "applicant_name": demo.name("Asha Verma"),
+        "organisation_name": demo.name("Helping Hands"),
+        "service_areas": ["Madhapur", "Kondapur"],
+        "contact_phone": "040 1234 5678",
+        "city": "Hyderabad",
+    }
+    application = demo.post("agency", "/onboarding/application", details)
+    applications.approve(db, uuid.UUID(application["id"]))
 
 
 def _work_in_homes(demo: _Demo) -> dict[tuple[str, str], str]:

@@ -91,6 +91,7 @@ export const workdays: Record<keyof typeof en, string> = {
   'calendar.title': 'कैलेंडर',
   'calendar.open': 'कैलेंडर खोलें',
   'calendar.hint': 'सभी घर एक साथ: काम, छुट्टी और अवकाश',
+  'calendar.employerHint': 'आपके कामगारों के काम के दिन, छुट्टी और अवकाश',
   'calendar.overlap': '{time}: उसी समय {homes} में भी काम है',
   'calendar.overlapShow': '{date} को एक ही समय पर दो घर हैं। देखें',
   'calendar.previous': 'पिछला महीना',

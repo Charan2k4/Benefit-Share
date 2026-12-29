@@ -90,6 +90,7 @@ export const workdays = {
   'calendar.title': 'Calendar',
   'calendar.open': 'Open the calendar',
   'calendar.hint': 'All homes together: work, leave and holidays',
+  'calendar.employerHint': 'Working days, leave and holidays of your workers',
   'calendar.overlap': '{time}: at the same time as {homes}',
   'calendar.overlapShow': 'Two homes at the same time on {date}. Show it',
   'calendar.previous': 'Month before',

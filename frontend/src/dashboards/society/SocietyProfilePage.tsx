@@ -141,7 +141,7 @@ export function SocietyProfilePage() {
   const [society, invitations] = data
   return (
     <div className="max-w-2xl space-y-6">
-      <PageTitle title={t('societyProfile.title')} />
+      <PageTitle title={t('societyProfile.title')} subtitle={t('societyProfile.hint')} />
       <SocietyDetailsForm society={society} />
       <InviteAdminCard pending={invitations} />
       <History load={api.societyHistory} />

@@ -55,7 +55,7 @@ ServiceAreas = Annotated[
 
 # --------------------------------------------------------------------------- applications
 class ApplicationCreate(StrictModel):
-    """A society or a staffing agency asks to join. No role is given until it is approved."""
+    """A staffing agency asks to join. No role is given until it is approved."""
 
     kind: OrganisationKind
     applicant_name: FullName
@@ -68,12 +68,6 @@ class ApplicationCreate(StrictModel):
     service_areas: ServiceAreas = []
     gst_number: GstNumber = None
     message: optional_text(500) = None
-
-    @model_validator(mode="after")
-    def _society_needs_address(self) -> "ApplicationCreate":
-        if self.kind is OrganisationKind.SOCIETY and not (self.address and self.state):
-            raise ValueError("Enter the address and state of the society.")
-        return self
 
 
 class ApplicationOut(BaseModel):

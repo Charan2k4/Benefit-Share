@@ -3,7 +3,7 @@
 import json
 import re
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -44,6 +44,12 @@ def just_logged_in(user, seconds_ago: int = 60):
     """The token says when the password or the code was entered."""
     entered = {"amr": [{"method": "otp", "timestamp": int(time.time()) - seconds_ago}]}
     return {"Authorization": f"Bearer {make_token(user.id, user.email, extra=entered)}"}
+
+
+def _when(answer: dict) -> datetime:
+    """SQLite forgets the time zone; the times are in UTC."""
+    when = datetime.fromisoformat(answer["scheduled_for"])
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
 def ask(client, user, **kwargs):
@@ -123,8 +129,8 @@ def test_closing_needs_a_new_login_and_a_clear_yes(client, onboard):
     assert client.post(path, json={"understood": False}, headers=just_logged_in(worker)).status_code == 422
     asked, again = ask(client, worker).json(), ask(client, worker).json()
     assert asked["status"] == "pending"
-    # The same day, however often somebody asks. (SQLite forgets the time zone.)
-    assert again["scheduled_for"].removesuffix("Z") == asked["scheduled_for"].removesuffix("Z")
+    # The same day, however often somebody asks.
+    assert _when(again) == _when(asked)
     assert client.get(f"{API}/me", headers=worker.headers).json()["deletion_on"] is not None
     # Changing one's mind needs nothing.
     assert client.post(f"{path}/cancel", headers=worker.headers).json()["status"] == "none"

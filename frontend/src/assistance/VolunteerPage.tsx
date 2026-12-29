@@ -1,15 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Quote, Rules, WhereAndWhen } from '@/assistance/HelpParts'
-import { HELP_KINDS, HELP_TIMES } from '@/assistance/options'
+import { VolunteerDetailsForm } from '@/assistance/VolunteerDetailsForm'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { Block, RowList, Section } from '@/components/ui/Section'
-import { ManyChoices } from '@/components/ui/Choices'
+
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Disclosure } from '@/components/ui/Disclosure'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { TextAreaField, TextField } from '@/components/ui/Field'
-import { PhoneField } from '@/components/ui/PhoneField'
+import { TextField } from '@/components/ui/Field'
 import { PhoneLink } from '@/components/ui/PhoneLink'
 import { Spinner } from '@/components/ui/Spinner'
 import { StatusText } from '@/components/ui/Status'
@@ -22,75 +21,39 @@ import { useAsync } from '@/hooks/useAsync'
 import { useSubmit } from '@/hooks/useSubmit'
 import type { TranslationKey } from '@/i18n'
 import { api } from '@/services/api'
-import type { HelpKind, HelpTime, OpenPaperHelp, Volunteer, VolunteerHome, VolunteerMatch } from '@/types/api'
+import type { OpenPaperHelp, Volunteer, VolunteerDetails, VolunteerHome, VolunteerMatch } from '@/types/api'
 import { formatDate } from '@/utils/money'
-import { splitPhone, toMobileNumber } from '@/utils/phone'
+
 import { wantsToVolunteer } from '@/utils/remember'
 import { profilePath } from '@/utils/roles'
-import { blankToNull, splitList } from '@/utils/validation'
+import { blankToNull } from '@/utils/validation'
 
 type Update = (home: VolunteerHome) => void
 
-const RULES: TranslationKey[] = ['volunteer.rule1', 'volunteer.rule2', 'volunteer.rule3']
-
-function DetailsForm({ saved, button, onSaved }: { saved: Volunteer | null; button: string; onSaved: Update }) {
+function SavedDetails({ profile, button, onChanged }: { profile: Volunteer | null; button: string; onChanged: Update }) {
   const { t } = useI18n()
-  const { profile } = useAuth()
   const { busy, error, run } = useSubmit()
-  const [phone, setPhone] = useState(() => splitPhone(saved?.contact_phone ?? profile?.phone))
-  const [city, setCity] = useState(saved?.city ?? '')
-  const [areas, setAreas] = useState(saved?.areas.join(', ') ?? '')
-  const [skills, setSkills] = useState<HelpKind[]>(saved?.skills ?? [])
-  const [times, setTimes] = useState<HelpTime[]>(saved?.times ?? [])
-  const [about, setAbout] = useState(saved?.about ?? '')
   const [done, setDone] = useState(false)
-  const [errors, setErrors] = useState<{ phone?: string; city?: string; skills?: string; times?: string }>({})
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    const number = toMobileNumber(phone.code, phone.number)
-    const place = city.trim()
-    setErrors({
-      phone: number ? undefined : t('validation.phoneInvalid'),
-      city: place ? undefined : t('validation.required'),
-      skills: skills.length > 0 ? undefined : t('volunteer.chooseOne'),
-      times: times.length > 0 ? undefined : t('volunteer.chooseOne'),
-    })
-    if (!number || !place || skills.length === 0 || times.length === 0) return
-    const home = await run(() => api.saveVolunteer({ contact_phone: number, city: place, areas: splitList(areas), skills, times, about: blankToNull(about) }))
+  const save = async (details: VolunteerDetails) => {
+    const home = await run(() => api.saveVolunteer(details))
     if (!home) return
     setDone(true)
-    onSaved(home)
+    onChanged(home)
   }
   return (
-    <form onSubmit={submit} onChange={() => setDone(false)} noValidate className="space-y-5">
-      <ManyChoices
-        label={t('volunteer.skills')}
-        options={HELP_KINDS.map(({ kind, icon }) => ({ value: kind, icon, label: t(`helpKind.${kind}`) }))}
-        value={skills}
-        onChange={setSkills}
-        error={errors.skills}
-      />
-      <TextField label={t('fields.city')} autoComplete="address-level2" maxLength={100} value={city} onChange={(event) => setCity(event.target.value)} error={errors.city} />
-      <TextField label={t('volunteer.areas')} hint={t('volunteer.areasHint')} optional maxLength={1000} value={areas} onChange={(event) => setAreas(event.target.value)} />
-      <ManyChoices
-        label={t('volunteer.times')}
-        twoColumns
-        options={HELP_TIMES.map((value) => ({ value, label: t(`helpTime.${value}`) }))}
-        value={times}
-        onChange={setTimes}
-        error={errors.times}
-      />
-      <PhoneField label={t('fields.phone')} hint={t('volunteer.phoneHint')} value={phone} onChange={setPhone} error={errors.phone} />
-      <TextAreaField label={t('volunteer.about')} hint={t('volunteer.aboutHint')} optional maxLength={300} value={about} onChange={(event) => setAbout(event.target.value)} />
-      {error && <Alert tone="error">{error}</Alert>}
-      {done && <Alert tone="success">{t('profile.saved')}</Alert>}
-      <Button type="submit" size="lg" className="w-full sm:w-auto" loading={busy}>
-        {button}
-      </Button>
-    </form>
+    <VolunteerDetailsForm
+      saved={profile}
+      button={button}
+      busy={busy}
+      error={error}
+      onSubmit={(details) => void save(details)}
+      onChange={() => setDone(false)}
+      after={done && <Alert tone="success">{t('profile.saved')}</Alert>}
+    />
   )
 }
+
+const RULES: TranslationKey[] = ['volunteer.rule1', 'volunteer.rule2', 'volunteer.rule3']
 
 function OpenRequest({ request, onChanged }: { request: OpenPaperHelp; onChanged: Update }) {
   const { t, language } = useI18n()
@@ -215,7 +178,7 @@ function Active({ home, profile, onChanged }: { home: VolunteerHome; profile: Vo
       </Block>
       <Rules title={t('volunteer.rules')} rules={RULES} />
       <Disclosure title={t('volunteer.details')} summary={t('volunteer.detailsHint')}>
-        <DetailsForm saved={profile} button={t('common.save')} onSaved={onChanged} />
+        <SavedDetails profile={profile} button={t('common.save')} onChanged={onChanged} />
       </Disclosure>
       <Earlier matches={home.matches.filter((match) => !live.includes(match))} />
     </>
@@ -236,10 +199,10 @@ function NotActive({ profile, onChanged }: { profile: Volunteer | null; onChange
   if (profile?.status === 'pending') {
     return (
       <>
-        <Alert tone="success">{t('volunteer.pending')}</Alert>
+        <Alert title={t('volunteer.pendingTitle')}>{t('volunteer.pending')}</Alert>
         <Rules title={t('volunteer.rules')} rules={RULES} />
         <Disclosure title={t('volunteer.details')} summary={t('volunteer.detailsHint')}>
-          <DetailsForm saved={profile} button={t('common.save')} onSaved={onChanged} />
+          <SavedDetails profile={profile} button={t('common.save')} onChanged={onChanged} />
         </Disclosure>
       </>
     )
@@ -255,7 +218,7 @@ function NotActive({ profile, onChanged }: { profile: Volunteer | null; onChange
       <Rules title={t('volunteer.rules')} rules={RULES} />
       <p>{t('volunteer.first')}</p>
       <Block>
-        <DetailsForm saved={profile} button={t('volunteer.send')} onSaved={onChanged} />
+        <SavedDetails profile={profile} button={t('volunteer.send')} onChanged={onChanged} />
       </Block>
     </>
   )
@@ -277,7 +240,8 @@ export function VolunteerPage() {
   }
   return (
     <div className="max-w-3xl space-y-6">
-      <PageTitle title={t('volunteer.title')} subtitle={t('volunteer.hint')} backTo={role ? profilePath(role) : undefined} />
+      {/* For an account that is only for volunteering, this page is Home. */}
+      <PageTitle title={t('volunteer.title')} subtitle={t('volunteer.hint')} backTo={role && role !== 'volunteer' ? profilePath(role) : undefined} />
       {profile?.status === 'active' || profile?.status === 'paused' ? (
         <Active home={data} profile={profile} onChanged={change} />
       ) : (

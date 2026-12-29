@@ -34,7 +34,7 @@
 | `middleware/` | Security headers, uniform error JSON | `error_handlers.py` |
 | `integrations/` | Calls to other services: WhatsApp, SMS, Supabase admin | `whatsapp.py` |
 | `data/` | Government schemes in both languages | `welfare_schemes.json` |
-| `cli.py` | Operator commands: approvals, schemes, reminders, sample accounts | `python -m app.cli --help` |
+| `cli.py` | Commands for the server: the first operator, schemes, reminders, sample accounts, and everything the operator's pages do | `python -m app.cli --help` |
 
 Errors always look like `{"error": {"code": "role_forbidden", "message": "…"}}`.
 The frontend translates by `code` where needed.
@@ -48,7 +48,8 @@ The frontend translates by `code` where needed.
 | `components/ui/` | The building blocks of every page: Button, fields, Card, Section, RowList, StatusText, Alert … |
 | `components/routing/`, `layouts/` | Page guards (for convenience; the backend decides), header and menus |
 | `pages/`, `account/`, `legal/` | Language choice, first page, login, registration, waiting for approval, login details, privacy, *Your numbers*, closing the account, terms and privacy policy |
-| `dashboards/` | Home and profile of the four roles |
+| `dashboards/` | Home and profile of worker, household, society and agency |
+| `operator/`, `office/` | The BenefitShare team: applications, invitations, accounts, history. Office helpers: their own pages, and the administrator's page about them |
 | `employment/`, `documents/` | Household link and QR code, work details, salary, letter and statement |
 | `workdays/` | Attendance, leave, holidays, calendar (M6) |
 | `help/`, `plan/`, `passport/`, `files/` | Schemes and papers, money plan, Employment Passport, copies of papers (M7) |
@@ -63,8 +64,8 @@ accepts Telugu, Tamil, Kannada, Marathi and Bengali as a profile language.
 ## Login and roles
 
 See [authentication.md](authentication.md). In short: Supabase proves the number or email, `GET /me` tells the app which role the
-account has, and a new login becomes an account through `POST /onboarding` (worker, household), an invitation (society) or an
-application that the operator approves (society, agency). The app never sends a role that is trusted.
+account has, and a new login becomes an account through `POST /onboarding` (worker, household), an invitation (society administrator, office
+helper) or an application that the operator approves (agency, volunteer). The app never sends a role that is trusted.
 
 ## Session handling
 

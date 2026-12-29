@@ -71,6 +71,8 @@ class SocietyStats(BaseModel):
     waiting_for_worker: int
     workers_in_homes: int
     administrators: int
+    helpers: int
+    helpers_waiting: int
 
 
 class SocietyDashboard(BaseModel):

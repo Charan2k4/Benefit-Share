@@ -1,11 +1,12 @@
 """Residential societies: administrators, invitations, buildings, homes, who works where, and checks.
-Mirrors database/migrations/0001_initial_schema.sql and 0011_society_management.sql.
+Mirrors database/migrations/0001_initial_schema.sql, 0011_society_management.sql and 0014_roles_and_office_helpers.sql.
 """
 
 import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -20,7 +21,15 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.constants import CheckKind, HomeWorkerStatus, MembershipRole, MembershipStatus, SocietyHomeStatus, in_list
+from app.core.constants import (
+    CheckKind,
+    HelperStatus,
+    HomeWorkerStatus,
+    MembershipRole,
+    MembershipStatus,
+    SocietyHomeStatus,
+    in_list,
+)
 from app.models.base import Base, TimestampMixin, utcnow, uuid_pk
 
 
@@ -86,6 +95,62 @@ class SocietyInvitation(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("profiles.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+_OPEN_HELPER = text("status IN ('invited', 'pending', 'active')")
+_WORKING_HELPER = text("status IN ('pending', 'active')")
+
+
+class SocietyHelper(TimestampMixin, Base):
+    """An office helper: the invitation, and what became of it."""
+
+    __tablename__ = "society_helpers"
+    __table_args__ = (
+        CheckConstraint(in_list("status", HelperStatus), name="status_valid"),
+        CheckConstraint("length(invited_name) BETWEEN 2 AND 100", name="invited_name_length"),
+        CheckConstraint("decision_note IS NULL OR length(decision_note) <= 500", name="note_length"),
+        CheckConstraint(
+            "(status <> 'invited' OR user_id IS NULL) AND (status NOT IN ('pending', 'active') OR user_id IS NOT NULL)",
+            name="user_consistency",
+        ),
+        CheckConstraint(
+            "status NOT IN ('active', 'rejected', 'revoked') OR decided_at IS NOT NULL", name="decision_consistency"
+        ),
+        Index(
+            "uq_society_helpers_one_open_invitation",
+            "society_id",
+            "invited_email",
+            unique=True,
+            postgresql_where=_OPEN_HELPER,
+            sqlite_where=_OPEN_HELPER,
+        ),
+        Index(
+            "uq_society_helpers_one_society",
+            "user_id",
+            unique=True,
+            postgresql_where=_WORKING_HELPER,
+            sqlite_where=_WORKING_HELPER,
+        ),
+        Index("ix_society_helpers_user_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    society_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("societies.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("profiles.id", ondelete="CASCADE"))
+    invited_name: Mapped[str] = mapped_column(Text, nullable=False)
+    invited_email: Mapped[str] = mapped_column(Text, nullable=False)
+    # Only a SHA-256 hash of the token is stored; the token itself is shown once.
+    invitation_token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default=HelperStatus.INVITED.value)
+    can_homes: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    can_workers: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    can_report: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("profiles.id", ondelete="SET NULL"))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("profiles.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(Text)
 
 
 _OPEN_HOME = text("status IN ('waiting_society', 'waiting_household', 'confirmed')")

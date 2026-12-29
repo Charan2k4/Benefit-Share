@@ -1,7 +1,8 @@
 """Volunteers who help workers with papers and forms (M8): the volunteer's side.
 
-* Anybody with an account can offer to help. The BenefitShare team speaks to
-  them first (app/cli.py): workers may show them important papers.
+* Somebody can join only as a volunteer, and households, workers, societies and
+  agencies can volunteer with the account they have. The BenefitShare team
+  speaks to them first: workers may show them important papers.
 * A volunteer sees open requests that fit: the kind of help, the city and the
   time. Requests in the volunteer's own areas come first.
 * No name, no number and none of the worker's own words are shown before the
@@ -112,8 +113,9 @@ def _out(volunteer: VolunteerProfile) -> VolunteerOut:
     )
 
 
-def save(db: Session, user: Profile, data: VolunteerSave) -> VolunteerHome:
-    """Register, or change the details. Somebody who was rejected can ask again this way."""
+def write_offer(db: Session, user: Profile, data: VolunteerSave) -> None:
+    """Register, or change the details. Somebody who was rejected can ask again this way.
+    Adds to the caller's transaction."""
     volunteer = db.get(VolunteerProfile, user.id)
     if volunteer is None:
         volunteer = VolunteerProfile(user_id=user.id, status=VolunteerStatus.PENDING.value)
@@ -127,6 +129,10 @@ def save(db: Session, user: Profile, data: VolunteerSave) -> VolunteerHome:
     volunteer.about = data.about
     volunteer.skills = [VolunteerSkill(kind=kind.value) for kind in data.skills]
     volunteer.areas = [VolunteerArea(area=area) for area in data.areas]
+
+
+def save(db: Session, user: Profile, data: VolunteerSave) -> VolunteerHome:
+    write_offer(db, user, data)
     db.commit()
     return home(db, user)
 
@@ -261,7 +267,7 @@ def leave_all(db: Session, user_id: uuid.UUID, reason: str | None = None) -> Non
         _leave(db, match.request, match, MatchStatus.WITHDRAWN, reason)
 
 
-# --------------------------------------------------------------------------- the BenefitShare team (app/cli.py)
+# --------------------------------------------------------------------------- the BenefitShare team
 def everybody(db: Session) -> list[tuple[VolunteerProfile, Profile]]:
     """Waiting ones first."""
     rows = db.execute(
@@ -282,13 +288,21 @@ def ended_by_workers(db: Session, volunteer: VolunteerProfile) -> list[str]:
     return [match.close_reason or "no reason given" for match in ended]
 
 
-def decide(db: Session, user_id: uuid.UUID, status: VolunteerStatus, reason: str | None = None) -> Profile:
-    """Approve or reject somebody who is waiting, or stop a volunteer."""
+def decide(
+    db: Session,
+    user_id: uuid.UUID,
+    status: VolunteerStatus,
+    reason: str | None = None,
+    *,
+    operator: Profile | None = None,
+) -> Profile:
+    """Approve or reject somebody who is waiting, or stop a volunteer.
+    `operator` is None on the command line."""
     volunteer = db.get(VolunteerProfile, user_id)
     waiting = volunteer is not None and volunteer.status == VolunteerStatus.PENDING.value
     stopping = status is VolunteerStatus.STOPPED
     if volunteer is None or (not waiting and not stopping) or volunteer.status == VolunteerStatus.STOPPED.value:
-        raise NotFoundError("No such volunteer is waiting. See: python -m app.cli list-volunteers")
+        raise NotFoundError("This volunteer is not waiting for an answer.", code="volunteer_not_waiting")
     volunteer.status = status.value
     volunteer.decided_at = utcnow()
     volunteer.decision_reason = reason
@@ -296,6 +310,6 @@ def decide(db: Session, user_id: uuid.UUID, status: VolunteerStatus, reason: str
         leave_all(db, user_id, reason)
     tell(db, user_id, f"volunteer_{'approved' if status is VolunteerStatus.ACTIVE else status.value}")
     profile = db.get(Profile, user_id)
-    audit.record(db, None, f"volunteer_{status.value}", "volunteer", user_id, volunteer=profile.full_name)
+    audit.record(db, operator, f"volunteer_{status.value}", "volunteer", user_id, volunteer=profile.full_name)
     db.commit()
     return profile

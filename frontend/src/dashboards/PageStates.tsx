@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { useI18n } from '@/contexts/I18nContext'
+import { useWayBack } from '@/contexts/NavContext'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import type { ApiError } from '@/services/apiClient'
 
@@ -22,9 +23,13 @@ export function LoadError({ error, onRetry }: { error: ApiError; onRetry: () => 
 
 const backClasses = '-ml-2 mb-1 inline-flex min-h-12 items-center gap-1.5 rounded-lg px-2 font-semibold text-brand-700 hover:bg-brand-50'
 
-/** Page heading. `backTo` adds a link to the page above this one, `onBack` goes back one step within the page. */
+/**
+ * Page heading. `backTo` is the page above this one, `onBack` goes back one step
+ * within the page. Without either, pages outside the main menu lead back to Home.
+ */
 export function PageTitle({ title, subtitle, backTo, onBack }: { title: string; subtitle?: string; backTo?: string; onBack?: () => void }) {
   const { t } = useI18n()
+  const wayBack = useWayBack(backTo)
   useDocumentTitle(title)
   const back = (
     <>
@@ -39,8 +44,8 @@ export function PageTitle({ title, subtitle, backTo, onBack }: { title: string; 
           {back}
         </button>
       ) : (
-        backTo && (
-          <Link to={backTo} className={backClasses}>
+        wayBack && (
+          <Link to={wayBack} className={backClasses}>
             {back}
           </Link>
         )

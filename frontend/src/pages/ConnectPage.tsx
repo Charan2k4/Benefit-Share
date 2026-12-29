@@ -8,7 +8,7 @@ import { useI18n } from '@/contexts/I18nContext'
 import { AuthLayout } from '@/layouts/AuthLayout'
 import { cleanHouseholdCode } from '@/utils/householdCode'
 import { invitedTo, isHouseholdCode } from '@/utils/remember'
-import { DASHBOARD_PATH } from '@/utils/roles'
+import { dashboardPath } from '@/utils/roles'
 
 /**
  * /connect/ABCD2345: opened by a household's QR code or WhatsApp link. Nothing
@@ -43,7 +43,7 @@ export function ConnectPage() {
     return (
       <AuthLayout title={t('connect.title')}>
         <Alert>{t('connect.onlyWorkers', { role: t(`roles.${role}`) })}</Alert>
-        <ButtonLink to={DASHBOARD_PATH[role]} size="lg" className="mt-6 w-full">
+        <ButtonLink to={dashboardPath(role)} size="lg" className="mt-6 w-full">
           {t('nav.goToDashboard')}
         </ButtonLink>
       </AuthLayout>

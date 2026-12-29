@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import date, datetime
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
@@ -41,6 +41,7 @@ class SocietyDirectoryEntry(BaseModel):
 
 
 class InvitationValidateRequest(StrictModel):
+    kind: Literal["administrator", "office_helper"] = "administrator"
     token: str = Field(min_length=20, max_length=200)
 
 
@@ -48,6 +49,7 @@ class InvitationValidateResponse(BaseModel):
     valid: bool
     society_name: str
     invited_email: str
+    invited_name: str | None = None
     expires_at: datetime
 
 

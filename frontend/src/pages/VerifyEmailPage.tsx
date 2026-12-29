@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { TextField } from '@/components/ui/Field'
 import { FullPageSpinner } from '@/components/ui/Spinner'
+import { TextLink } from '@/components/ui/TextLink'
 import { useAuth } from '@/contexts/AuthContext'
 import { useI18n } from '@/contexts/I18nContext'
 import { AuthLayout } from '@/layouts/AuthLayout'
@@ -24,7 +25,8 @@ export function VerifyEmailPage() {
   const { t } = useI18n()
   const { status, role } = useAuth()
   const location = useLocation()
-  const sentTo = (location.state as { email?: string } | null)?.email ?? null
+  const { email: sentTo = null, who } = (location.state ?? {}) as { email?: string | null; who?: string }
+  const login = who ? `/login?for=${who}` : '/login'
   const linkFailed = linkFailedIn(location)
   const cameFromLink = new URLSearchParams(location.search).has('code')
   const [resent, setResent] = useState(false)
@@ -46,7 +48,7 @@ export function VerifyEmailPage() {
     <AuthLayout
       title={t(cameFromLink && !linkFailed ? 'verify.verifiedTitle' : 'verify.title')}
       footer={
-        <Link to="/login?with=email" className="font-semibold text-brand-700 underline underline-offset-4">
+        <Link to={login} className="font-semibold text-brand-700 underline underline-offset-4">
           {t('verify.backToLogin')}
         </Link>
       }
@@ -74,6 +76,15 @@ export function VerifyEmailPage() {
               {t('verify.resend')}
             </Button>
           </form>
+          {/* The same words for everybody: they do not reveal whether this email has an account. */}
+          <div className="border-t border-sand-300 pt-4">
+            <p className="font-semibold">{t('verify.nothing')}</p>
+            <p className="mt-1 text-muted">{t('verify.nothingHint')}</p>
+            <p className="flex flex-wrap gap-x-6">
+              <TextLink to={login}>{t('auth.login')}</TextLink>
+              <TextLink to={who ? `/forgot-password?for=${who}` : '/forgot-password'}>{t('login.forgotPassword')}</TextLink>
+            </p>
+          </div>
         </div>
       )}
     </AuthLayout>

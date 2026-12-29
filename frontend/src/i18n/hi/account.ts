@@ -59,6 +59,8 @@ export const account: Record<keyof typeof en, string> = {
   'numbers.homes_joined': 'घर, जो आपकी सोसाइटी से जुड़े',
   'numbers.work_confirmed': 'घरों में पक्के हुए कामगार',
   'numbers.checks_recorded': 'जाँचें, जो आपने लिखीं',
+  'numbers.help_given': 'आपने कितने कामगारों की मदद की',
+  'numbers.help_offered': 'आपने कितनी बार मदद की पेशकश की',
 
   'closing.title': 'मेरा खाता बंद करें',
   'closing.link': 'मेरा खाता बंद करें',
@@ -85,4 +87,9 @@ export const account: Record<keyof typeof en, string> = {
   'closing.keep': 'मेरा खाता रहने दें',
   'closing.banner': 'आपका खाता {date} को बंद होगा।',
   'closing.lastAdministrator': 'आप अपनी सोसाइटी के अकेले एडमिन हैं। पहले किसी और को बुलाएँ।',
+  'closing.publicTitle': 'अपना BenefitShare खाता मिटाएँ',
+  'closing.publicHint': 'यहीं वेबसाइट पर लॉग इन करें, फिर “मेरा खाता बंद करें” दबाएँ। फ़ोन ऐप की ज़रूरत नहीं है।',
+  'closing.publicWorker': 'अपने मोबाइल नंबर से लॉग इन करें, फिर खाता बंद करें।',
+  'closing.publicEmail': 'अपने ईमेल से लॉग इन करें, फिर खाता बंद करें।',
+  'closing.publicLost': 'अगर आप लॉग इन नहीं कर पाते, तो हमारी निजता नीति में लिखे शिकायत अधिकारी को लिखें।',
 }

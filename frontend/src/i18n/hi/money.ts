@@ -129,6 +129,7 @@ export const money: Record<keyof typeof en, string> = {
   'salary.dateRequired': 'तारीख चुनें।',
 
   'earnings.title': 'कमाई',
+  'earnings.hint': 'हर घर को कितना देना है और कितना दिया, महीने के हिसाब से',
   'earnings.byHousehold': 'हर घर से',
   'earnings.none': 'इस महीने का वेतन नहीं है',
   'earnings.noneHint': 'जब कोई घर आपका वेतन लिखेगा, वह यहाँ दिखेगा।',

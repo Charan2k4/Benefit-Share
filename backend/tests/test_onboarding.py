@@ -2,6 +2,8 @@
 
 import pytest
 
+from app.models import EmployerProfile, Profile
+from app.models.base import utcnow
 from tests.conftest import PROFILE_DEFAULTS
 
 ONBOARD = "/api/v1/onboarding"
@@ -39,15 +41,24 @@ def test_role_specific_profile_is_created(client, onboard):
     assert client.get("/api/v1/employer/profile", headers=employer.headers).status_code == 200
 
 
-def test_employer_needs_a_confirmed_phone_or_email(client, make_user):
+def test_employer_needs_a_confirmed_email(client, make_user):
     body = {**PROFILE_DEFAULTS, "account_type": "employer"}
-    for user in (make_user(confirmed=False), make_user(phone="+919812345678", confirmed=False)):
+    # A confirmed mobile number is the login of workers. It does not make an employer.
+    for user in (make_user(confirmed=False), make_user(phone="+919812345678")):
         response = client.post(ONBOARD, json=body, headers=user.headers)
         assert response.status_code == 403
-        assert response.json()["error"]["code"] == "contact_not_verified"
-    by_phone = make_user(phone="+919812345679")
-    assert client.post(ONBOARD, json=body, headers=by_phone.headers).status_code == 201
-    assert client.get("/api/v1/employer/profile", headers=by_phone.headers).status_code == 200
+        assert response.json()["error"]["code"] == "email_not_verified"
+    by_email = make_user()
+    assert client.post(ONBOARD, json=body, headers=by_email.headers).status_code == 201
+
+
+def test_employer_who_joined_with_a_number_before_keeps_the_account(client, make_user, db):
+    user = make_user(phone="+919812345679")
+    db.add(Profile(id=user.id, full_name="Ravi", role="employer", phone=user.phone, phone_verified_at=utcnow()))
+    db.flush()
+    db.add(EmployerProfile(user_id=user.id))
+    db.commit()
+    assert client.get("/api/v1/employer/dashboard", headers=user.headers).status_code == 200
 
 
 def test_worker_needs_a_confirmed_mobile_number(client, make_user):
